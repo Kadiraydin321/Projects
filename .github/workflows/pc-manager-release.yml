@@ -5,6 +5,7 @@ on:
     branches: [PC-Manager]
     paths:
       - 'pc-manager/ui/PCManager.csproj'
+      - 'pc-manager/build-signed.ps1'
       - '.github/workflows/pc-manager-release.yml'
   workflow_dispatch:
 

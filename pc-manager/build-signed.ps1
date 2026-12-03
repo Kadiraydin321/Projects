@@ -28,7 +28,7 @@ if (!$certificate.HasPrivateKey -or
     !($certificate.EnhancedKeyUsageList | Where-Object { $_.ObjectId.Value -eq '1.3.6.1.5.5.7.3.3' -or $_.ObjectId -eq '1.3.6.1.5.5.7.3.3' })) {
     throw 'Bu sertifika, özel anahtarı kullanılabilir bir kod imzalama sertifikası değil.'
 }
-if ($certificate.Subject -eq $certificate.Issuer) { throw 'Dağıtım için Windows’un güvendiği bir sağlayıcıdan alınmış yayıncı sertifikası gerekir.' }
+if ($certificate.Subject -eq $certificate.Issuer) { throw 'Dağıtım için Windows tarafından güvenilen bir sağlayıcıdan alınmış yayıncı sertifikası gerekir.' }
 if (!$TimestampUrl.IsAbsoluteUri -or $TimestampUrl.Scheme -ne 'https' -or $TimestampUrl.UserInfo -or $TimestampUrl.Fragment) {
     throw 'RFC 3161 zaman damgası adresi HTTPS olmalıdır.'
 }
