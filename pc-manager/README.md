@@ -1,10 +1,10 @@
-# PC Manager v0.7.11
+# PC Manager v0.7.12
 
 Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.11-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.12-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
@@ -14,7 +14,7 @@ Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işle
 | **Ethernet** | DHCP, manuel tekli ve manuel çoklu IPv4 modları var. Windows’a kayıtlı IPv4/maskeler ve varsayılan ağ geçidi, anlık etkin adreslerden ayrı gösterilir. Yeni statik adresin alt ağ maskesi varsayılan olarak **255.255.255.0**’dır. Özel DNS ayarı kaldırıldı; uygulama DNS yazmaz. Bağlantı hızı/dupleks seçenekleri sürücüden okunur. Ağ değişikliği bağlantıyı geçici olarak kesebilir ve yönetici izni gerektirir. |
 | **Cihaz izleme** | Üstte kayıtlı/yanıt veren/yanıt vermeyen sayıları; listede hızlı arama ve son ölçüm saati var. Her cihazın yanında işlem için bir kutu var. **Hepsini seç** ve **Seçimi kaldır** bu kutuları değiştirir. **Ping’i durdur / başlat** sürekli izlemeyi yönetir; açıkken kayıtlı ve yeni eklenen cihazlar izlenir. Durdurma durumu kaydedilir. Satır kutuları dört ping ve silme içindir. **İşaretlilere 4 ping**, sürekli izleme kapalıyken de çalışır ve onu yeniden açmaz. Ping yanıtının olmaması, cihazın kapalı olduğunu kanıtlamaz. |
 | **USB Portları** | Yalnızca bağlı aygıtlar, kısa Hub - Port değeri ve Windows aygıt adıyla listelenir. Arama ile bu değerler veya VID:PID hızlıca süzülebilir. Güvenle eşleşen video/görüntüleme ve yazıcı aygıtları devre dışı bırakılıp tekrar etkinleştirilebilir. Bu, port elektriğini kesmez. Uygun video aygıtları sıfırlanabilir; depolama, giriş aygıtları, hub’lar ve belirlenemeyen aygıtlar korunur. |
-| **COM Portları** | Windows’un gördüğü fiziksel veya sanal seri portları ve bağlanma/ayrılma olaylarını gösterir. Seri porta bağlanmaz ve bayt okumaz. Uzak donanımın fiziksel bağlantısını bazı sürücüler Windows’a bildirmez; olaylar Windows’un port durumunu yansıtır. NPort Administrator için yerel kurulum/ayar konumlarında okunabilir INI otomatik aranır. Yalnızca açıkça eşleşen COM/IP kayıtları alınır. Yalnızca yapılandırmada bulunan bir COM, Windows’ta bağlı gibi gösterilmez. Kaynak bulunamazsa **NPort eşlemesini aç…** ile uygun INI veya **COM Mapping → Export COM Mapping** çıktısını seç. |
+| **COM Portları** | Windows’un gördüğü fiziksel veya sanal seri portları ve bağlanma/ayrılma olaylarını gösterir. Seri porta bağlanmaz ve bayt okumaz. Uzak donanımın fiziksel bağlantısını bazı sürücüler Windows’a bildirmez; olaylar Windows’un port durumunu yansıtır. NPort Administrator INI’leri kurulum/ayar konumlarında ve yaygın kullanıcı klasörlerinde aranır; isteğe bağlı geniş yerel disk araması vardır. Yalnızca açıkça eşleşen COM/IP kayıtları alınır. Yalnızca yapılandırmada bulunan bir COM, Windows’ta bağlı gibi gösterilmez. Kaynak bulunamazsa **NPort eşlemesini aç…** ile uygun INI veya **COM Mapping → Export COM Mapping** çıktısını seç. |
 | **Keysight simülatörü** | 85 model/seri seçeneği arasından cihazını seç. En fazla 10 kayıt/çalışan cihaz; tüm yeni başlatmalar yereldir ve boş port otomatik atanır. VISA kopyalama, *IDN? testi ve mesaj takibi var. Sunucular pencere kapanınca devam eder; oturum kapanışı veya yeniden başlatmadan sonra yeniden başlatılmaları gerekir. |
 | **Karşılaştırma** | Klasör görünümünde tarih biçimi **gg.aa.yyyy - ss:dd**. Eşleşen bir dosya çifti seçilip tablo üstündeki düğmeyle Beyond Compare 4/3 açılır; bulunamazsa iç karşılaştırıcı kullanılır. İç araçta eşit satırlar da gösterilir, yalnızca farklara odaklanmak isteğe bağlıdır. Dosyaların kendisi değiştirilmez. |
 | **Ağ paylaşımı** | Aynı yerel IPv4 ağında yayını açık PC Manager ve LocalSend alıcılarını bulur. Dosya gönderimi şifreli ve alıcı onaylıdır; uzak bilgisayarda dosya tarama veya otomatik kabul yoktur. |
@@ -41,6 +41,26 @@ $p.ExitCode
 Çıkış kodları: `0` doğrulanmış paket indirildi, `10` zaten güncel, `11` GitHub’da yayımlanmış PC Manager sürümü yok, `12` kontrol/indirme hatası. Paketler `%LOCALAPPDATA%\PC Manager\Guncellemeler` altında bulunur. Taşınabilir sürümde komutta kendi EXE yolunu kullan.
 
 Sürüm yayımlamak için `PC-Manager` dalında proje sürümünü yükselt. GitHub Actions, Windows kurulum EXE’si ve Portable ZIP’i aynı sürümün altında yayımlar; var olan bir sürümün dosyalarının üzerine yazmaz. Güncelleyici, doğru paket adı ve GitHub’ın SHA-256 özeti yoksa indirme başlatmaz.
+
+## NPort INI içe aktarma
+
+1. NPort Administrator’da **COM Mapping → Export COM Mapping** ile eşlemeyi kaydet.
+2. PC Manager’da **COM Portları → INI aç…** ile dosyayı seç veya tek bir INI’yi COM ekranına bırak. Otomatik bulunan dosyalar için **Bulunan INI → Seçili INI’yi içe aktar** seçeneği de var.
+3. [Summary] / [Server1] düzeni desteklenir. Örneğin Port3=1,4,… satırı COM4 ve fiziksel port 3’tür. IP ve varsa etkin IP2 ayrı sütunlarda gösterilir. x.x.x.x yalnızca örnektir, geçerli IP değildir. Çelişkili COM numaralarında adres tahmin edilmez. Windows’ta bulunmayan eşlemeler bağlı port gibi gösterilmez.
+
+Hızlı arama NPort/MOXA kurulum ve ayar klasörlerine, Masaüstü, Belgeler ve İndirilenler’e bakar. **Yerel disklerde geniş ara** erişilebilir sabit disklerde daha derine bakar; durdurulabilir. Ağ sürücüleri, başka kullanıcı profilleri, çevrimdışı dosyalar ve bağlantılı klasörler taranmaz. Geniş arama, NPort dışındaki klasörlerde bir INI’nin başındaki biçim işaretlerini kontrol eder. Bulunamazsa dosyayı elle seç. Windows kayıtları, NPort ayarları ve INI dosyasının kendisi değiştirilmez.
+
+## Windows yayıncı imzası
+
+GitHub’ın varsayılan kurulum paketi **imzasızdır**. SHA-256 kontrolü dosyanın GitHub’daki kopyayla aynı olduğunu gösterir, bir Windows yayıncı imzası değildir. SmartScreen veya Smart App Control’ü kapatmayın. Kurum bilgisayarında şirket politikasına tabi izinler için BT’ye başvurun.
+
+Windows’un güvendiği bir kod imzalama sağlayıcısından alınan yayıncı sertifikası Windows’un kişisel sertifika deposunda varsa, Windows SDK ve NSIS ile EXE ve kurulum dosyasını birlikte imzalamak için:
+
+```powershell
+.\build-signed.ps1 -SigningThumbprint 'SERTIFIKANIN_40_HANELI_PARMAK_IZI' -TimestampUrl 'https://saglayicinin-rfc3161-adresi'
+```
+
+Betik sertifika veya güvenlik ayarı kurmaz. İmzayı ve zaman damgasını doğrulamadan dağıtım dosyası üretmez. Anahtar ve parola paylaşılmaz. İmzalı paketler ayrıca yetkili bir yayın adımı gerektirir. Yeni bir yayıncı veya yeni dosyada Windows’un tüm uyarıları kesin olarak kalkmayabilir. [Microsoft’un SmartScreen rehberi](https://learn.microsoft.com/tr-tr/windows/apps/package-and-deploy/smartscreen-reputation)
 
 ## Cihaz paketleri ve IPv4 şablonları
 

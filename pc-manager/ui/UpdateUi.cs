@@ -81,7 +81,7 @@ namespace PCManager {
                     feedback.Warn("Başka bir PC Manager penceresi veya Keysight simülatörü çalışıyor. Diğer pencereleri kapat, çalışan simülatörleri durdur ve yeniden dene.");
                     return;
                 }
-                if(MessageBox.Show(view,"Kurulum penceresi açıldığında PC Manager kapanacak. Güncelleme ayarlarını silmez. Kurulum paketi imzasızdır; Windows onay isteyebilir.",
+                if(MessageBox.Show(view,"Kurulum penceresi açıldığında PC Manager kapanacak. Güncelleme ayarlarını silmez. Windows yayıncı ve yönetici izni bilgilerini gösterebilir; onay vermeden önce kontrol et.",
                     "Kurulumu aç",MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
                 try{UpdatePlatform.LaunchSetup(path,package);setupStarted=true;view.Close();}
                 catch(Win32Exception e) when(e.NativeErrorCode==1223){feedback.Text="Windows onayı iptal edildi. Kurulum açılmadı.";}

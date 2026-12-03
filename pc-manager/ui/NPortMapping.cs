@@ -15,11 +15,21 @@ namespace PCManager {
         static readonly Regex CombinedHeaders=new Regex(@"\b(COM\s+port|(?:IP\s+)?address\s*[12]|IP\s+(?:address|adresi))\b",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
         internal sealed class Result {
             internal readonly Dictionary<string,string> Addresses=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            internal readonly Dictionary<string,string> Secondary=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            internal readonly Dictionary<string,int> Physical=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+            internal bool AdministratorExport;
+            internal int Skipped;
             internal readonly HashSet<string> Ambiguous=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
-        internal static Result Read(string path) {
+        internal static Result Read(string path,bool requireNPortExport=false) {
             byte[] raw;
             using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
+                if(requireNPortExport){
+                    var prefix=new byte[(int)Math.Min(f.Length,4096)];
+                    int read=0;while(read<prefix.Length){int got=f.Read(prefix,read,prefix.Length-read);if(got==0)break;read+=got;}
+                    if(!LooksLikeExportPrefix(prefix,read))return new Result();
+                    f.Position=0;
+                }
                 if(f.Length>Limit)throw new InvalidDataException("NPort eşleme metni 1 MB sınırını aşıyor.");
                 raw=new byte[(int)f.Length];int n=0;
                 while(n<raw.Length){int next=f.Read(raw,n,raw.Length-n);if(next==0)break;n+=next;}
@@ -33,7 +43,15 @@ namespace PCManager {
                 catch(DecoderFallbackException){decoded=Encoding.GetEncoding(1254).GetString(raw);}
             }
             if(decoded.IndexOf('\0')>=0)throw new InvalidDataException("NPort eşlemesi INI, düz metin veya CSV olmalıdır.");
-            return Parse(decoded);
+            var result=Parse(decoded);
+            return !requireNPortExport||result.AdministratorExport?result:new Result();
+        }
+        static bool LooksLikeExportPrefix(byte[] data,int length){
+            if(length<10)return false;
+            string prefix=data[0]==0xff&&data[1]==0xfe?Encoding.Unicode.GetString(data,2,(length-2)&~1):
+                data[0]==0xfe&&data[1]==0xff?Encoding.BigEndianUnicode.GetString(data,2,(length-2)&~1):
+                Encoding.UTF8.GetString(data,0,length);
+            return SummaryRx.IsMatch(prefix)&&CountRx.IsMatch(prefix);
         }
         static string Header(string value)=>new string(value.Trim().ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray()).Replace("ı","i");
         static bool PortHeader(string key)=>key=="com"||key=="comport"||key=="comportu"||key=="combağlantınoktası"||key=="combaglantinoktasi";
@@ -73,13 +91,23 @@ namespace PCManager {
         }
         static bool TcpPort(string input)=>input.Length>0&&input.All(c=>c>='0'&&c<='9')
             &&ushort.TryParse(input,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out ushort port)&&port!=0;
-        static void Add(Result result,string port,string ip){
-            port=port.Trim();string addr=Ip(ip);
+        static void MarkAmbiguous(Result target,string port){
+            target.Addresses.Remove(port);target.Secondary.Remove(port);target.Physical.Remove(port);
+            target.Ambiguous.Add(port);
+        }
+        static void Add(Result result,string port,string ip,string secondary=null,int physical=0){
+            port=port.Trim().ToUpperInvariant();string addr=Ip(ip);
             if(!PortRx.IsMatch(port)||addr==null||result.Ambiguous.Contains(port))return;
-            if(result.Addresses.TryGetValue(port,out string current)&&current!=addr){
-                result.Addresses.Remove(port);result.Ambiguous.Add(port);return;
+            secondary=secondary==null?null:Ip(secondary);
+            if(secondary==addr)secondary=null;
+            if((result.Addresses.TryGetValue(port,out string current)&&current!=addr)||
+               (secondary!=null&&result.Secondary.TryGetValue(port,out string oldSecondary)&&oldSecondary!=secondary)||
+               (physical>0&&result.Physical.TryGetValue(port,out int oldPhysical)&&oldPhysical!=physical)){
+                MarkAmbiguous(result,port);return;
             }
-            result.Addresses[port.ToUpperInvariant()]=addr;
+            result.Addresses[port]=addr;
+            if(secondary!=null)result.Secondary[port]=secondary;
+            if(physical>0)result.Physical[port]=physical;
         }
         static string[] Split(string line,char separator){
             if(separator==' ')return Regex.Split(line.Trim(),@"\s+");
@@ -109,7 +137,8 @@ namespace PCManager {
             if(rowSeparator!=' '&&probe!=null&&probe.Length==2)Add(output,probe[0],probe[1]);
         }
         internal static Result Parse(string text){
-            var output=ParseIni(text);
+            var output=ParseAdministrator(text)??ParseIni(text);
+            if(output.AdministratorExport)return output;
             char separator='\0';
             int portIndex=-1,addressIndex=-1, width=0;
             bool trailingParameter=false;

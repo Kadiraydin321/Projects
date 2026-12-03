@@ -5,6 +5,8 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Threading;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -118,14 +120,22 @@ namespace PCManager {
             public string Product {get;set;}
             public string Vendor {get;set;}
             public string Address {get;set;}
+            public string Secondary {get;set;}
+            public string Physical {get;set;}
             public string Source {get;set;}
             public string State {get;set;}
         }
-        readonly DataGrid activeComGrid=Table(new[]{"Port|Port","Aygıt / sürücü adı|Product","Üretici|Vendor","NPort IP|Address","IP kaynağı|Source","Durum|State"});
+        readonly DataGrid activeComGrid=Table(new[]{"Port|Port","Aygıt / sürücü adı|Product","Üretici|Vendor","NPort IP|Address","NPort IP2|Secondary","Cihaz portu|Physical","IP kaynağı|Source","Durum|State"});
         readonly DataGrid comEventGrid=Table(new[]{"Saat|Clock","Olay|Action","Port|Port","Aygıt / sürücü adı|Product"});
         readonly InlineNotice comReadStatus=new InlineNotice("COM portları aranıyor…");
         readonly InlineNotice nportStatus=new InlineNotice("NPort Administrator yerel INI ayarları aranacak…");
         readonly InlineNotice nportImportStatus=new InlineNotice();
+        readonly ComboBox nportFiles=new ComboBox{MinWidth=260,MaxWidth=530};
+        Button nportQuick,nportBroad,nportCancel,nportApply,nportOpen;
+        WrapPanel nportFoundRow;
+        CancellationTokenSource nportSearch;
+        bool nportImportBusy;
+        string nportImportPath;
         NPortMapping.Result nportImport;
         NPortMapping.Discovery nportDiscovery;
         bool nportDiscoveryStarted,nportDiscoveryBusy;
@@ -144,14 +154,38 @@ namespace PCManager {
             Add(actions,"Yenile",async(s,e)=>await LoadCom());
             Add(actions,"Olayları temizle",(s,e)=>comEvents.Clear());
             top.Children.Add(actions);top.Children.Add(comReadStatus);
+            top.Children.Add(Note("NPort Administrator’da COM Mapping → Export COM Mapping ile kaydet; burada INI’yi aç ya da pencereye bırak. Bu işlem Windows veya MOXA ayarlarını değiştirmez."));
             var mapping=Buttons();
-            Add(mapping,"NPort INI’lerini yeniden ara",async(s,e)=>await DiscoverNPort());
-            Add(mapping,"NPort eşlemesini aç…",async(s,e)=>await OpenNPortMapping());
+            nportQuick=Add(mapping,"NPort INI’lerini ara",async(s,e)=>await DiscoverNPort());
+            nportBroad=Add(mapping,"Yerel disklerde geniş ara",async(s,e)=>await DiscoverNPort(true));
+            nportBroad.ToolTip="Erişilebilir sabit yerel diskleri salt okunur tarar; ağ sürücüleri, diğer kullanıcı profilleri ve klasör bağlantıları atlanır.";
+            nportCancel=Add(mapping,"Aramayı durdur",(s,e)=>nportSearch?.Cancel());
+            nportOpen=Add(mapping,"INI aç…",async(s,e)=>await OpenNPortMapping());
             Add(mapping,"Açılan eşlemeyi temizle",(s,e)=>{
-                nportImport=null;RenderComDevices();
-                nportImportStatus.Text="Elle açılan eşleme temizlendi. Windows ve MOXA ayarları değiştirilmedi.";
+                if(nportImportBusy)return;
+                nportImport=null;nportImportPath=null;RenderComDevices();
+                nportImportStatus.Text="Elle açılan eşleme temizlendi. Otomatik eşleşmeler gösteriliyor.";
             });
-            top.Children.Add(mapping);top.Children.Add(nportStatus);top.Children.Add(nportImportStatus);
+            top.Children.Add(mapping);top.Children.Add(nportStatus);
+            nportFoundRow=Buttons();
+            nportFoundRow.Children.Add(new TextBlock{Text="Bulunan INI",Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center});
+            nportFoundRow.Children.Add(nportFiles);
+            nportApply=Add(nportFoundRow,"Seçili INI’yi içe aktar",async(s,e)=>{
+                if(nportFiles.SelectedItem is string file)await ImportNPort(file);
+            });
+            top.Children.Add(nportFoundRow);top.Children.Add(nportImportStatus);
+            System.Windows.Automation.AutomationProperties.SetName(nportFiles,"Bulunan NPort INI dosyaları");
+            nportFiles.SelectionChanged+=(s,e)=>UpdateNPortButtons();
+            panel.AllowDrop=true;
+            panel.PreviewDragOver+=(s,e)=>{
+                e.Effects=SingleNPortDrop(e.Data)!=null&&!nportImportBusy?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;
+            };
+            panel.PreviewDrop+=async(s,e)=>{
+                string file=SingleNPortDrop(e.Data);e.Handled=true;
+                if(file!=null)await ImportNPort(file);
+                else nportImportStatus.Warn("Bir defada tek bir INI, TXT, CSV veya TSV dosyası bırak.");
+            };
+            UpdateNPortButtons();
             DockPanel.SetDock(top,Dock.Top);panel.Children.Add(top);
             var groups=new Grid();
             groups.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
@@ -165,44 +199,81 @@ namespace PCManager {
             panel.Children.Add(groups);
             comEventGrid.ItemsSource=comEvents;
             SourceInitialized+=(s,e)=>StartComNotifications();
-            Closed+=(s,e)=>StopComNotifications();
+            Closed+=(s,e)=>{nportSearch?.Cancel();StopComNotifications();};
             return panel;
         }
-        async Task DiscoverNPort(){
-            if(nportDiscoveryBusy||closing)return;
-            nportDiscoveryBusy=true;nportDiscoveryStarted=true;
-            nportStatus.Text="NPort Administrator'ın yerel kurulum ve ayar klasörleri salt okunur taranıyor…";
+        static string SingleNPortDrop(IDataObject data){
             try{
-                var discovery=await Task.Run(NPortMapping.Discover);
+                var paths=data.GetData(DataFormats.FileDrop,false) as string[];
+                if(paths?.Length!=1)return null;
+                string ext=Path.GetExtension(paths[0]);
+                return new[]{".ini",".txt",".csv",".tsv"}.Contains(ext,StringComparer.OrdinalIgnoreCase)?paths[0]:null;
+            }catch(Exception e) when(e is ArgumentException||e is System.Runtime.InteropServices.ExternalException||e is InvalidOperationException){return null;}
+        }
+        void UpdateNPortButtons(){
+            if(nportQuick==null||nportFoundRow==null)return;
+            nportQuick.IsEnabled=nportBroad.IsEnabled=!nportDiscoveryBusy;
+            nportCancel.Visibility=nportDiscoveryBusy?Visibility.Visible:Visibility.Collapsed;
+            nportOpen.IsEnabled=!nportImportBusy;
+            nportApply.IsEnabled=!nportImportBusy&&nportFiles.SelectedItem!=null;
+            nportFoundRow.Visibility=nportFiles.Items.Count==0?Visibility.Collapsed:Visibility.Visible;
+        }
+        async Task DiscoverNPort(bool broad=false){
+            if(nportDiscoveryBusy||closing)return;
+            nportDiscoveryBusy=true;nportDiscoveryStarted=true;var search=nportSearch=new CancellationTokenSource();
+            UpdateNPortButtons();
+            nportStatus.Text=broad?"Erişilebilir yerel disklerde NPort INI aranıyor…":
+                "NPort/MOXA klasörleri, Masaüstü, Belgeler ve İndirilenler taranıyor…";
+            try{
+                var discovery=await Task.Run(()=>NPortMapping.Discover(broad,search.Token));
                 if(closing)return;
                 nportDiscovery=discovery;RenderComDevices();
+                nportFiles.ItemsSource=discovery.MatchedPaths;nportFiles.SelectedIndex=discovery.MatchedPaths.Count>0?0:-1;
                 int n=discovery.Mapping.Addresses.Count;
-                nportStatus.Text=n>0
-                    ?n+" açık COM/IP çifti yerel INI’den okundu; canlı ağ bağlantısı doğrulanmadı."
-                    :(discovery.FilesRead==0?"Okunabilir bir NPort eşleme INI’si bulunamadı.":"Yerel INI’lerde tanınan açık COM/IP çifti yok.")
-                        +" NPort Administrator’dan COM Mapping dışa aktarımını açabilirsin.";
-                if(discovery.Mapping.Ambiguous.Count>0)nportStatus.Warn(nportStatus.Text+" "+discovery.Mapping.Ambiguous.Count+" çelişkili port atlandı.");
-                else if(n==0)nportStatus.Warn(nportStatus.Text);
-            }catch(Exception e){if(!closing)nportStatus.Error("Yerel INI araması tamamlanamadı: "+e.Message);}
-            finally{nportDiscoveryBusy=false;}
+                string summary=discovery.MatchedFiles+" INI · "+n+" COM/IP eşleşmesi";
+                if(discovery.Mapping.Ambiguous.Count>0)summary+=" · "+discovery.Mapping.Ambiguous.Count+" çelişkili COM. Güncel dosyayı seçip içe aktar.";
+                if(discovery.Mapping.Skipped>0)summary+=" · "+discovery.Mapping.Skipped+" satırın IP veya port bilgisi okunamadı.";
+                if(discovery.Truncated)summary+=" · Arama sınırına ulaşıldı; liste kısmi.";
+                if(discovery.MatchedFiles==0)nportStatus.Warn("NPort INI bulunamadı. "+(broad?"Dosyayı INI aç ile seçebilirsin.":"Geniş aramayı dene veya dosyayı elle seç.")+
+                    (discovery.Truncated?" Arama sınırına ulaşıldı.":""));
+                else if(n==0||discovery.Mapping.Ambiguous.Count>0||discovery.Mapping.Skipped>0||discovery.Truncated)nportStatus.Warn(summary);
+                else nportStatus.Success(summary+".");
+            }catch(OperationCanceledException){if(!closing)nportStatus.Text="INI araması durduruldu. Önceki sonuçlar korunuyor.";}
+            catch(Exception e){if(!closing)nportStatus.Error("INI araması tamamlanamadı: "+e.Message);}
+            finally{nportSearch=null;search.Dispose();nportDiscoveryBusy=false;UpdateNPortButtons();}
         }
         async Task OpenNPortMapping(){
+            if(nportImportBusy)return;
+            string last=nportImportPath??nportDiscovery?.MatchedPaths.FirstOrDefault();
             var picker=new Microsoft.Win32.OpenFileDialog{
-                Title="NPort Administrator: COM eşlemesi seç",
-                Filter="INI ve eşleme metni (*.ini;*.txt;*.csv;*.tsv)|*.ini;*.txt;*.csv;*.tsv|Tüm dosyalar (*.*)|*.*",
-                CheckFileExists=true,Multiselect=false
+                Title="NPort Administrator COM Mapping dosyasını aç",
+                Filter="NPort INI dosyası (*.ini)|*.ini|Eşleme metni (*.txt;*.csv;*.tsv)|*.txt;*.csv;*.tsv|Tüm dosyalar (*.*)|*.*",
+                CheckFileExists=true,Multiselect=false,
+                InitialDirectory=last==null?Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory):Path.GetDirectoryName(last)
             };
-            if(picker.ShowDialog(this)!=true)return;
+            if(picker.ShowDialog(this)==true)await ImportNPort(picker.FileName);
+        }
+        async Task ImportNPort(string path){
+            if(nportImportBusy||closing)return;
+            nportImportBusy=true;UpdateNPortButtons();nportImportStatus.Text="INI okunuyor…";
             try{
-                var imported=await Task.Run(()=>NPortMapping.Read(picker.FileName));
+                // Explicitly chosen files may also be existing supported legacy text formats.
+                var imported=await Task.Run(()=>NPortMapping.Read(path));
                 if(closing)return;
-                nportImport=imported;RenderComDevices();
-                nportImportStatus.Text=imported.Addresses.Count==0
-                    ?"Kesin COM/IP çifti bulunamadı. Başlıklı COM/IP tablosu veya her satırda COM12 192.168.1.20 biçimi beklenir."
-                    :imported.Addresses.Count+" COM/IP çifti dosyadan okundu. Adresler sürücü üzerinden doğrulanmadı.";
-                if(imported.Ambiguous.Count!=0)nportImportStatus.Warn(nportImportStatus.Text+" "+imported.Ambiguous.Count+" çelişkili port atlandı.");
-                else if(imported.Addresses.Count==0)nportImportStatus.Warn(nportImportStatus.Text);
+                int n=imported.Addresses.Count;
+                if(n==0){
+                    nportImportStatus.Warn(imported.AdministratorExport?
+                        "NPort biçimi tanındı ama geçerli COM/IP satırı yok. IP alanlarının gerçek adres içerdiğini kontrol et; x.x.x.x eşleşme oluşturmaz.":
+                        "COM/IP eşleşmesi bulunamadı. NPort Administrator → COM Mapping → Export COM Mapping dosyasını seç.");
+                    return;
+                }
+                nportImport=imported;nportImportPath=path;RenderComDevices();
+                string summary=Path.GetFileName(path)+": "+n+" COM/IP eşleşmesi içe aktarıldı.";
+                if(imported.Ambiguous.Count>0||imported.Skipped>0)nportImportStatus.Warn(summary+" "+
+                    imported.Ambiguous.Count+" çelişkili COM ve "+imported.Skipped+" geçersiz satır atlandı.");
+                else nportImportStatus.Success(summary);
             }catch(Exception e){if(!closing)nportImportStatus.Error("NPort eşlemesi okunamadı: "+e.Message);}
+            finally{nportImportBusy=false;UpdateNPortButtons();}
         }
         static bool LooksLikeNPort(PortsPlatform.ComEntry p){
             var text=string.Join(" ",p.Product,p.Vendor,p.Identity);
@@ -212,16 +283,21 @@ namespace PCManager {
         static bool UnidentifiedCom(PortsPlatform.ComEntry p){
             return p.Product=="Seri bağlantı noktası"&&string.IsNullOrEmpty(p.Vendor)&&string.IsNullOrEmpty(p.Identity);
         }
+        static void ApplyNPortColumns(ComDeviceView row,NPortMapping.Result mapping,string address){
+            row.Address=address;
+            row.Secondary=mapping.Secondary.TryGetValue(row.Port,out var backup)?backup:"—";
+            row.Physical=mapping.Physical.TryGetValue(row.Port,out var devicePort)?devicePort.ToString(CultureInfo.InvariantCulture):"—";
+        }
         void ResolveNPortAddress(ComDeviceView row){
             string port=row.Port;
             if(nportImport!=null&&nportImport.Ambiguous.Contains(port))
                 row.Source="Çelişkili kayıt";
             else if(nportImport!=null&&nportImport.Addresses.TryGetValue(port,out var selected)){
-                row.Address=selected;row.Source="Seçilen dosya";
+                ApplyNPortColumns(row,nportImport,selected);row.Source="INI: "+Path.GetFileName(nportImportPath);
             }else if(nportDiscovery!=null){
                 if(nportDiscovery.Mapping.Ambiguous.Contains(port))row.Source="Çelişkili INI";
                 else if(nportDiscovery.Mapping.Addresses.TryGetValue(port,out var discovered)){
-                    row.Address=discovered;
+                    ApplyNPortColumns(row,nportDiscovery.Mapping,discovered);
                     row.Source=nportDiscovery.FileNames.TryGetValue(port,out var file)?"INI: "+file:"Yerel INI";
                 }
             }
@@ -232,7 +308,7 @@ namespace PCManager {
             var visiblePorts=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var rows=new List<ComDeviceView>();
             if(activeCom!=null)foreach(var p in activeCom.Values){
-                var row=new ComDeviceView{Port=p.Port,Product=p.Product,Vendor=p.Vendor,Address="—",Source="—",State="Windows’ta mevcut"};
+                var row=new ComDeviceView{Port=p.Port,Product=p.Product,Vendor=p.Vendor,Address="—",Secondary="—",Physical="—",Source="—",State="Windows’ta mevcut"};
                 bool supported=LooksLikeNPort(p)||UnidentifiedCom(p);
                 if(supported){ResolveNPortAddress(row);visiblePorts.Add(p.Port);}
                 rows.Add(row);
@@ -241,7 +317,7 @@ namespace PCManager {
             if(nportImport!=null){configured.UnionWith(nportImport.Addresses.Keys);configured.UnionWith(nportImport.Ambiguous);}
             if(nportDiscovery!=null){configured.UnionWith(nportDiscovery.Mapping.Addresses.Keys);configured.UnionWith(nportDiscovery.Mapping.Ambiguous);}
             foreach(string port in configured.Where(n=>!visiblePorts.Contains(n)).OrderBy(ComOrder)){
-                var row=new ComDeviceView{Port=port,Product="NPort eşlemesi",Vendor="",Address="—",Source="—",
+                var row=new ComDeviceView{Port=port,Product="NPort eşlemesi",Vendor="",Address="—",Secondary="—",Physical="—",Source="—",
                    State=activeCom!=null&&activeCom.ContainsKey(port)?"Yapılandırılmış · ad çakışıyor":"Yapılandırılmış · Windows’ta yok"};
                 ResolveNPortAddress(row);rows.Add(row);
             }
