@@ -167,6 +167,22 @@ mod daemon {
     struct Event(Handle);
     impl Drop for Event{fn drop(&mut self){unsafe{CloseHandle(self.0);}}}
     fn w(s:&str)->Vec<u16>{s.encode_utf16().chain(Some(0)).collect()}
+    #[link(name="shell32")] extern "system" {
+        fn SHGetFolderPathW(hwnd:Handle, folder:i32, token:Handle, flags:u32, path:*mut u16)->i32;
+    }
+    fn status_root(folder:&std::path::Path)->Result<PathBuf,String>{
+        if !folder.join(".pcmanager-installed").is_file(){return Ok(folder.to_path_buf())}
+        let mut path=[0u16;260];
+        // CSIDL_LOCAL_APPDATA | CSIDL_FLAG_CREATE. Avoid inheriting a mutable environment override.
+        let code=unsafe{SHGetFolderPathW(ptr::null_mut(),0x801c,ptr::null_mut(),0,path.as_mut_ptr())};
+        if code<0{return Err(format!("Kullanıcı ayar klasörü bulunamadı (0x{:08X}).",code as u32))}
+        let end=path.iter().position(|p|*p==0).unwrap_or(path.len());
+        if end==0{return Err("Kullanıcı ayar klasörü boş.".into())}
+        use std::os::windows::ffi::OsStringExt;
+        let dest=PathBuf::from(std::ffi::OsString::from_wide(&path[..end])).join("PC Manager");
+        std::fs::create_dir_all(&dest).map_err(|e|e.to_string())?;
+        Ok(dest)
+    }
     struct Scope { id:String, path:PathBuf }
     impl Scope {
         fn new()->Result<Self,String>{
@@ -174,7 +190,7 @@ mod daemon {
             let folder=exe.parent().ok_or("Program yolu bulunamadı.")?;
             let mut hash=0xcbf29ce484222325u64;
             for b in folder.to_string_lossy().to_lowercase().bytes(){hash=(hash^b as u64).wrapping_mul(0x100000001b3);}
-            Ok(Self{id:format!("Local\\PCManagerSCPI_{:016x}",hash),path:folder.join("scpi-durum.txt")})
+            Ok(Self{id:format!("Local\\PCManagerSCPI_{:016x}",hash),path:status_root(folder)?.join("scpi-durum.txt")})
         }
         fn name(&self,s:&str)->Vec<u16>{w(&format!("{}_{}",self.id,s))}
         fn get(&self,s:&str,access:u32)->Option<Event>{

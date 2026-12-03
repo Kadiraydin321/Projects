@@ -1,0 +1,178 @@
+Unicode true
+!include "MUI2.nsh"
+!include "LogicLib.nsh"
+!include "x64.nsh"
+!include "WinVer.nsh"
+
+!ifndef VERSION
+  !define VERSION "0.4.0"
+!endif
+!ifndef PAYLOAD
+  !define PAYLOAD "..\portable"
+!endif
+!ifndef SETUP_OUT
+  !define SETUP_OUT "PC-Manager-Setup-x64.exe"
+!endif
+
+!define PRODUCT "PC Manager"
+!define ARP_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PC Manager"
+!define NET_KEY "SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full"
+
+Name "${PRODUCT}"
+OutFile "${SETUP_OUT}"
+InstallDir "$PROGRAMFILES64\PC Manager"
+RequestExecutionLevel admin
+SetCompressor /SOLID lzma
+SetOverwrite on
+ShowInstDetails show
+ShowUninstDetails show
+BrandingText "PC Manager ${VERSION}"
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "PC Manager"
+VIAddVersionKey "FileDescription" "PC Manager Windows x64 kurulumu"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "FileVersion" "${VERSION}.0"
+VIAddVersionKey "LegalCopyright" "PC Manager"
+
+!define MUI_ABORTWARNING
+!define MUI_UNABORTWARNING
+!define MUI_WELCOMEPAGE_TITLE "PC Manager kurulumu"
+!define MUI_WELCOMEPAGE_TEXT "PC Manager 64 bit Windows için Program Files klasörüne kurulacak. Var olan ayarlar ve ağ yedekleri silinmez."
+!define MUI_COMPONENTSPAGE_TEXT_TOP "Masaüstü kısayolunu istersen ekleyebilirsin. Başlat menüsü kısayolu her zaman oluşturulur."
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_UNPAGE_FINISH
+!insertmacro MUI_LANGUAGE "Turkish"
+
+; An exclusive write is not necessary for the check. A mapped image or a non-writable
+; file makes the test fail safely before install/uninstall changes anything.
+!macro CheckUnlocked PATH MESSAGE
+  ${If} ${FileExists} "${PATH}"
+    StrCpy $0 "${PATH}"
+    System::Call 'kernel32::CreateFileW(w r0, i 0x40000000, i 7, p 0, i 3, i 0x80, p 0) p .r1'
+    ${If} $1 == -1
+      MessageBox MB_OK|MB_ICONSTOP "${MESSAGE}" /SD IDOK
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r1)'
+  ${EndIf}
+!macroend
+
+!macro CheckExecutables
+  !insertmacro CheckUnlocked "$INSTDIR\PCManager.exe" "PC Manager dosyası kullanılıyor veya yazılamıyor. Uygulamayı kapatıp tekrar dene."
+  !insertmacro CheckUnlocked "$INSTDIR\pc-manager-backend.exe" "Arka uç dosyası kullanılıyor veya yazılamıyor. Keysight sekmesinden sunucuyu durdur, PC Manager'ı kapat ve tekrar dene."
+!macroend
+
+Function .onInit
+  ${IfNot} ${RunningX64}
+    MessageBox MB_OK|MB_ICONSTOP "Bu paket yalnızca 64 bit Windows içindir." /SD IDOK
+    SetErrorLevel 3
+    Abort
+  ${EndIf}
+  ${IfNot} ${AtLeastWin7}
+    MessageBox MB_OK|MB_ICONSTOP "Windows 7 SP1 veya daha yeni bir Windows sürümü gerekir." /SD IDOK
+    SetErrorLevel 3
+    Abort
+  ${EndIf}
+  ${If} ${IsWin7}
+  ${AndIfNot} ${AtLeastServicePack} 1
+    MessageBox MB_OK|MB_ICONSTOP "Windows 7 için Service Pack 1 gerekir." /SD IDOK
+    SetErrorLevel 3
+    Abort
+  ${EndIf}
+  SetRegView 64
+  SetShellVarContext all
+  ; A fixed protected location prevents a non-admin installer path from later
+  ; being used to replace the executable that can request elevation.
+  StrCpy $INSTDIR "$PROGRAMFILES64\PC Manager"
+  ClearErrors
+  ReadRegDWORD $0 HKLM "${NET_KEY}" "Release"
+  ${If} ${Errors}
+    StrCpy $0 0
+  ${EndIf}
+  ${If} $0 < 528040
+    MessageBox MB_OK|MB_ICONSTOP ".NET Framework 4.8 veya daha yenisi gerekli. Microsoft'un resmi .NET Framework 4.8 çalışma zamanını kurup bu paketi yeniden aç.$\r$\nhttps://dotnet.microsoft.com/download/dotnet-framework/net48" /SD IDOK
+    SetErrorLevel 3
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Section "PC Manager ve Başlat menüsü kısayolu" Main
+  SectionIn RO
+  !insertmacro CheckExecutables
+  ClearErrors
+  SetOutPath "$INSTDIR"
+  File "${PAYLOAD}\PCManager.exe"
+  File "${PAYLOAD}\pc-manager-backend.exe"
+  IfErrors install_error
+  FileOpen $0 "$INSTDIR\.pcmanager-installed" w
+  IfErrors install_error
+  FileWrite $0 "installed$\r$\n"
+  FileClose $0
+  IfErrors install_error
+  SetOutPath "$INSTDIR\lisanslar"
+  File /r "${PAYLOAD}\lisanslar\*"
+  IfErrors install_error
+  SetOutPath "$INSTDIR"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  IfErrors install_error
+  CreateShortCut "$SMPROGRAMS\PC Manager.lnk" "$INSTDIR\PCManager.exe" "" "$INSTDIR\PCManager.exe" 0
+  IfErrors install_error
+  WriteRegStr HKLM "${ARP_KEY}" "DisplayName" "PC Manager"
+  WriteRegStr HKLM "${ARP_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKLM "${ARP_KEY}" "Publisher" "PC Manager"
+  WriteRegStr HKLM "${ARP_KEY}" "DisplayIcon" "$INSTDIR\PCManager.exe"
+  WriteRegStr HKLM "${ARP_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKLM "${ARP_KEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
+  WriteRegStr HKLM "${ARP_KEY}" "QuietUninstallString" '$\"$INSTDIR\Uninstall.exe$\" /S'
+  WriteRegDWORD HKLM "${ARP_KEY}" "NoModify" 1
+  WriteRegDWORD HKLM "${ARP_KEY}" "NoRepair" 1
+  IfErrors install_error
+  Goto install_done
+  install_error:
+    MessageBox MB_OK|MB_ICONSTOP "Kurulum tamamlanamadı. PC Manager ve arka plan sunucusunun kapalı olduğunu ve Program Files'a yazılabildiğini kontrol et." /SD IDOK
+    SetErrorLevel 2
+    Abort
+  install_done:
+SectionEnd
+
+Section /o "Masaüstü kısayolu" Desktop
+  CreateShortCut "$DESKTOP\PC Manager.lnk" "$INSTDIR\PCManager.exe" "" "$INSTDIR\PCManager.exe" 0
+SectionEnd
+
+Function un.onInit
+  SetRegView 64
+  SetShellVarContext all
+  ; Ignore a user-supplied uninstaller path; only clean the protected fixed install.
+  StrCpy $INSTDIR "$PROGRAMFILES64\PC Manager"
+FunctionEnd
+
+Section Uninstall
+  !insertmacro CheckExecutables
+  Delete "$INSTDIR\PCManager.exe"
+  Delete "$INSTDIR\pc-manager-backend.exe"
+  IfErrors uninstall_error
+  Delete "$INSTDIR\.pcmanager-installed"
+  Delete "$SMPROGRAMS\PC Manager.lnk"
+  Delete "$DESKTOP\PC Manager.lnk"
+  Delete "$INSTDIR\lisanslar\LICENSE-APACHE"
+  Delete "$INSTDIR\lisanslar\LICENSE-MIT"
+  Delete "$INSTDIR\lisanslar\LLVM-MinGW-LICENSE.txt"
+  RMDir "$INSTDIR\lisanslar"
+  DeleteRegKey HKLM "${ARP_KEY}"
+  Delete "$INSTDIR\Uninstall.exe"
+  ; Intentionally not recursive. Ethernet backups in yedekler\ and any extra
+  ; files are preserved; per-user Local AppData is not touched either.
+  RMDir "$INSTDIR"
+  Goto uninstall_done
+  uninstall_error:
+    MessageBox MB_OK|MB_ICONSTOP "PC Manager tamamen kaldırılamadı. Uygulamayı ve sunucuyu kapatıp tekrar dene." /SD IDOK
+    SetErrorLevel 2
+    Abort
+  uninstall_done:
+SectionEnd

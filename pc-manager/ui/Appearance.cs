@@ -7,18 +7,19 @@ using System.Windows.Media;
 
 namespace PCManager {
     sealed partial class Screen {
-        readonly ResourceDictionary modernResources=new ResourceDictionary();
+        ResourceDictionary modernResources=new ResourceDictionary();
         readonly TextBlock workTitle=new TextBlock {FontSize=25,FontWeight=FontWeights.SemiBold};
         readonly TextBlock workSubtitle=new TextBlock {FontSize=13,TextWrapping=TextWrapping.Wrap};
-        Border moduleBar, appBar, brandMark;
+        readonly TextBlock workspaceNotice=new TextBlock {FontSize=12,TextWrapping=TextWrapping.Wrap};
+        Border moduleBar, appBar, brandMark, sectionMarker;
         TextBlock brandName, brandCaption, brandGlyph;
-        bool appearanceReady;
+        string renderedPalette;
 
         static Brush Ink=>BrushOf("#142440");
         static Brush SecondaryInk=>BrushOf("#526481");
         static Brush Edge=>BrushOf("#D7E2F0");
-        static Brush Accent=>BrushOf("#2456D9");
-        static Brush PaleBlue=>BrushOf("#EAF0FF");
+        Brush Accent=>BrushOf(Palette.Action);
+        Brush PaleBlue=>BrushOf(Palette.Soft);
         static Brush BrushOf(string hex){
             var b=(SolidColorBrush)new BrushConverter().ConvertFromString(hex);b.Freeze();return b;
         }
@@ -32,7 +33,10 @@ namespace PCManager {
             theme.Margin=new Thickness(12,0,0,0);
             theme.VerticalAlignment=VerticalAlignment.Center;
             System.Windows.Automation.AutomationProperties.SetName(theme,"Uygulama teması");
-            DockPanel.SetDock(theme,Dock.Right);app.Children.Add(theme);
+            var controls=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+            paletteChoice.VerticalAlignment=VerticalAlignment.Center;
+            controls.Children.Add(paletteChoice);controls.Children.Add(theme);
+            DockPanel.SetDock(controls,Dock.Right);app.Children.Add(controls);
 
             var brand=new StackPanel {Orientation=Orientation.Horizontal};
             brandGlyph=new TextBlock {Text="PC",FontSize=14,FontWeight=FontWeights.Bold,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
@@ -40,26 +44,27 @@ namespace PCManager {
             brand.Children.Add(brandMark);
             var brandWords=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
             brandName=new TextBlock {Text="PC Manager",FontSize=19,FontWeight=FontWeights.Bold};
-            brandCaption=new TextBlock {Text="Windows araçları",FontSize=11,Margin=new Thickness(0,2,0,0)};
+            brandCaption=new TextBlock {Text="Windows çalışma alanı",FontSize=11,Margin=new Thickness(0,2,0,0)};
             brandWords.Children.Add(brandName);brandWords.Children.Add(brandCaption);brand.Children.Add(brandWords);app.Children.Add(brand);
             appBar=new Border {Padding=new Thickness(16,12,16,12),Margin=new Thickness(0,0,0,14),Child=app};
             DockPanel.SetDock(appBar,Dock.Top);root.Children.Add(appBar);
 
             var page=new StackPanel();page.Children.Add(workTitle);
             workSubtitle.Margin=new Thickness(0,4,0,0);page.Children.Add(workSubtitle);
-            moduleBar=new Border {Padding=new Thickness(16,12,16,14),Margin=new Thickness(0,0,0,10),Child=page};
+            page.Children.Add(workspaceNotice);
+            var hero=new DockPanel();
+            sectionMarker=new Border{Width=4,CornerRadius=new CornerRadius(2),Margin=new Thickness(0,2,12,2)};
+            DockPanel.SetDock(sectionMarker,Dock.Left);hero.Children.Add(sectionMarker);hero.Children.Add(page);
+            moduleBar=new Border {Padding=new Thickness(16,12,16,14),Margin=new Thickness(0,0,0,10),Child=hero};
             DockPanel.SetDock(moduleBar,Dock.Top);root.Children.Add(moduleBar);
             root.Children.Add(tabs);
             SetSectionCopy();
         }
         void SetSectionCopy(){
-            switch(tabs.SelectedIndex){
-                case 1:workTitle.Text="Cihaz izleme";workSubtitle.Text="IPv4 cihazlarını listele ve ping yanıtlarını izle.";break;
-                case 2:workTitle.Text="USB Portları";workSubtitle.Text="Fiziksel portları ve bağlı aygıtları incele.";break;
-                case 3:workTitle.Text="Keysight simülatörü";workSubtitle.Text="Yerel ağda ya da yalnızca bu bilgisayarda bir SCPI cihazı simüle et.";break;
-                case 4:workTitle.Text="Karşılaştırma";workSubtitle.Text="Klasörlerde tarihleri, dosyalarda içeriği ve hex farklarını karşılaştır.";break;
-                default:workTitle.Text="Ethernet";workSubtitle.Text="Fiziksel adaptörün IPv4, DHCP ve DNS ayarlarını yönet.";break;
-            }
+            var m=ActiveModule;
+            workTitle.Text=m?.Title??"PC Manager";
+            workSubtitle.Text=m?.Summary??"Windows araçları";
+            workspaceNotice.Text="";
         }
         static ControlTemplate SoftButtonTemplate(){
             var border=new FrameworkElementFactory(typeof(Border),"Shell");
@@ -82,7 +87,7 @@ namespace PCManager {
             focus.Setters.Add(new Setter(Border.BorderBrushProperty,BrushOf("#153B9A"),"Shell"));template.Triggers.Add(focus);
             return template;
         }
-        static Style NavItem(){
+        Style NavItem(){
             var style=new Style(typeof(TabItem));
             Set(style,Control.FontSizeProperty,13.0);Set(style,Control.FontWeightProperty,FontWeights.SemiBold);
             Set(style,Control.ForegroundProperty,SecondaryInk);Set(style,Control.BackgroundProperty,Brushes.Transparent);
@@ -100,15 +105,15 @@ namespace PCManager {
             border.AppendChild(label);
             Set(style,Control.TemplateProperty,new ControlTemplate(typeof(TabItem)){VisualTree=border});
             var hover=new Trigger{Property=UIElement.IsMouseOverProperty,Value=true};
-            hover.Setters.Add(new Setter(Control.BackgroundProperty,BrushOf("#F1F5FC")));style.Triggers.Add(hover);
+            hover.Setters.Add(new Setter(Control.BackgroundProperty,BrushOf(Palette.SurfaceHover)));style.Triggers.Add(hover);
             var selected=new Trigger{Property=TabItem.IsSelectedProperty,Value=true};
-            selected.Setters.Add(new Setter(Control.BackgroundProperty,PaleBlue));selected.Setters.Add(new Setter(Control.BorderBrushProperty,BrushOf("#BDCEFC")));
+            selected.Setters.Add(new Setter(Control.BackgroundProperty,PaleBlue));selected.Setters.Add(new Setter(Control.BorderBrushProperty,BrushOf(Palette.Outline)));
             selected.Setters.Add(new Setter(Control.ForegroundProperty,Accent));style.Triggers.Add(selected);
             var focus=new Trigger{Property=UIElement.IsKeyboardFocusedProperty,Value=true};
             focus.Setters.Add(new Setter(Control.BorderBrushProperty,Accent));style.Triggers.Add(focus);
             return style;
         }
-        static ControlTemplate NavLayout(){
+        ControlTemplate NavLayout(){
             var layout=new FrameworkElementFactory(typeof(DockPanel));
             layout.SetValue(DockPanel.LastChildFillProperty,true);
             var rail=new FrameworkElementFactory(typeof(Border));
@@ -119,7 +124,14 @@ namespace PCManager {
             rail.SetValue(Border.BorderThicknessProperty,new Thickness(1));rail.SetValue(Border.CornerRadiusProperty,new CornerRadius(12));
             var list=new FrameworkElementFactory(typeof(TabPanel),"HeaderPanel");
             list.SetValue(Panel.IsItemsHostProperty,true);list.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Top);
-            rail.AppendChild(list);layout.AppendChild(rail);
+            var railStack=new FrameworkElementFactory(typeof(DockPanel));
+            var title=new FrameworkElementFactory(typeof(TextBlock));
+            title.SetValue(TextBlock.TextProperty,"ARAÇLAR");title.SetValue(TextBlock.FontSizeProperty,10.0);
+            title.SetValue(TextBlock.FontWeightProperty,FontWeights.SemiBold);title.SetValue(TextBlock.ForegroundProperty,SecondaryInk);
+            title.SetValue(FrameworkElement.MarginProperty,new Thickness(10,0,0,8));
+            title.SetValue(DockPanel.DockProperty,Dock.Top);
+            railStack.AppendChild(title);railStack.AppendChild(list);
+            rail.AppendChild(railStack);layout.AppendChild(rail);
             var card=new FrameworkElementFactory(typeof(Border));
             card.SetValue(Border.BackgroundProperty,Brushes.White);card.SetValue(Border.BorderBrushProperty,Edge);
             card.SetValue(Border.BorderThicknessProperty,new Thickness(1));card.SetValue(Border.CornerRadiusProperty,new CornerRadius(12));
@@ -131,7 +143,10 @@ namespace PCManager {
             return new ControlTemplate(typeof(TabControl)){VisualTree=layout};
         }
         void MakeModernResources(){
-            if(appearanceReady)return;appearanceReady=true;
+            if(renderedPalette==Palette.Id)return;
+            Resources.MergedDictionaries.Remove(modernResources);
+            modernResources=new ResourceDictionary();
+            renderedPalette=Palette.Id;
             var buttons=new Style(typeof(Button));
             Set(buttons,Control.TemplateProperty,SoftButtonTemplate());
             Set(buttons,Control.BackgroundProperty,BrushOf("#F4F7FC"));Set(buttons,Control.BorderBrushProperty,Edge);
@@ -183,7 +198,7 @@ namespace PCManager {
             MakeModernResources();
             if(modern && !Resources.MergedDictionaries.Contains(modernResources))Resources.MergedDictionaries.Add(modernResources);
             if(!modern)Resources.MergedDictionaries.Remove(modernResources);
-            Background=modern?BrushOf("#EFF4FA"):SystemColors.ControlBrush;
+            Background=modern?BrushOf(Palette.Backdrop):SystemColors.ControlBrush;
             Foreground=modern?Ink:SystemColors.ControlTextBrush;
             FontFamily=new FontFamily("Segoe UI");FontSize=modern?13:12;
             appBar.Background=moduleBar.Background=modern?Brushes.White:SystemColors.ControlBrush;
@@ -193,6 +208,9 @@ namespace PCManager {
             brandMark.Background=modern?Accent:SystemColors.HighlightBrush;
             brandGlyph.Foreground=modern?Brushes.White:SystemColors.HighlightTextBrush;
             workSubtitle.Foreground=brandCaption.Foreground=modern?SecondaryInk:SystemColors.ControlTextBrush;
+            workspaceNotice.Foreground=modern?BrushOf("#9D3156"):SystemColors.ControlTextBrush;
+            sectionMarker.Background=modern?Accent:SystemColors.HighlightBrush;
+            paletteChoice.IsEnabled=modern;
             tabs.TabStripPlacement=modern?Dock.Left:Dock.Top;
             if(modern){tabs.Template=NavLayout();tabs.ItemContainerStyle=NavItem();}
             else{tabs.ClearValue(Control.TemplateProperty);tabs.ClearValue(ItemsControl.ItemContainerStyleProperty);}

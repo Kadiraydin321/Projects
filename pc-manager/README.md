@@ -4,7 +4,9 @@ Birbirinden bağımsız beş modülü olan, x64 Windows için taşınabilir masa
 
 ## Çalıştırma
 
-Paketin `portable` klasörünü yazılabilir bir yere çıkar ve `PCManager.exe` dosyasını aç. İki EXE aynı klasörde kalmalı. **.NET Framework 4.8** Windows’ta bulunmalı; uygulama kurulum yapmaz. Program normal yetkiyle açılır; yalnızca ağ ayarında ve USB sıfırlamada Windows yönetici onayı istenir. Uygulama içi ayarlar aynı klasörde, Ethernet yedekleri bilgisayara ve adaptöre göre ayrı JSON dosyalarında tutulur.
+- **Kurulum:** Setup ZIP’ini çıkar ve **PC-Manager-v0.4-Setup-x64.exe** dosyasını aç. Kurulum yönetici izni ister, uygulamayı Program Files’a kurar ve Başlat menüsüne ekler. Masaüstü kısayolu isteğe bağlıdır. Uygulamayı kaldırmak için Windows’un Yüklü uygulamalar listesini kullan. Kaldırma, kullanıcı ayarlarını ve Ethernet yedeklerini silmez. Uygulama veya Keysight arka plan sunucusu açıksa önce kapat.
+- **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. İki EXE aynı klasörde kalmalı. Bu sürüm kurulum yapmaz ve mevcut taşınabilir ayar dosyasını burada arar.
+- **Ortak gereksinim:** 64-bit Windows ve .NET Framework 4.8 veya üzeri gerekir. Kurulum bu ön koşulu denetler, internetten otomatik indirme yapmaz. Program normal yetkiyle açılır; yalnızca ağ ayarında ve USB sıfırlamada Windows yönetici onayı istenir. Kurulu sürüm kullanıcı ayarlarını ve SCPI durumunu Yerel Uygulama Verileri’ne, Ethernet yedeklerini ise Program Files altındaki korumalı yedek klasörüne yazar. Her iki sürüm de dağıtım imzası taşımıyor.
 
 | Modül | Kullanım |
 | --- | --- |
@@ -16,7 +18,7 @@ Paketin `portable` klasörünü yazılabilir bir yere çıkar ve `PCManager.exe`
 
 ## Arayüz ve dosya seçimi
 
-Windows 10/11’de **Modern tema** araçları solda ve geçerli ekranın başlığını üstte gösterir. Sağ üstte **Klasik tema** da seçilebilir; yüksek karşıtlık açıkken sistem görünümü korunur.
+Windows 10/11’de **Modern tema** araçları solda ve geçerli ekranın başlığını üstte gösterir. Sağ üstten **Okyanus**, **Zümrüt**, **Mor**, **Kehribar** veya **Bordo** paletini seçebilirsin. Klasik görünüm ve yüksek karşıtlık sistem renklerini kullanır. Seçilen görünüm ve palet hatırlanır.
 
 Tek tek dosya karşılaştırmak için **Karşılaştırma → Dosyalar / Hex** ekranını aç. **A dosyasını seç…** ile referansı, **B dosyasını seç…** ile ikinci dosyayı seç. İstersen Dosya Gezgini’nden her kutuya bir dosya sürükle. **İçeriği karşılaştır** düğmesiyle sonucu al; .bin için **Hex** görünümü açılır. A ve B’nin eski/yeni sırasına uyması gerekmez.
 
@@ -33,9 +35,15 @@ Tek tek dosya karşılaştırmak için **Karşılaştırma → Dosyalar / Hex** 
 - Komutları satır sonu (LF veya CRLF) ile gönder. Genel: `*IDN?`, `*OPC?`, `*RST`, `*CLS`, `SYST:ERR?`. Ağ analizörü: `SENS:SWE:POIN 101`, `CALC:DATA? SDATA`. Spektrum: `FREQ:CENT 1e9`, `FREQ:SPAN 2e7`, `TRAC:DATA? TRACE1`. Jeneratör: `FREQ 1e9`, `POW -20`, `OUTP ON`, `OUTP?`. Tüm Keysight komut kümesini ve ikili grafik bloklarını taklit etmez.
 - Yerel bağlantı örneği: `TCPIP0::127.0.0.1::5025::SOCKET`. Başka bir bilgisayar için yalnızca güvenilen bir ağdaki kendi yerel IPv4 adresini kullan. Ham TCP SCPI oturumu şifrelenmez ve giriş istemez; sunucuyu internete açma. Uygulama güvenlik duvarını veya Windows IP ayarını otomatik değiştirmez.
 
+## Yeni modül ve palet eklemek
+
+Uygulamada yeni bir özelliğin sayfası için ui/Workspace.cs içindeki WorkspaceModule sözleşmesini kullan: benzersiz bir kimlik, başlık, kısa açıklama ve WPF görünüm fabrikası. Gerekiyorsa açılış ve yenileme işlerini Func<Task> olarak ekle. RegisterBuiltInModules içine kaydedilince sol menüye ve üst başlığa otomatik bağlanır. Arka uç gerektiren özellikler için Rust’ta ayrı bir modül ve açıkça tanımlanmış bir komut ekle; mevcut komutları değiştirmek gerekmez. Uygulama harici veya imzasız DLL’leri otomatik yüklemez.
+
+Yeni renk paletleri ui/Palettes.cs içinde tema seçenekleriyle birlikte tanımlanır. Palet kimliği ayarlarda tutulduğu için mevcut kimlikleri değiştirme ve eylem düğmelerindeki beyaz metinle renk karşıtlığını koru.
+
 ## Derleme ve doğrulama
 
-Windows 10/11 geliştirme bilgisayarında Rust **1.77.2** (Windows 7 hedefi için), Visual Studio C++ Build Tools, .NET SDK ve .NET Framework 4.8 targeting pack ile `./build.ps1` çalıştır. Sonuç `portable/` içine çıkar.
+Windows 10/11 geliştirme bilgisayarında Rust **1.77.2** (Windows 7 hedefi için), Visual Studio C++ Build Tools, .NET SDK ve .NET Framework 4.8 targeting pack ile `./build.ps1` çalıştır. Sonuç `portable/` içine çıkar. Kurulum programını üretmek için NSIS 3.x kurup `./build-setup.ps1` çalıştır; çıktı `dist/` altındadır.
 
 | Sistem | Hedef ve sınırlama |
 | --- | --- |

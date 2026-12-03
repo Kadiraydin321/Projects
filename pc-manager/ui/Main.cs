@@ -25,6 +25,7 @@ namespace PCManager {
     }
     public sealed class Config {
         public int Theme {get;set;}
+        public string Accent {get;set;} = "ocean";
         public List<Device> Devices {get;set;} = new List<Device>();
     }
     sealed class Ethernet {
@@ -47,6 +48,7 @@ namespace PCManager {
     }
     sealed partial class Screen : Window {
         readonly string folder=AppDomain.CurrentDomain.BaseDirectory;
+        readonly string dataFolder;
         readonly JavaScriptSerializer serializer=new JavaScriptSerializer();
         Config cfg;
         readonly ComboBox adapters=new ComboBox { MinWidth=290 };
@@ -79,24 +81,20 @@ namespace PCManager {
         bool closing=false;
         public Screen(){
             Title="PC Manager"; Width=1110; Height=720; MinWidth=750; MinHeight=540;
+            dataFolder=File.Exists(Path.Combine(folder,".pcmanager-installed"))
+                ?Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,Environment.SpecialFolderOption.Create),"PC Manager")
+                :folder;
             cfg=ReadConfig();
-            foreach(var item in new[]{"Otomatik tema","Klasik tema","Modern tema"})theme.Items.Add(item);
+            foreach(var item in new[]{"Otomatik görünüm","Klasik görünüm","Modern görünüm"})theme.Items.Add(item);
+            SetUpPalettes();
             BuildChrome();
-            tabs.Items.Add(new TabItem {Header="Ethernet",Content=BuildEthernet()});
-            tabs.Items.Add(new TabItem {Header="Cihaz izleme",Content=BuildPing()});
-            tabs.Items.Add(new TabItem {Header="USB Portları",Content=BuildUsb()});
-            tabs.Items.Add(new TabItem {Header="Keysight simülatörü",Content=BuildScpi()});
-            tabs.Items.Add(new TabItem {Header="Karşılaştırma",Content=BuildComparison()});
+            RegisterBuiltInModules();
             Content=root; SetSectionCopy(); PaintTheme();
-            theme.SelectionChanged+=(s,e)=>{cfg.Theme=theme.SelectedIndex;PaintTheme();SaveConfig(ethMsg);};
-            timer.Tick+=async (s,e)=>{if(closing)return;if(tabs.SelectedIndex==2)await LoadUsb();if(tabs.SelectedIndex==3)await LoadScpi();if(watch.IsChecked==true)await LoopPing();};
-            tabs.SelectionChanged+=async (s,e)=>{
-                if(e.Source!=tabs)return;
-                SetSectionCopy();
-                if(tabs.SelectedIndex==2)await LoadUsb();
-                if(tabs.SelectedIndex==3)await LoadScpi();
-            };
-            Loaded+=async (s,e)=>{timer.Start();await LoadEthernet(null);};
+            theme.SelectionChanged+=(s,e)=>{cfg.Theme=theme.SelectedIndex;PaintTheme();SaveConfig(workspaceNotice);};
+            paletteChoice.SelectionChanged+=(s,e)=>{cfg.Accent=Palette.Id;PaintTheme();SaveConfig(workspaceNotice);};
+            timer.Tick+=async (s,e)=>await RefreshModules();
+            tabs.SelectionChanged+=async (s,e)=>{if(e.Source==tabs)await ActivateModule();};
+            Loaded+=async (s,e)=>{workspaceLoaded=true;timer.Start();await ActivateModule();};
             Closed+=(s,e)=>{closing=true;timer.Stop();compareCancel?.Cancel();};
         }
         static DataGrid Table(IEnumerable<string> columns) {
@@ -346,7 +344,7 @@ namespace PCManager {
         });
         Config ReadConfig(){
             try{
-                string p=Path.Combine(folder,"ayarlar.json");
+                string p=Path.Combine(dataFolder,"ayarlar.json");
                 if(!File.Exists(p))return new Config();
                 var x=serializer.Deserialize<Config>(File.ReadAllText(p))??new Config();
                 x.Devices=(x.Devices??new List<Device>()).Where(d=>d!=null && !string.IsNullOrEmpty(d.Address)).ToList();
@@ -356,8 +354,9 @@ namespace PCManager {
         }
         void SaveConfig(TextBlock msg){
             try{
-                var save=new Config{Theme=cfg.Theme,Devices=cfg.Devices.Select(x=>new Device{Name=x.Name,Address=x.Address,Mac=x.Mac}).ToList()};
-                string p=Path.Combine(folder,"ayarlar.json"),t=p+".tmp";
+                var save=new Config{Theme=cfg.Theme,Accent=cfg.Accent,Devices=cfg.Devices.Select(x=>new Device{Name=x.Name,Address=x.Address,Mac=x.Mac}).ToList()};
+                Directory.CreateDirectory(dataFolder);
+                string p=Path.Combine(dataFolder,"ayarlar.json"),t=p+".tmp";
                 File.WriteAllText(t,serializer.Serialize(save),new UTF8Encoding(false));
                 if(File.Exists(p))File.Replace(t,p,null);else File.Move(t,p);
             }catch(Exception e){msg.Text="Ayarlar kaydedilemedi: "+e.Message;}
