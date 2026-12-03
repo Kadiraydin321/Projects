@@ -35,7 +35,8 @@ namespace PCManager {
             theme.VerticalAlignment=VerticalAlignment.Center;
             System.Windows.Automation.AutomationProperties.SetName(theme,"Uygulama teması");
             var controls=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-            controls.Children.Add(theme);
+            SetupAdminButton();
+            controls.Children.Add(adminButton);controls.Children.Add(theme);
             DockPanel.SetDock(controls,Dock.Right);app.Children.Add(controls);
 
             var brand=new StackPanel {Orientation=Orientation.Horizontal};

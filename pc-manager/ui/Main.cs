@@ -55,7 +55,7 @@ namespace PCManager {
             RegisterBuiltInModules();
             Content=root; SetSectionCopy(); PaintTheme();
             theme.SelectionChanged+=(s,e)=>{cfg.Appearance=theme.SelectedIndex==1?"dark":"light";PaintTheme();SaveConfig(workspaceNotice);};
-            timer.Tick+=async (s,e)=>await RefreshModules();
+            timer.Tick+=async (s,e)=>{UpdateAdminButton();await RefreshModules();};
             tabs.SelectionChanged+=async (s,e)=>{if(e.Source==tabs)await ActivateModule();};
             Loaded+=async (s,e)=>{workspaceLoaded=true;timer.Start();await ActivateModule();};
             Closed+=(s,e)=>{closing=true;timer.Stop();compareCancel?.Cancel();};
@@ -78,7 +78,12 @@ namespace PCManager {
         static TextBlock Note(string value)=>new TextBlock {Text=value,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,10,0,5)};
         static WrapPanel Buttons()=>new WrapPanel {Margin=new Thickness(0,8,0,5)};
         static Button Add(WrapPanel parent,string name,RoutedEventHandler click){
-            var b=new Button {Content=name,Margin=new Thickness(0,0,8,6)};
+            var b=new Button {Content=NeedsAdminButton(name)?name+" (Yönetici)":name,Margin=new Thickness(0,0,8,6)};
+            if(NeedsAdminButton(name)){
+                const string warning="Bu düğme Windows yönetici izni gerektirir.";
+                b.ToolTip=warning;
+                System.Windows.Automation.AutomationProperties.SetHelpText(b,warning);
+            }
             if(new[]{"Uygula","Ekle","Seçiliye 4 ping","Sunucuyu başlat","Klasörleri karşılaştır","İçeriği karşılaştır"}.Contains(name))
                 b.Tag="primary";
             b.Click+=click;parent.Children.Add(b);return b;
@@ -94,12 +99,17 @@ namespace PCManager {
             }
             return s.Append('\\',slash*2).Append('"').ToString();
         }
-        Task<bool> Elevated(string[] a)=>Task.Run(()=>{
+        Task<bool> Elevated(string[] a){
+            var active=sessionAdmin;
+            return Task.Run(()=>{
+            if(appIsAdmin){AdminSession.Execute(a);return true;}
+            if(active?.Alive==true){active.Send(a);return true;}
             var si=new ProcessStartInfo(typeof(Screen).Assembly.Location,"--elevated "+string.Join(" ",a.Select(Quote))) {
                 UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden,WorkingDirectory=folder};
             try {using(var p=Process.Start(si)){p.WaitForExit();return p.ExitCode==0;}}
             catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223){throw new InvalidOperationException("Yönetici izni iptal edildi.");}
-        });
+            });
+        }
         Config ReadConfig(){
             try{
                 string p=Path.Combine(dataFolder,"ayarlar.json");
@@ -122,18 +132,11 @@ namespace PCManager {
     }
     static class Entry {
         [STAThread] public static int Main(string[] args){
+            if(args.Length>0&&args[0]=="--admin-session")return AdminSession.Run(args);
             if(args.Length>0&&args[0]=="--scpi-worker")return ScpiPlatform.RunWorker(args.Skip(1).ToArray());
             if(args.Length>1&&args[0]=="--elevated"){
                 try{
-                    var identity=System.Security.Principal.WindowsIdentity.GetCurrent();
-                    using(identity){
-                        var principal=new System.Security.Principal.WindowsPrincipal(identity);
-                        if(!principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))throw new UnauthorizedAccessException("Yönetici izni gerekiyor.");
-                    }
-                    var values=args.Skip(1).ToArray();
-                    if(values[0].StartsWith("eth-",StringComparison.Ordinal))EthernetPlatform.RunElevated(values);
-                    else if(values[0]=="usb-reset"||values[0]=="usb-disable"||values[0]=="usb-enable")PortsPlatform.RunElevated(values);
-                    else throw new ArgumentException("Bilinmeyen yönetici işlemi.");
+                    AdminSession.Execute(args.Skip(1).ToArray());
                     return 0;
                 }catch(Exception e){MessageBox.Show(e.Message,"PC Manager",MessageBoxButton.OK,MessageBoxImage.Error);return 1;}
             }

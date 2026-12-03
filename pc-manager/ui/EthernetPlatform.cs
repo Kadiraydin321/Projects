@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Management;
@@ -225,10 +226,6 @@ namespace PCManager {
                 default: throw new ArgumentException("Bilinmeyen Ethernet işlemi.");
             }
         }
-        static ManagementObject Load(string className,uint index) {
-            var obj=new ManagementObject(@"root\cimv2",className+".Index="+index.ToString(Invariant),null);
-            try{obj.Get();return obj;}catch {obj.Dispose();throw;}
-        }
         static void UpdateAddresses(EthernetAdapter row,EthernetSnapshot target,bool restoring) {
             if(!row.Configurable || !EthernetPersistent.TryIndex(row.Id,out var index) || index!=row.Ipv4Index)
                 throw new InvalidOperationException("Bu adaptörün kayıtlı IPv4 ayarları veya arayüz kimliği şu anda okunamadı. Listeyi yenile; kablonun bağlı olması gerekmez.");
@@ -256,18 +253,106 @@ namespace PCManager {
                 catch(Exception){System.Windows.MessageBox.Show("Önceki ayar geri yüklendi, ancak yeni geri alma yedeği yazılamadı.","PC Manager");}
             }
         }
+        sealed class AdapterIdentity {
+            public string DeviceId, PnpId;
+        }
+        internal static string AdapterSpeedQuery(uint index) =>
+            "SELECT * FROM Win32_NetworkAdapter WHERE Index="+index.ToString(Invariant);
+        internal static bool MatchesSpeedAdapter(Guid wanted,string observedGuid,string deviceId,string pnpId,
+            string expectedDeviceId=null,string expectedPnpId=null) {
+            if(wanted==Guid.Empty)return false;
+            if(!string.IsNullOrWhiteSpace(observedGuid))
+                return Guid.TryParse(observedGuid,out var seen)&&seen==wanted&&
+                    (string.IsNullOrWhiteSpace(expectedPnpId)||string.IsNullOrWhiteSpace(pnpId)||
+                     string.Equals(pnpId,expectedPnpId,StringComparison.OrdinalIgnoreCase));
+            // Some drivers briefly omit GUID during an adapter restart. A match is safe only with BOTH
+            // provider identities captured before Disable; a nonempty but different GUID always fails.
+            return !string.IsNullOrWhiteSpace(expectedDeviceId)&&!string.IsNullOrWhiteSpace(expectedPnpId)&&
+                string.Equals(deviceId,expectedDeviceId,StringComparison.Ordinal)&&
+                string.Equals(pnpId,expectedPnpId,StringComparison.OrdinalIgnoreCase);
+        }
+        static ManagementObject FindSpeedAdapter(string query,Guid guid,AdapterIdentity restartIdentity) {
+            using(var search=Query(query))
+            using(var matches=search.Get()) {
+                foreach(ManagementObject item in matches) {
+                    bool keep=false;
+                    try {
+                        if(item.Path==null||!item.Path.IsInstance||!MatchesSpeedAdapter(guid,Text(item,"GUID"),
+                            Text(item,"DeviceID"),Text(item,"PNPDeviceID"),restartIdentity?.DeviceId,restartIdentity?.PnpId))
+                            continue;
+                        // Do not synthesize Win32_NetworkAdapter.Index=...; Index is not the WMI instance key.
+                        // Invoke on the actual returned management instance, whose path contains DeviceID.
+                        keep=true;
+                        return item;
+                    }finally{if(!keep)item.Dispose();}
+                }
+            }
+            return null;
+        }
+        static ManagementObject ResolveSpeedAdapter(EthernetAdapter row,AdapterIdentity restarting=null) {
+            try {
+                var match=FindSpeedAdapter(AdapterSpeedQuery(row.Index),row.Id,restarting);
+                if(match!=null)return match;
+                if(restarting!=null) {
+                    match=FindSpeedAdapter("SELECT * FROM Win32_NetworkAdapter",row.Id,restarting);
+                    if(match!=null)return match;
+                }
+            }catch(ManagementException e){
+                throw new InvalidOperationException("Windows Ethernet aygıtı WMI üzerinden çözülemedi ("+e.ErrorCode+").",e);
+            }catch(System.Runtime.InteropServices.COMException e){
+                throw new InvalidOperationException("Windows Ethernet sürücü sağlayıcısı yanıt vermedi (0x"+e.ErrorCode.ToString("X8",Invariant)+").",e);
+            }
+            throw new InvalidOperationException("Seçili Ethernet aygıtı Windows’ta doğrulanamadı. Listeyi yenile ve tekrar dene.");
+        }
+        static ManagementObject ResolveRestartedSpeedAdapter(EthernetAdapter row,AdapterIdentity identity) {
+            var timer=Stopwatch.StartNew();
+            while(true){
+                try{return ResolveSpeedAdapter(row,identity);}
+                catch(InvalidOperationException) when(timer.ElapsedMilliseconds<1800){Thread.Sleep(300);}
+            }
+        }
+        static bool? EnabledState(ManagementObject adapter) =>
+            adapter["NetEnabled"] is bool ? (bool?)((bool)adapter["NetEnabled"]) : null;
         static void SwitchAdapter(ManagementObject adapter,string method) {
-            var code=adapter.InvokeMethod(method,(object[])null);
-            if(code==null || Convert.ToUInt32(code,Invariant)!=0)throw new InvalidOperationException("Windows adaptörün "+method+" işlemini kabul etmedi ("+code+").");
+            string action=method=="Disable"?"devre dışı bırakma":"yeniden etkinleştirme";
+            try {
+                using(var result=adapter.InvokeMethod(method,null,new InvokeMethodOptions{Timeout=TimeSpan.FromSeconds(10)})){
+                    var code=result?["ReturnValue"];
+                    if(code==null||Convert.ToUInt32(code,Invariant)!=0)
+                        throw new InvalidOperationException("Windows Ethernet "+action+" isteğini kabul etmedi ("+(code??"sonuç alınamadı")+").");
+                }
+            }catch(ManagementException e){
+                throw new InvalidOperationException("Ethernet "+action+" işlemi başlatılamadı ("+e.ErrorCode+").",e);
+            }catch(System.Runtime.InteropServices.COMException e){
+                throw new InvalidOperationException("Ethernet "+action+" için Windows yanıt vermedi (0x"+e.ErrorCode.ToString("X8",Invariant)+").",e);
+            }
+        }
+        static void EnableAfterRestart(EthernetAdapter row,AdapterIdentity identity,bool reloadIfAlreadyEnabled) {
+            // Disable can cause the provider to recreate its object; never reuse that prior instance for Enable.
+            using(var current=ResolveRestartedSpeedAdapter(row,identity)) {
+                if(EnabledState(current)==true) {
+                    if(!reloadIfAlreadyEnabled)return;
+                    SwitchAdapter(current,"Disable");
+                } else {
+                    SwitchAdapter(current,"Enable");
+                    return;
+                }
+            }
+            Thread.Sleep(450);
+            using(var fresh=ResolveRestartedSpeedAdapter(row,identity))SwitchAdapter(fresh,"Enable");
         }
         static void ChangeSpeed(EthernetAdapter row,string value) {
-            if(value==null||value.Length>128||row.Enabled==null)throw new InvalidOperationException("Adaptörün hızı uygulanabilir durumda değil.");
+            if(string.IsNullOrWhiteSpace(value)||value.Length>128)
+                throw new InvalidOperationException("Geçerli bir Ethernet hız/dupleks seçeneği seç.");
             using(var driver=DriverKey(row.Id,true))
             using(var setting=SpeedParameter(driver,out var keyword))
-            using(var adapter=Load("Win32_NetworkAdapter",row.Index)) {
+            using(var adapter=ResolveSpeedAdapter(row)) {
                 if(setting==null||!SpeedChoices(setting).Any(s=>string.Equals(s.Key,value,StringComparison.Ordinal)))
                     throw new InvalidOperationException("Bu hız/dupleks değerini yüklü sürücü sunmuyor.");
-                if(!Guid.TryParse(Text(adapter,"GUID"),out var actual)||actual!=row.Id)throw new InvalidOperationException("Adaptör eşleşmesi değişti; listeyi yenile.");
+                var enabled=EnabledState(adapter);
+                if(!enabled.HasValue)
+                    throw new InvalidOperationException("Windows bu adaptörün etkinlik durumunu bildirmedi; hız ayarı değiştirilmedi.");
+                var identity=new AdapterIdentity{DeviceId=Text(adapter,"DeviceID"),PnpId=Text(adapter,"PNPDeviceID")};
                 var previous=driver.GetValue(keyword,null,RegistryValueOptions.DoNotExpandEnvironmentNames);
                 var kind=previous==null?RegistryValueKind.String:driver.GetValueKind(keyword);
                 object next=value;
@@ -279,19 +364,24 @@ namespace PCManager {
                 }
                 if(string.Equals(Convert.ToString(previous,Invariant),value,StringComparison.Ordinal))return;
                 driver.SetValue(keyword,next,kind);
-                if(row.Enabled!=true)return; // already disabled: driver reads its value on next enable
-                bool disabled=false;
+                if(!enabled.Value)return; // already disabled: driver reads its value on next enable
+                bool mayHaveReloaded=false;
                 try {
-                    SwitchAdapter(adapter,"Disable");disabled=true;
+                    SwitchAdapter(adapter,"Disable");
+                    mayHaveReloaded=true;
                     Thread.Sleep(450);
-                    SwitchAdapter(adapter,"Enable");
+                    using(var fresh=ResolveRestartedSpeedAdapter(row,identity))SwitchAdapter(fresh,"Enable");
                 } catch(Exception e) {
-                    bool restored=true;
-                    try{if(previous==null)driver.DeleteValue(keyword,false);else driver.SetValue(keyword,previous,kind);}
-                    catch(Exception){restored=false;}
-                    if(disabled){try{SwitchAdapter(adapter,"Enable");}catch(Exception){restored=false;}}
-                    if(!restored)throw new InvalidOperationException("Hız değişikliği tamamlanmadı; adaptörün ayarını ve açık olduğunu Windows’tan kontrol et. "+e.Message);
-                    throw new InvalidOperationException("Hız değişikliği tamamlanmadı; önceki ayar geri yüklendi. "+e.Message);
+                    var recovery=new List<string>();
+                    try{
+                        if(previous==null)driver.DeleteValue(keyword,false);
+                        else driver.SetValue(keyword,previous,kind);
+                    }catch(Exception restoreError){recovery.Add("Önceki sürücü değeri geri yazılamadı: "+restoreError.Message);}
+                    // A failing Disable can still take effect, so probe the original device on every failure.
+                    try{EnableAfterRestart(row,identity,mayHaveReloaded&&recovery.Count==0);}
+                    catch(Exception enableError){recovery.Add("Adaptörün yeniden etkinleştirilmesi doğrulanamadı: "+enableError.Message);}
+                    if(recovery.Count>0)throw new InvalidOperationException("Hız değişikliği tamamlanmadı. "+e.Message+" "+string.Join(" ",recovery),e);
+                    throw new InvalidOperationException("Hız değişikliği tamamlanmadı; önceki sürücü ayarı geri yüklendi. "+e.Message,e);
                 }
             }
         }
