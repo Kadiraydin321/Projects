@@ -1,10 +1,10 @@
-# PC Manager v0.7.7
+# PC Manager v0.7.8
 
 Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.7-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.8-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
@@ -52,6 +52,8 @@ Hız/dupleks değeri seçilen adaptörün kimliği doğrulandıktan sonra uygula
 **Genel bakış** ekranı Windows oturumunu, anlık işlemci/bellek grafiğini ve depolama durumunu ayrı kartlarda gösterir. **Windows hesap yetkisi**, oturum açan hesabın yerel Yöneticiler grubunda olup olmadığını gösterir; PC Manager’ı yönetici olarak açmak bu değeri değiştirmez. Yönetici grubundaki hesaplarda Windows yine UAC onayı isteyebilir. Windows oturumu güvenle doğrulanamazsa ekranda “Yetki doğrulanamadı” görülür. Uzak Masaüstü (RDP) göstergesi Windows ayarını ve yerel TCP dinleme durumunu gösterir; başka bir bilgisayarın gerçekten bağlanabildiğini veya kullanıcının oturum açma yetkisini doğrulamaz. IP alanı salt okunurdur. Disk göstergesi boş alanı/doluluğu gösterir, disk trafiğini ölçmez.
 
 Windows Güvenlik Duvarı düğmesi sadece **Özel ağ** profilini değiştirir. Genel ve etki alanı profillerine dokunmaz. Kapatmak ayrıca onay ister; Windows izni veya kurum politikası engellerse uyarı gösterilir. Ağ paylaşımı için güvenlik duvarını kapatmayın.
+
+**Yerel yönetici yap…** yalnızca doğrulanabilen standart oturum hesabı için etkinleşir. Hedef hesap gösterilir; onaydan sonra Windows gerekirse mevcut bir yönetici hesabıyla UAC onayı ister. Mevcut yönetici yetkisi olmadan işlem yapılamaz. Kurum bilgisayarlarında yalnızca BT izniyle kullan. Uygulama parola istemez veya saklamaz. Bu işlem hesabı yalnızca bu bilgisayarın yerel Yöneticiler grubuna ekler. Yetki, Windows oturumu kapatılıp tekrar açıldığında kullanılabilir; uygulama oturumu kendiliğinden kapatmaz.
 
 ## Karşılaştırma
 

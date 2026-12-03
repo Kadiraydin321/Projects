@@ -149,6 +149,42 @@ namespace PCManager {
             }
             return new DashboardSessionReading(account);
         }
+        internal sealed class GrantTarget {
+            internal readonly uint Session;
+            internal readonly string Account;
+            internal readonly SecurityIdentifier Sid;
+            internal GrantTarget(uint session,string account,SecurityIdentifier sid){
+                Session=session;Account=account;Sid=sid;
+            }
+        }
+        // The protected worker uses the same check again after UAC. In
+        // particular, never substitute the credentials used in that prompt.
+        internal static GrantTarget ReadGrantTarget(){
+            try{
+                if(!ProcessIdToSessionId(GetCurrentProcessId(),out var session)||session==0)return null;
+                var user=WtsString(session,WtsUserName);var domain=WtsString(session,WtsDomainName);
+                if(string.IsNullOrWhiteSpace(user)||string.IsNullOrWhiteSpace(domain))return null;
+                string account=domain+"\\"+user;
+                var accountSid=Translate(account);
+                if(accountSid==null)return null;
+                var hwnd=GetShellWindow();
+                if(hwnd==IntPtr.Zero||GetWindowThreadProcessId(hwnd,out var shellPid)==0||shellPid==0||
+                    !ProcessIdToSessionId(shellPid,out var shellSession)||shellSession!=session)return null;
+                using(var process=OpenProcess(ProcessQueryLimited,false,shellPid)){
+                    if(process.IsInvalid||GetWindowThreadProcessId(hwnd,out var currentPid)==0||currentPid!=shellPid||
+                        !OpenShellToken(process,TokenQuery,out var token))return null;
+                    using(token){
+                        var shellSid=UserSid(token);
+                        if(shellSid==null||!shellSid.Equals(accountSid))return null;
+                    }
+                }
+                // A sign-out or replacement shell during this check is not authorization for a new target.
+                if(!string.Equals(user,WtsString(session,WtsUserName),StringComparison.OrdinalIgnoreCase)||
+                   !string.Equals(domain,WtsString(session,WtsDomainName),StringComparison.OrdinalIgnoreCase)||
+                   GetWindowThreadProcessId(GetShellWindow(),out var finalPid)==0||finalPid!=shellPid)return null;
+                return new GrantTarget(session,account,accountSid);
+            }catch(SystemException){return null;}
+        }
         internal static DashboardSessionReading Read(){
             string account=null;
             try {

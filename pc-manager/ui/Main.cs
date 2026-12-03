@@ -146,6 +146,7 @@ namespace PCManager {
                     return 0;
                 }catch(Exception e){MessageBox.Show(e.Message,"PC Manager",MessageBoxButton.OK,MessageBoxImage.Error);return 1;}
             }
+            if(args.Length>0&&args[0]==DashboardAdminGrant.Command)return DashboardAdminGrant.Run(args);
             if(args.Length>0&&args[0]=="--dashboard-firewall-private")return DashboardPlatform.RunFirewall(args);
             if(args.Length!=0)return 2;
             return new Application().Run(new Screen());

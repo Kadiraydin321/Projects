@@ -17,14 +17,15 @@ namespace PCManager {
             dashAdminDetail=DashText("",12),dashRdp=DashText("Durum okunuyor…",14),
             dashFirewall=DashText("Durum okunuyor…",14),dashNotice=DashText("",12),dashUpdated=DashText("Ölçüm bekleniyor",12),
             dashCpuValue=DashText("—",26),dashRamValue=DashText("—",26),dashCpuDetails=DashText("Ölçüm bekleniyor",12),dashRamDetails=DashText("Ölçüm bekleniyor",12),
-            dashIpFeedback=DashText("",12);
+            dashIpFeedback=DashText("",12),dashGrantNotice=DashText("",12);
         readonly TextBox dashIp=new TextBox {IsReadOnly=true,TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto,MaxHeight=108,MinHeight=40};
         readonly StackPanel dashDisks=new StackPanel();
         readonly DashTrend dashCpuTrend=new DashTrend(),dashRamTrend=new DashTrend();
-        Button dashFirewallButton,dashIpCopy;
+        Button dashFirewallButton,dashIpCopy,dashGrant;
+        DashboardSessionReading dashSession;
         DashboardReading dashLast;
-        bool dashChanging,dashReading,dashReadingSession;
+        bool dashChanging,dashReading,dashReadingSession,dashGrantBusy,dashGrantApplied;
         DateTime dashLastSample,dashNextSession;
         string dashDisksKey;
         readonly CultureInfo dashboardCulture=CultureInfo.GetCultureInfo("tr-TR");
@@ -47,6 +48,11 @@ namespace PCManager {
             dashAdmin.FontWeight=FontWeights.SemiBold;session.Children.Add(dashAdmin);
             dashAdminDetail.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
             session.Children.Add(dashAdminDetail);
+            var grantActions=Buttons();session.Children.Add(grantActions);
+            dashGrant=Add(grantActions,"Yerel yönetici yap…",async(s,e)=>await GrantDashboardAdmin());
+            dashGrant.IsEnabled=false;
+            dashGrant.ToolTip="Windows’ta oturum açan hesabı bu bilgisayarın Yöneticiler grubuna ekler. Yetkili yönetici onayı gerekir.";
+            session.Children.Add(dashGrantNotice);
             Grid.SetColumn(session,1);hero.Children.Add(session);
             panel.Children.Add(DashCard(hero,true));
 
@@ -214,14 +220,64 @@ namespace PCManager {
                 DashboardSessionReading account=null;
                 try{account=await Task.Run(DashboardSession.Read);}catch(SystemException){}
                 if(closing)return;
+                dashSession=account;
                 dashUser.Text=account?.Account??"Oturum hesabı doğrulanamadı.";
                 bool? admin=account?.IsAdministrator;
                 dashAdmin.Text=admin==true?"Yönetici hesabı":admin==false?"Standart kullanıcı":"Yetki doğrulanamadı";
                 dashAdmin.SetResourceReference(TextBlock.ForegroundProperty,admin==true?"PingGood":admin==false?"PingInk":"PingMuted");
                 dashAdminDetail.Text=admin==true?
                     (account.IsFiltered==true?"Yönetici grubunda · UAC onayı gerekebilir.":"Windows Yöneticiler grubunun üyesi."):
-                    admin==false?"Windows Yöneticiler grubunun üyesi değil.":"Windows oturumu güvenle okunamadı.";
+                    admin==false?"Oturum standart kullanıcı belirteciyle çalışıyor.":"Windows oturumu güvenle okunamadı.";
+                UpdateDashGrant();
             }finally{dashReadingSession=false;}
+        }
+        void UpdateDashGrant(){
+            if(dashGrant!=null)dashGrant.IsEnabled=!closing&&!dashGrantBusy&&!dashGrantApplied&&dashSession?.IsAdministrator==false;
+        }
+        async Task GrantDashboardAdmin(){
+            if(closing||dashGrantBusy||dashGrantApplied||dashSession?.IsAdministrator!=false)return;
+            var shown=dashSession.Account;
+            dashGrantBusy=true;UpdateDashGrant();
+            try{
+                var target=await Task.Run(DashboardSession.ReadGrantTarget);
+                if(closing)return;
+                if(target==null||!string.Equals(shown,target.Account,StringComparison.OrdinalIgnoreCase)){
+                    dashGrantNotice.Text="Oturum hesabı kesin doğrulanamadı. Yetki değiştirilmedi.";return;
+                }
+                var answer=MessageBox.Show(this,
+                    target.Account+" hesabı yalnızca bu bilgisayarda yerel yönetici olacak. Bu kalıcı yetki ayarları, yazılımı ve dosya erişimini değiştirmeye izin verir.\n\nKurum bilgisayarında yalnızca BT onayıyla devam et. Windows gerektiğinde mevcut yönetici kimliğini isteyecek.\n\nYetki verilsin mi?",
+                    "Yerel yönetici yetkisi",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No);
+                if(answer!=MessageBoxResult.Yes){dashGrantNotice.Text="İşlem iptal edildi.";return;}
+                dashGrantNotice.Text="Windows yönetici onayı bekleniyor…";
+                var status=await Task.Run(()=>{
+                    var args=DashboardAdminGrant.Command+" "+target.Session.ToString(CultureInfo.InvariantCulture)+" "+target.Sid.Value;
+                    var launch=new ProcessStartInfo(typeof(Screen).Assembly.Location,args){
+                        UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden,WorkingDirectory=folder};
+                    using(var process=Process.Start(launch)){
+                        if(process==null)return DashboardAdminGrant.Rejected;
+                        process.WaitForExit();return process.ExitCode;
+                    }
+                });
+                if(closing)return;
+                dashGrantApplied=status==DashboardAdminGrant.Done||status==DashboardAdminGrant.Already;
+                switch(status){
+                    case DashboardAdminGrant.Done:
+                    case DashboardAdminGrant.Already:
+                        dashGrantNotice.Text="Hesap yerel Yöneticiler grubunda. Yeni yetkinin geçerli olması için oturumu kapatıp yeniden aç.";break;
+                    case DashboardAdminGrant.Denied:
+                        dashGrantNotice.Text="Windows izin vermedi. Mevcut bir yönetici hesabı veya BT onayı gerekiyor.";break;
+                    case DashboardAdminGrant.ChangedSession:
+                        dashGrantNotice.Text="Oturum hesabı değişti veya doğrulanamadı. Yetki değiştirilmedi.";break;
+                    default:
+                        dashGrantNotice.Text="Yetki verilemedi. Windows veya kurum ilkesi işlemi engelliyor olabilir.";break;
+                }
+            }catch(Win32Exception ex)when(ex.NativeErrorCode==1223){
+                if(!closing)dashGrantNotice.Text="Windows onayı iptal edildi. Yetki değiştirilmedi.";
+            }catch(SystemException){
+                if(!closing)dashGrantNotice.Text="Windows yönetici işlemi başlatılamadı.";
+            }finally{
+                dashGrantBusy=false;UpdateDashGrant();
+            }
         }
         async Task RefreshDashboard(){
             if(closing)return;
