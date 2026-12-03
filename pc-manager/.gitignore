@@ -1,0 +1,7 @@
+backend/target/
+ui/bin/
+ui/obj/
+portable/
+ayarlar.json
+yedekler/
+scpi-durum.txt
