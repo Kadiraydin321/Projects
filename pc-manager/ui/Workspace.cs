@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace PCManager {
     // Trusted modules are composed here at build time. No third-party DLL loading.
@@ -28,20 +29,44 @@ namespace PCManager {
         WorkspaceModule ActiveModule=>(tabs.SelectedItem as TabItem)?.Tag as WorkspaceModule;
         void RegisterModule(WorkspaceModule module){
             if(modules.Any(m=>m.Id==module.Id))throw new InvalidOperationException("Yinelenen modül kimliği: "+module.Id);
-            var tab=new TabItem{Header=module.Title,Content=module.BuildView(),Tag=module};
+            var tab=new TabItem{Header=WorkspaceHeader(module),Content=module.BuildView(),Tag=module};
+            System.Windows.Automation.AutomationProperties.SetName(tab,module.Title);
+            tab.ToolTip=module.Summary;
             modules.Add(module);tabs.Items.Add(tab);
         }
+        static UIElement WorkspaceHeader(WorkspaceModule module){
+            string icon;
+            switch(module.Id){
+                case "dashboard":icon="\uE80F";break;
+                case "ethernet":icon="\uE839";break;
+                case "ping":icon="\uE9D9";break;
+                case "usb":icon="\uE88E";break;
+                case "com":icon="\uE968";break;
+                case "scpi":icon="\uE950";break;
+                case "compare":icon="\uE8FD";break;
+                case "lan-share":icon="\uE72D";break;
+                default:icon="\uE712";break;
+            }
+            var panel=new StackPanel{Orientation=Orientation.Horizontal};
+            panel.Children.Add(new TextBlock{Text=icon,FontFamily=new FontFamily("Segoe MDL2 Assets"),
+                FontSize=14,Width=19,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center});
+            panel.Children.Add(new TextBlock{Text=module.Title,VerticalAlignment=VerticalAlignment.Center});
+            return panel;
+        }
+        void OpenWorkspace(string id){
+            foreach(TabItem t in tabs.Items)if(t.Tag is WorkspaceModule m&&m.Id==id){tabs.SelectedItem=t;break;}
+        }
         void RegisterBuiltInModules(){
-            RegisterModule(new WorkspaceModule("dashboard","Dashboard","Sistem bilgilerini ve kaynak kullanımını tek ekranda izle.",BuildDashboard,RefreshDashboard,RefreshDashboard));
-            RegisterModule(new WorkspaceModule("ethernet","Ethernet","Kayıtlı ve anlık IPv4 adreslerini, ayrıca adaptör hızını yönet.",BuildEthernet,
+            RegisterModule(new WorkspaceModule("dashboard","Genel bakış","Bilgisayar bilgileri, IP adresleri ve kaynak kullanımı.",BuildDashboard,RefreshDashboard,RefreshDashboard));
+            RegisterModule(new WorkspaceModule("ethernet","Ethernet","Adaptörünü seç; kayıtlı ve etkin IP adreslerini ayrı gör.",BuildEthernet,
                 ()=>SelectedEthernet==null?LoadEthernet(null):RefreshEthernetLive(),RefreshEthernetLive));
-            RegisterModule(new WorkspaceModule("ping","Cihaz izleme","IPv4 cihazlarını listele ve ping yanıtlarını izle.",BuildPing,
+            RegisterModule(new WorkspaceModule("ping","Cihaz izleme","Bir cihazı ekle, kutusunu işaretle ve bağlantısını kontrol et.",BuildPing,
                 onRefresh:()=>watch.IsChecked==true?LoopPing():Task.CompletedTask,refreshWhenHidden:true));
-            RegisterModule(new WorkspaceModule("usb","USB Portları","Yalnızca aygıt takılı USB portlarını incele.",BuildUsb,LoadUsb,LoadUsb));
-            RegisterModule(new WorkspaceModule("com","COM Portları","Seri portların bağlanma ve ayrılma olaylarını canlı izle.",BuildCom,LoadCom,LoadCom,true));
-            RegisterModule(new WorkspaceModule("scpi","Keysight simülatörü","Yerel ağda ya da yalnızca bu bilgisayarda bir SCPI cihazı simüle et.",BuildScpi,LoadScpi,LoadScpi));
-            RegisterModule(new WorkspaceModule("compare","Karşılaştırma","Klasörlerde tarihleri, dosyalarda içeriği ve hex farklarını karşılaştır.",BuildComparison));
-            RegisterModule(new WorkspaceModule("lan-share","Ağ paylaşımı","Aynı yerel ağdaki PC Manager kullanıcılarına onaylı ve şifreli dosya gönder.",BuildLanShare));
+            RegisterModule(new WorkspaceModule("usb","USB Portları","Bağlı aygıtı adına, portuna veya VID:PID değerine göre bul.",BuildUsb,LoadUsb,LoadUsb));
+            RegisterModule(new WorkspaceModule("com","COM Portları","Bağlı seri portları ve NPort IP eşleşmelerini gör.",BuildCom,LoadCom,LoadCom,true));
+            RegisterModule(new WorkspaceModule("scpi","Keysight simülatörü","Bir simülatör başlat, IP veya VISA adresini kopyala.",BuildScpi,LoadScpi,LoadScpi));
+            RegisterModule(new WorkspaceModule("compare","Karşılaştırma","İki dosyayı veya klasörü seç ya da sürükleyip bırak.",BuildComparison));
+            RegisterModule(new WorkspaceModule("lan-share","Ağ paylaşımı","Gönderen ve alıcı için ayrı adımlar.",BuildLanShare));
         }
         async Task ActivateModule(){
             var m=ActiveModule;

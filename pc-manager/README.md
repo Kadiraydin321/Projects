@@ -1,16 +1,16 @@
-# PC Manager v0.7.0
+# PC Manager v0.7.1
 
 Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.0-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.1-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
 | Bölüm | Davranış |
 | --- | --- |
-| **Dashboard** | Bilgisayar ve oturum adı, etkin IPv4/IPv6 adresleri, yerel RDP durumu, yönetici izni, işlemci/RAM kullanımı ve yerel sabit disk doluluğu. |
+| **Genel bakış** | Bilgisayar ve oturum adı, etkin IPv4/IPv6 adresleri, yerel RDP durumu, yönetici izni, işlemci/RAM kullanımı ve yerel sabit disk doluluğu. |
 | **Ethernet** | DHCP, manuel tekli ve manuel çoklu IPv4 modları var. Windows’a kayıtlı IPv4/maskeler ve varsayılan ağ geçidi, anlık etkin adreslerden ayrı gösterilir. Yeni statik adresin alt ağ maskesi varsayılan olarak **255.255.255.0**’dır. Özel DNS ayarı kaldırıldı; uygulama DNS yazmaz. Bağlantı hızı/dupleks seçenekleri sürücüden okunur. Ağ değişikliği bağlantıyı geçici olarak kesebilir ve yönetici izni gerektirir. |
 | **Cihaz izleme** | Üstte kayıtlı/yanıt veren/yanıt vermeyen sayıları; listede hızlı arama ve son ölçüm saati var. Her cihazın yanında işlem için bir kutu var. **Hepsini seç** ve **Seçimi kaldır** bu kutuları değiştirir. Dört ping, sürekli izleme ve liste silme işaretli cihazlarda çalışır. Ping yanıtının olmaması, cihazın kapalı olduğunu kanıtlamaz. |
 | **USB Portları** | Yalnızca bağlı aygıtlar, kısa Hub - Port değeri ve Windows aygıt adıyla listelenir. Arama ile bu değerler veya VID:PID hızlıca süzülebilir. Güvenle eşleşen video/görüntüleme ve yazıcı aygıtları devre dışı bırakılıp tekrar etkinleştirilebilir. Bu, port elektriğini kesmez. Uygun video aygıtları sıfırlanabilir; depolama, giriş aygıtları, hub’lar ve belirlenemeyen aygıtlar korunur. |
@@ -21,9 +21,13 @@ Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işle
 
 ## Ağ paylaşımı
 
-1. İki bilgisayarda da PC Manager’ı aç. Alıcı **Ağ paylaşımı → Dosya almayı aç** ile görünür olur, kayıt klasörünü seçer ve **Davet kodunu kopyala** ile kodu gönderene güvendiği bir yoldan iletir.
-2. Gönderen **Ağdaki bilgisayarları bul** düğmesinden alıcıyı seçer; keşif engelliyse alıcının IPv4 adresini doğrudan girebilir. Davet kodunu yapıştırır, dosyayı seçer ve **Gönder** der.
-3. Alıcı dosya adı, boyut, gönderenin bildirdiği ad ve bağlantı IP’sini görür. Aktarım onaydan sonra başlar. Dosya otomatik açılmaz ve mevcut dosyanın üzerine yazılmaz.
+İki bilgisayar aynı ağda olsun ve ikisinde de PC Manager açık kalsın.
+
+1. **Alıcı:** Ağ paylaşımı → **Alıyorum** → **Alımı aç**. **Davet kodunu kopyala** ile kodu gönderene ver.
+2. **Gönderen:** Ağ paylaşımı → **Gönderiyorum** → **Bilgisayarları bul**. Alıcıyı seç, kodu yapıştır, dosyayı seç ve **Gönder**.
+3. **Alıcı:** İstek ekranında **Kabul et**. Dosya, **Alıyorum** ekranında yazan klasöre gelir.
+
+Alıcı listede görünmezse **Listede yoksa IP adresini yaz** alanını aç. Alıcı ekranında **Alımı aç** düğmesinin altında görünen IP’yi kullan.
 
 Aktarım PC Manager bilgisayarları arasında, aynı özel veya bağlantı-yerel IPv4 alt ağında gerçekleşir. Üst sınır dosya başına 20 GB; her seferinde tek dosya gönderilir. TLS 1.2, oturuma özel davet kodu ve SHA-256 bütünlük kontrolü kullanılır. Bu özellikte LocalSend ile protokol uyumluluğu yoktur. TCP 49731 aktarım, UDP 49732 keşif içindir. Windows izin isterse sadece güvendiğiniz özel ağda izin verin. Kurum ağı veya misafir Wi‑Fi istemcileri birbirinden yalıtıyorsa erişim olmayabilir. Uygulama paylaşım için güvenlik duvarı kurallarını değiştirmez.
 
@@ -39,7 +43,7 @@ Hız/dupleks değeri seçilen adaptörün kimliği doğrulandıktan sonra uygula
 
 ## Dashboard
 
-**Dashboard**, Windows’u özetler. Uzak Masaüstü (RDP) göstergesi Windows ayarını ve yerel TCP dinleme durumunu gösterir; başka bir bilgisayarın gerçekten bağlanabildiğini veya kullanıcının oturum açma yetkisini doğrulamaz. IP alanı salt okunurdur. Disk göstergesi boş alanı/doluluğu gösterir, disk trafiğini ölçmez.
+**Genel bakış**, Windows’u özetler. Uzak Masaüstü (RDP) göstergesi Windows ayarını ve yerel TCP dinleme durumunu gösterir; başka bir bilgisayarın gerçekten bağlanabildiğini veya kullanıcının oturum açma yetkisini doğrulamaz. IP alanı salt okunurdur. Disk göstergesi boş alanı/doluluğu gösterir, disk trafiğini ölçmez.
 
 Windows Güvenlik Duvarı düğmesi sadece **Özel ağ** profilini değiştirir. Genel ve etki alanı profillerine dokunmaz. Kapatmak ayrıca onay ister; Windows izni veya kurum politikası engellerse uyarı gösterilir. Ağ paylaşımı için güvenlik duvarını kapatmayın.
 

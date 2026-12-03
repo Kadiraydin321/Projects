@@ -26,6 +26,11 @@ namespace PCManager {
 
         UIElement BuildDashboard(){
             var panel=Section();
+            var quick=Buttons();
+            Add(quick,"Dosya paylaş",(s,e)=>OpenWorkspace("lan-share")).Tag="primary";
+            Add(quick,"Dosya / klasör karşılaştır",(s,e)=>OpenWorkspace("compare"));
+            Add(quick,"Ethernet ayarları",(s,e)=>OpenWorkspace("ethernet"));
+            panel.Children.Add(quick);
             var info=new UniformGrid{Columns=2};
             dashPc.Text=Environment.MachineName;dashUser.Text=Environment.UserDomainName+"\\"+Environment.UserName;
             info.Children.Add(DashCard("Bilgisayar",dashPc));

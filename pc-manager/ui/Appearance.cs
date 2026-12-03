@@ -8,7 +8,7 @@ using System.Windows.Media;
 namespace PCManager {
     sealed partial class Screen {
         ResourceDictionary modernResources=new ResourceDictionary();
-        readonly TextBlock workTitle=new TextBlock {FontSize=25,FontWeight=FontWeights.SemiBold};
+        readonly TextBlock workTitle=new TextBlock {FontSize=23,FontWeight=FontWeights.SemiBold};
         readonly TextBlock workSubtitle=new TextBlock {FontSize=13,TextWrapping=TextWrapping.Wrap};
         readonly TextBlock workspaceNotice=new TextBlock {FontSize=12,TextWrapping=TextWrapping.Wrap};
         Border moduleBar, appBar, brandMark, sectionMarker;
@@ -45,18 +45,22 @@ namespace PCManager {
             brand.Children.Add(brandMark);
             var brandWords=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
             brandName=new TextBlock {Text="PC Manager",FontSize=19,FontWeight=FontWeights.Bold};
-            brandCaption=new TextBlock {Text="Windows çalışma alanı",FontSize=11,Margin=new Thickness(0,2,0,0)};
+            brandCaption=new TextBlock {Text="Ağ ve cihaz araçları",FontSize=11,Margin=new Thickness(0,2,0,0)};
             brandWords.Children.Add(brandName);brandWords.Children.Add(brandCaption);brand.Children.Add(brandWords);app.Children.Add(brand);
-            appBar=new Border {Padding=new Thickness(16,12,16,12),Margin=new Thickness(0,0,0,14),Child=app};
+            appBar=new Border {Padding=new Thickness(15,8,15,8),Margin=new Thickness(0,0,0,10),Child=app};
             DockPanel.SetDock(appBar,Dock.Top);root.Children.Add(appBar);
 
             var page=new StackPanel();page.Children.Add(workTitle);
             workSubtitle.Margin=new Thickness(0,4,0,0);page.Children.Add(workSubtitle);
+            var noticeStyle=new Style(typeof(TextBlock));
+            var emptyNotice=new Trigger{Property=TextBlock.TextProperty,Value=""};
+            emptyNotice.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Collapsed));
+            noticeStyle.Triggers.Add(emptyNotice);workspaceNotice.Style=noticeStyle;
             page.Children.Add(workspaceNotice);
             var hero=new DockPanel();
             sectionMarker=new Border{Width=4,CornerRadius=new CornerRadius(2),Margin=new Thickness(0,2,12,2)};
             DockPanel.SetDock(sectionMarker,Dock.Left);hero.Children.Add(sectionMarker);hero.Children.Add(page);
-            moduleBar=new Border {Padding=new Thickness(16,12,16,14),Margin=new Thickness(0,0,0,10),Child=hero};
+            moduleBar=new Border {Padding=new Thickness(15,8,15,9),Margin=new Thickness(0,0,0,9),Child=hero};
             DockPanel.SetDock(moduleBar,Dock.Top);root.Children.Add(moduleBar);
             root.Children.Add(tabs);
             SetSectionCopy();
@@ -94,8 +98,8 @@ namespace PCManager {
             Set(style,Control.ForegroundProperty,SecondaryInk);Set(style,Control.BackgroundProperty,Brushes.Transparent);
             Set(style,Control.BorderBrushProperty,Brushes.Transparent);Set(style,Control.BorderThicknessProperty,new Thickness(1));
             Set(style,Control.PaddingProperty,(rail?new Thickness(11,10,8,10):new Thickness(11,5,11,5)));
-            Set(style,FrameworkElement.MinHeightProperty,rail?39.0:29.0);Set(style,FrameworkElement.MarginProperty,rail?new Thickness(0,0,0,5):new Thickness(0,0,5,4));
-            if(rail)Set(style,FrameworkElement.WidthProperty,167.0);
+            Set(style,FrameworkElement.MinHeightProperty,rail?37.0:33.0);Set(style,FrameworkElement.MarginProperty,rail?new Thickness(0,0,0,3):new Thickness(0,0,5,4));
+            if(rail)Set(style,FrameworkElement.WidthProperty,170.0);
             var border=new FrameworkElementFactory(typeof(Border),"TabShell");border.SetValue(Border.CornerRadiusProperty,new CornerRadius(8));
             BindTemplate(border,Border.BackgroundProperty,"Background");BindTemplate(border,Border.PaddingProperty,"Padding");
             BindTemplate(border,Border.BorderBrushProperty,"BorderBrush");BindTemplate(border,Border.BorderThicknessProperty,"BorderThickness");
@@ -109,7 +113,13 @@ namespace PCManager {
             hover.Setters.Add(new Setter(Control.BackgroundProperty,BrushOf(Palette.Hover)));style.Triggers.Add(hover);
             var selected=new Trigger{Property=TabItem.IsSelectedProperty,Value=true};
             selected.Setters.Add(new Setter(Control.BackgroundProperty,PaleBlue));selected.Setters.Add(new Setter(Control.BorderBrushProperty,Edge));
-            selected.Setters.Add(new Setter(Control.ForegroundProperty,Accent));style.Triggers.Add(selected);
+            selected.Setters.Add(new Setter(Control.ForegroundProperty,Accent));
+            if(rail){
+                selected.Setters.Add(new Setter(Control.BorderThicknessProperty,new Thickness(3,1,1,1)));
+                selected.Setters.Add(new Setter(Control.BorderBrushProperty,Accent));
+                selected.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(9,10,8,10)));
+            }
+            style.Triggers.Add(selected);
             var focus=new Trigger{Property=UIElement.IsKeyboardFocusedProperty,Value=true};
             focus.Setters.Add(new Setter(Control.BorderBrushProperty,Accent));style.Triggers.Add(focus);
             return style;
@@ -207,6 +217,12 @@ namespace PCManager {
             Set(text,Control.PaddingProperty,new Thickness(8,4,8,4));Set(text,FrameworkElement.MinHeightProperty,31.0);
             Set(text,Control.VerticalContentAlignmentProperty,VerticalAlignment.Center);
             modernResources.Add(typeof(TextBox),text);
+            var password=new Style(typeof(PasswordBox));
+            Set(password,Control.BackgroundProperty,BrushOf(Palette.Input));Set(password,Control.ForegroundProperty,Ink);
+            Set(password,Control.BorderBrushProperty,Edge);Set(password,Control.BorderThicknessProperty,new Thickness(1));
+            Set(password,Control.PaddingProperty,new Thickness(8,4,8,4));Set(password,FrameworkElement.MinHeightProperty,31.0);
+            Set(password,Control.VerticalContentAlignmentProperty,VerticalAlignment.Center);
+            modernResources.Add(typeof(PasswordBox),password);
             var combo=new Style(typeof(ComboBox));
             Set(combo,Control.ForegroundProperty,Ink);Set(combo,Control.BorderBrushProperty,Edge);
             Set(combo,Control.BackgroundProperty,BrushOf(Palette.Input));
