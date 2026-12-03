@@ -13,6 +13,7 @@ namespace PCManager {
         public double? Cpu, Ram;
         public ulong RamUsed, RamTotal;
         public string Ip, Remote, Firewall;
+        public bool HasIp;
         public bool? PrivateFirewall;
         public bool FirewallEditable;
         public readonly List<DashboardDisk> Disks=new List<DashboardDisk>();
@@ -69,6 +70,7 @@ namespace PCManager {
                         if(text.Length>0)ips.Add(nic.Name+": "+string.Join("  •  ",text));
                     } catch(NetworkInformationException){}
                 }
+                d.HasIp=ips.Count>0;
                 d.Ip=ips.Count==0?"Etkin adaptör adresi yok.":string.Join(Environment.NewLine,ips);
             } catch {d.Ip="Adresler okunamadı.";}
             try {

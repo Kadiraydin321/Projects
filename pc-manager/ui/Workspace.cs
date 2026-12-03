@@ -63,7 +63,7 @@ namespace PCManager {
             foreach(TabItem t in tabs.Items)if(t.Tag is WorkspaceModule m&&m.Id==id){tabs.SelectedItem=t;break;}
         }
         void RegisterBuiltInModules(){
-            RegisterModule(new WorkspaceModule("dashboard","Genel bakış","Bilgisayar bilgileri, IP adresleri ve kaynak kullanımı.",BuildDashboard,RefreshDashboard,RefreshDashboard));
+            RegisterModule(new WorkspaceModule("dashboard","Genel bakış","Windows oturumu, kaynak kullanımı ve ağ durumu.",BuildDashboard,RefreshDashboard,RefreshDashboard));
             RegisterModule(new WorkspaceModule("ethernet","Ethernet","Adaptörünü seç; kayıtlı ve etkin IP adreslerini ayrı gör.",BuildEthernet,
                 ()=>SelectedEthernet==null?LoadEthernet(null):RefreshEthernetLive(),RefreshEthernetLive));
             RegisterModule(new WorkspaceModule("ping","Cihaz izleme","Cihaz ekle, aramayla bul ve ping durumunu izle.",BuildPing,

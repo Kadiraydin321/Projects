@@ -74,7 +74,7 @@ namespace PCManager {
         }
         void SystemAppearanceChanged(object sender,PropertyChangedEventArgs e){
             if(e.PropertyName==nameof(SystemParameters.HighContrast))
-                Dispatcher.BeginInvoke(new Action(()=>{if(!closing){PaintTheme();PaintDashboard();}}));
+                Dispatcher.BeginInvoke(new Action(()=>{if(!closing)PaintTheme();}));
         }
         void SetSectionCopy(){
             var m=ActiveModule;

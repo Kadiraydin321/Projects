@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
@@ -7,111 +8,246 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 
 namespace PCManager {
     sealed partial class Screen {
         readonly DashboardPlatform dashboardPlatform=new DashboardPlatform();
-        readonly TextBlock dashPc=new TextBlock(),dashUser=new TextBlock(),dashAdmin=new TextBlock(),dashRdp=new TextBlock(),
-            dashFirewall=new TextBlock(),dashNotice=new TextBlock(),dashUpdated=new TextBlock();
-        readonly TextBox dashIp=new TextBox {IsReadOnly=true,TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,MaxHeight=120};
+        readonly TextBlock dashUser=DashText("Oturum okunuyor…",14),dashAdmin=DashText("Kontrol ediliyor…",17),
+            dashAdminDetail=DashText("",12),dashRdp=DashText("Durum okunuyor…",14),
+            dashFirewall=DashText("Durum okunuyor…",14),dashNotice=DashText("",12),dashUpdated=DashText("Ölçüm bekleniyor",12),
+            dashCpuValue=DashText("—",26),dashRamValue=DashText("—",26),dashCpuDetails=DashText("Ölçüm bekleniyor",12),dashRamDetails=DashText("Ölçüm bekleniyor",12),
+            dashIpFeedback=DashText("",12);
+        readonly TextBox dashIp=new TextBox {IsReadOnly=true,TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,
+            VerticalScrollBarVisibility=ScrollBarVisibility.Auto,MaxHeight=108,MinHeight=40};
         readonly StackPanel dashDisks=new StackPanel();
-        readonly System.Collections.Generic.List<Border> dashCards=new System.Collections.Generic.List<Border>();
-        ProgressBar dashCpuBar,dashRamBar;
-        TextBlock dashCpuValue,dashRamValue;
-        Button dashFirewallButton;
+        readonly DashTrend dashCpuTrend=new DashTrend(),dashRamTrend=new DashTrend();
+        Button dashFirewallButton,dashIpCopy;
         DashboardReading dashLast;
-        bool dashChanging,dashReading;
+        bool dashChanging,dashReading,dashReadingSession;
+        DateTime dashLastSample,dashNextSession;
         string dashDisksKey;
         readonly CultureInfo dashboardCulture=CultureInfo.GetCultureInfo("tr-TR");
 
         UIElement BuildDashboard(){
-            var panel=Section();
-            var quick=Buttons();
-            Add(quick,"Dosya paylaş",(s,e)=>OpenWorkspace("lan-share")).Tag="primary";
-            Add(quick,"Dosya / klasör karşılaştır",(s,e)=>OpenWorkspace("compare"));
-            Add(quick,"Ethernet ayarları",(s,e)=>OpenWorkspace("ethernet"));
-            panel.Children.Add(quick);
-            var info=new UniformGrid{Columns=2};
-            dashPc.Text=Environment.MachineName;dashUser.Text=Environment.UserDomainName+"\\"+Environment.UserName;
-            info.Children.Add(DashCard("Bilgisayar",dashPc));
-            info.Children.Add(DashCard("Oturum",dashUser));
-            info.Children.Add(DashCard("Yönetici izni",dashAdmin));
-            info.Children.Add(DashCard("Uzak Masaüstü",dashRdp));
-            panel.Children.Add(info);
-            System.Windows.Automation.AutomationProperties.SetName(dashIp,"Etkin IP adresleri, salt okunur");
-            panel.Children.Add(DashCard("Etkin IP adresleri",dashIp));
-            var meters=new UniformGrid{Columns=2};
-            meters.Children.Add(DashCard("İşlemci",DashMeter(out dashCpuBar,out dashCpuValue)));
-            meters.Children.Add(DashCard("Bellek",DashMeter(out dashRamBar,out dashRamValue)));
+            var panel=Section();panel.Margin=new Thickness(16,13,16,13);
+            var hero=new Grid();
+            hero.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1.15,GridUnitType.Star)});
+            hero.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+            var machine=new StackPanel{Margin=new Thickness(0,0,9,0)};
+            var computer=DashText(Environment.MachineName,25,true);
+            computer.TextTrimming=TextTrimming.CharacterEllipsis;computer.TextWrapping=TextWrapping.NoWrap;
+            computer.ToolTip=Environment.MachineName;
+            machine.Children.Add(DashHeader("\uE977","Bilgisayar ve oturum"));
+            machine.Children.Add(computer);
+            machine.Children.Add(dashUser);
+            hero.Children.Add(machine);
+            var session=new StackPanel{Margin=new Thickness(10,0,0,0)};
+            session.Children.Add(DashHeader("\uEA18","Windows hesap yetkisi"));
+            dashAdmin.FontWeight=FontWeights.SemiBold;session.Children.Add(dashAdmin);
+            dashAdminDetail.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
+            session.Children.Add(dashAdminDetail);
+            Grid.SetColumn(session,1);hero.Children.Add(session);
+            panel.Children.Add(DashCard(hero,true));
+
+            var title=new DockPanel{Margin=new Thickness(0,8,0,7)};
+            dashUpdated.Margin=new Thickness(10,0,2,0);dashUpdated.VerticalAlignment=VerticalAlignment.Center;
+            dashUpdated.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
+            DockPanel.SetDock(dashUpdated,Dock.Right);title.Children.Add(dashUpdated);
+            title.Children.Add(DashText("Kaynak kullanımı",17,true));panel.Children.Add(title);
+            var meters=DashGrid();
+            DashAddTile(meters,DashResourceCard("\uE950","İşlemci",dashCpuValue,dashCpuDetails,dashCpuTrend));
+            DashAddTile(meters,DashResourceCard("\uE964","Bellek",dashRamValue,dashRamDetails,dashRamTrend));
             panel.Children.Add(meters);
-            panel.Children.Add(DashCard("Yerel depolama",dashDisks));
-            var firewall=new StackPanel();
-            dashFirewall.TextWrapping=TextWrapping.Wrap;
+            var storage=new StackPanel();storage.Children.Add(DashHeader("\uEDA2","Yerel depolama"));
+            dashDisks.Children.Add(DashText("Disk bilgisi okunuyor…",13));storage.Children.Add(dashDisks);
+            panel.Children.Add(DashCard(storage));
+
+            panel.Children.Add(DashSectionTitle("Ağ ve güvenlik"));
+            var network=DashGrid();
+            var ipCard=new StackPanel();ipCard.Children.Add(DashHeader("\uE839","Etkin IP adresleri"));
+            var ipButtons=Buttons();
+            dashIpCopy=Add(ipButtons,"IP’leri kopyala",(s,e)=>CopyDashboardIps());dashIpCopy.IsEnabled=false;
+            ipCard.Children.Add(dashIp);ipCard.Children.Add(ipButtons);ipCard.Children.Add(dashIpFeedback);
+            System.Windows.Automation.AutomationProperties.SetName(dashIp,"Etkin IP adresleri, salt okunur");
+            DashAddTile(network,DashCard(ipCard));
+            var remote=new StackPanel();remote.Children.Add(DashHeader("\uE8A7","Uzak Masaüstü"));
+            remote.Children.Add(dashRdp);
+            var hint=DashText("Yalnızca bu bilgisayardaki RDP durumu.",12);
+            hint.Margin=new Thickness(0,8,0,0);hint.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
+            remote.Children.Add(hint);
+            DashAddTile(network,DashCard(remote));panel.Children.Add(network);
+
+            var firewall=new StackPanel();firewall.Children.Add(DashHeader("\uE72E","Windows güvenlik duvarı"));
             firewall.Children.Add(dashFirewall);
             var actions=Buttons();
-            dashFirewallButton=Add(actions,"Özel ağ profili",async (s,e)=>await ChangeDashFirewall());
-            dashFirewallButton.IsEnabled=false;
-            Add(actions,"Windows Güvenliği",OpenDashSecurity);
+            dashFirewallButton=Add(actions,"Özel ağ profili",async(s,e)=>await ChangeDashFirewall());
+            dashFirewallButton.IsEnabled=false;Add(actions,"Windows Güvenliği",OpenDashSecurity);
             firewall.Children.Add(actions);
-            firewall.Children.Add(Note("Sadece Özel ağ profili değiştirilebilir. Ortak ve Etki Alanı profillerine dokunulmaz."));
-            dashNotice.TextWrapping=TextWrapping.Wrap;
-            firewall.Children.Add(dashNotice);
-            panel.Children.Add(DashCard("Windows güvenlik duvarı",firewall));
-            panel.Children.Add(dashUpdated);
-            theme.SelectionChanged+=(s,e)=>Dispatcher.BeginInvoke(new Action(PaintDashboard));
-            PaintDashboard();
-            return new ScrollViewer {VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=panel};
+            var scope=DashText("Yalnızca Özel ağ profili değiştirilebilir.",12);
+            scope.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
+            firewall.Children.Add(scope);firewall.Children.Add(dashNotice);
+            panel.Children.Add(DashCard(firewall));
+
+            var quick=new StackPanel();quick.Children.Add(DashHeader("\uE768","Hızlı işlemler"));
+            var quickButtons=Buttons();
+            Add(quickButtons,"Dosya paylaş",(s,e)=>OpenWorkspace("lan-share"));
+            Add(quickButtons,"Dosya / klasör karşılaştır",(s,e)=>OpenWorkspace("compare"));
+            Add(quickButtons,"Ethernet ayarları",(s,e)=>OpenWorkspace("ethernet"));
+            quick.Children.Add(quickButtons);panel.Children.Add(DashCard(quick));
+            return new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Content=panel};
         }
-        Border DashCard(string title,UIElement child){
-            var group=new StackPanel();
-            group.Children.Add(new TextBlock{Text=title,FontSize=12,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,0,0,6)});
-            if(child is TextBlock label){label.FontSize=15;label.TextWrapping=TextWrapping.Wrap;}
-            group.Children.Add(child);
-            var card=new Border{CornerRadius=new CornerRadius(9),Padding=new Thickness(12),BorderThickness=new Thickness(1),
-                Margin=new Thickness(0,0,7,8),Child=group};
-            dashCards.Add(card);return card;
+        static TextBlock DashText(string text,double size,bool strong=false)=>new TextBlock{
+            Text=text,FontSize=size,TextWrapping=TextWrapping.Wrap,
+            FontWeight=strong?FontWeights.SemiBold:FontWeights.Normal
+        };
+        static TextBlock DashSectionTitle(string text){
+            var title=DashText(text,17,true);title.Margin=new Thickness(0,7,0,8);return title;
         }
-        void PaintDashboard(){
-            foreach(var card in dashCards){card.Background=SystemParameters.HighContrast?SystemColors.WindowBrush:PaleBlue;card.BorderBrush=SystemParameters.HighContrast?SystemColors.ActiveBorderBrush:Edge;}
-            if(dashCpuBar!=null)dashCpuBar.Foreground=SystemParameters.HighContrast?SystemColors.HighlightBrush:Accent;
-            if(dashRamBar!=null)dashRamBar.Foreground=SystemParameters.HighContrast?SystemColors.HighlightBrush:Accent;
-            foreach(var stack in dashDisks.Children.OfType<StackPanel>())
-                foreach(var bar in stack.Children.OfType<ProgressBar>())bar.Foreground=SystemParameters.HighContrast?SystemColors.HighlightBrush:Accent;
+        static DockPanel DashHeader(string glyph,string name){
+            var badge=new Border{Width=27,Height=27,CornerRadius=new CornerRadius(7),Margin=new Thickness(0,0,7,0)};
+            badge.SetResourceReference(Border.BackgroundProperty,"PingSoft");
+            var icon=new TextBlock{Text=glyph,FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=14,
+                HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+            icon.SetResourceReference(TextBlock.ForegroundProperty,"PingAccent");badge.Child=icon;
+            var head=new DockPanel{Margin=new Thickness(0,0,0,8)};
+            DockPanel.SetDock(badge,Dock.Left);head.Children.Add(badge);
+            var label=DashText(name,13,true);label.VerticalAlignment=VerticalAlignment.Center;head.Children.Add(label);
+            return head;
         }
-        StackPanel DashMeter(out ProgressBar bar,out TextBlock caption){
-            var stack=new StackPanel();
-            caption=new TextBlock{FontSize=15,TextWrapping=TextWrapping.Wrap};
-            bar=new ProgressBar{Maximum=100,Height=7,Margin=new Thickness(0,7,0,4),Foreground=SystemParameters.HighContrast?SystemColors.HighlightBrush:Accent};
-            stack.Children.Add(caption);stack.Children.Add(bar);return stack;
+        static Border DashCard(UIElement content,bool featured=false){
+            var card=new Border{Child=content,CornerRadius=new CornerRadius(11),Padding=new Thickness(12,10,12,10),
+                BorderThickness=new Thickness(1),Margin=new Thickness(0,0,0,8)};
+            card.SetResourceReference(Border.BorderBrushProperty,"PingEdge");
+            if(featured)card.SetResourceReference(Border.BackgroundProperty,"PingSoft");
+            return card;
         }
-        void DashShowMeter(ProgressBar bar,TextBlock caption,double? percent,string details){
-            bar.Value=percent??0;
-            bar.Visibility=percent.HasValue?Visibility.Visible:Visibility.Collapsed;
-            caption.Text=percent.HasValue?"%"+percent.Value.ToString("0.0",dashboardCulture)+(details==null?"":" • "+details):"Ölçüm yok";
+        static UniformGrid DashGrid(){
+            var grid=new UniformGrid{Columns=2};
+            grid.SizeChanged+=(s,e)=>{
+                int should=e.NewSize.Width<455?1:2;
+                if(grid.Columns!=should)grid.Columns=should;
+            };
+            return grid;
+        }
+        static void DashAddTile(UniformGrid grid,FrameworkElement tile){
+            var index=grid.Children.Count;
+            grid.Children.Add(tile);
+            grid.SizeChanged+=(s,e)=>tile.Margin=e.NewSize.Width<455?new Thickness(0,0,0,8):
+                index==0?new Thickness(0,0,5,8):new Thickness(5,0,0,8);
+        }
+        static Border DashResourceCard(string icon,string title,TextBlock value,TextBlock info,DashTrend trend){
+            var body=new StackPanel();body.Children.Add(DashHeader(icon,title));
+            value.FontWeight=FontWeights.SemiBold;body.Children.Add(value);
+            info.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");body.Children.Add(info);
+            trend.Height=42;trend.Margin=new Thickness(0,6,0,0);
+            trend.SetResourceReference(DashTrend.StrokeProperty,"PingAccent");
+            trend.SetResourceReference(DashTrend.TrackProperty,"PingEdge");
+            body.Children.Add(trend);return DashCard(body);
+        }
+        static StackPanel DashDrive(DashboardDisk disk,string usedTotal,string free,CultureInfo culture){
+            var item=new StackPanel{Margin=new Thickness(0,3,0,6)};
+            var header=new DockPanel{Margin=new Thickness(0,0,0,4)};
+            double percent=100*(double)disk.Used/disk.Total;
+            var count=DashText("%"+percent.ToString("0",culture),13,true);
+            DockPanel.SetDock(count,Dock.Right);header.Children.Add(count);
+            header.Children.Add(DashText(disk.Name+"  ·  "+usedTotal,13,true));
+            item.Children.Add(header);
+            var meter=new ProgressBar{Maximum=100,Value=percent,Height=6};
+            meter.SetResourceReference(Control.ForegroundProperty,"PingAccent");
+            meter.SetResourceReference(Control.BackgroundProperty,"PingSoft");item.Children.Add(meter);
+            var caption=DashText(free+" boş",12);caption.Margin=new Thickness(0,3,0,0);
+            caption.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");item.Children.Add(caption);
+            return item;
+        }
+        sealed class DashTrend:FrameworkElement {
+            internal static readonly DependencyProperty StrokeProperty=DependencyProperty.Register("Stroke",typeof(Brush),typeof(DashTrend),
+                new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
+            internal static readonly DependencyProperty TrackProperty=DependencyProperty.Register("Track",typeof(Brush),typeof(DashTrend),
+                new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
+            readonly Queue<double> points=new Queue<double>();
+            internal void Add(double? percent,bool reset){
+                if(reset)points.Clear();
+                if(percent.HasValue){
+                    points.Enqueue(Math.Max(0,Math.Min(100,percent.Value)));
+                    if(points.Count>24)points.Dequeue();
+                }
+                InvalidateVisual();
+            }
+            protected override void OnRender(DrawingContext drawing){
+                base.OnRender(drawing);
+                double w=Math.Max(0,ActualWidth-2),h=Math.Max(0,ActualHeight-3);
+                if(w<2||h<2)return;
+                var track=(Brush)GetValue(TrackProperty);
+                if(track!=null)for(int i=0;i<3;i++){
+                    var y=1+h*i/2;
+                    drawing.DrawLine(new Pen(track,1),new Point(1,y),new Point(w+1,y));
+                }
+                var stroke=(Brush)GetValue(StrokeProperty);
+                var values=points.ToArray();
+                if(stroke==null||values.Length==0)return;
+                var geometry=new StreamGeometry();
+                var prev=new Point(1,1+h*(1-values[0]/100));
+                using(var shape=geometry.Open()){
+                    shape.BeginFigure(prev,false,false);
+                    for(int i=1;i<values.Length;i++){
+                        prev=new Point(1+w*i/(values.Length-1),1+h*(1-values[i]/100));
+                        shape.LineTo(prev,true,true);
+                    }
+                }
+                drawing.DrawGeometry(null,new Pen(stroke,1.7),geometry);
+                drawing.DrawEllipse(stroke,null,prev,2.3,2.3);
+            }
         }
         string DashboardSize(ulong bytes)=>((double)bytes/(1024*1024*1024)).ToString("0.0",dashboardCulture)+" GB";
+        string DashboardPercent(double? percent)=>percent.HasValue?"%"+percent.Value.ToString("0.0",dashboardCulture):"—";
+        void CopyDashboardIps(){
+            if(dashLast?.HasIp!=true)return;
+            try{Clipboard.SetDataObject(dashIp.Text,true);dashIpFeedback.Text="IP adresleri kopyalandı.";}
+            catch(System.Runtime.InteropServices.ExternalException){dashIpFeedback.Text="Pano meşgul. Tekrar dene.";}
+        }
+        async Task RefreshDashboardSession(){
+            var now=DateTime.UtcNow;
+            if(dashReadingSession||closing||now<dashNextSession)return;
+            dashReadingSession=true;dashNextSession=now.AddSeconds(5);
+            try{
+                DashboardSessionReading account=null;
+                try{account=await Task.Run(DashboardSession.Read);}catch(SystemException){}
+                if(closing)return;
+                dashUser.Text=account?.Account??"Oturum hesabı doğrulanamadı.";
+                bool? admin=account?.IsAdministrator;
+                dashAdmin.Text=admin==true?"Yönetici hesabı":admin==false?"Standart kullanıcı":"Yetki doğrulanamadı";
+                dashAdmin.SetResourceReference(TextBlock.ForegroundProperty,admin==true?"PingGood":admin==false?"PingInk":"PingMuted");
+                dashAdminDetail.Text=admin==true?
+                    (account.IsFiltered==true?"Yönetici grubunda · UAC onayı gerekebilir.":"Windows Yöneticiler grubunun üyesi."):
+                    admin==false?"Windows Yöneticiler grubunun üyesi değil.":"Windows oturumu güvenle okunamadı.";
+            }finally{dashReadingSession=false;}
+        }
         async Task RefreshDashboard(){
-            if(dashReading||closing)return;
+            if(closing)return;
+            _=RefreshDashboardSession();
+            if(dashReading)return;
             dashReading=true;
-            try {
+            try{
                 var d=await Task.Run(dashboardPlatform.Read);
                 if(closing)return;
                 dashLast=d;
-                dashAdmin.Text=appIsAdmin?"Bu pencere yönetici olarak çalışıyor":
-                    sessionAdmin?.Alive==true?"Uygulamanın yönetici oturumu etkin":"Bu pencere standart yetkide";
                 dashRdp.Text=d.Remote;
-                if(dashIp.Text!=d.Ip)dashIp.Text=d.Ip;
-                DashShowMeter(dashCpuBar,dashCpuValue,d.Cpu,null);
-                DashShowMeter(dashRamBar,dashRamValue,d.Ram,DashboardSize(d.RamUsed)+" / "+DashboardSize(d.RamTotal));
-                var disksKey=string.Join("|",d.Disks.Select(x=>x.Name+":"+DashboardSize((ulong)x.Used)+":"+DashboardSize((ulong)x.Total)+":"+((double)x.Used/x.Total).ToString("0.000",dashboardCulture)));
-                if(dashDisksKey!=disksKey){
-                    dashDisksKey=disksKey;dashDisks.Children.Clear();
-                    foreach(var disk in d.Disks){
-                        var stack=DashMeter(out var meter,out var caption);
-                        DashShowMeter(meter,caption,100*(double)disk.Used/disk.Total,disk.Name+"  "+DashboardSize((ulong)disk.Used)+" / "+DashboardSize((ulong)disk.Total));
-                        dashDisks.Children.Add(stack);
-                    }
-                    if(d.Disks.Count==0)dashDisks.Children.Add(new TextBlock{Text="Okunabilir yerel disk bulunamadı."});
+                if(dashIp.Text!=d.Ip){dashIp.Text=d.Ip;dashIpFeedback.Text="";}
+                dashIpCopy.IsEnabled=d.HasIp;
+                dashCpuValue.Text=DashboardPercent(d.Cpu);dashRamValue.Text=DashboardPercent(d.Ram);
+                dashCpuDetails.Text=d.Cpu.HasValue?"Canlı kullanım · Son 24 ölçüm":"Ölçüm bekleniyor";
+                dashRamDetails.Text=d.Ram.HasValue?DashboardSize(d.RamUsed)+" / "+DashboardSize(d.RamTotal)+" kullanılıyor":"Ölçüm bekleniyor";
+                var now=DateTime.UtcNow;bool reset=now-dashLastSample>TimeSpan.FromSeconds(12);
+                dashCpuTrend.Add(d.Cpu,reset);dashRamTrend.Add(d.Ram,reset);dashLastSample=now;
+                string diskKey=string.Join("|",d.Disks.Select(x=>x.Name+":"+DashboardSize((ulong)x.Used)+":"+
+                    DashboardSize((ulong)x.Total)+":"+((double)x.Used/x.Total).ToString("0.000",dashboardCulture)));
+                if(dashDisksKey!=diskKey){
+                    dashDisksKey=diskKey;dashDisks.Children.Clear();
+                    foreach(var disk in d.Disks)dashDisks.Children.Add(DashDrive(disk,
+                        DashboardSize((ulong)disk.Used)+" / "+DashboardSize((ulong)disk.Total),
+                        DashboardSize((ulong)(disk.Total-disk.Used)),dashboardCulture));
+                    if(d.Disks.Count==0)dashDisks.Children.Add(DashText("Okunabilir yerel disk bulunamadı.",13));
                 }
                 dashFirewall.Text=d.Firewall;
                 dashUpdated.Text="Son ölçüm: "+DateTime.Now.ToString("HH:mm:ss",dashboardCulture);
