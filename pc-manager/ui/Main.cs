@@ -47,8 +47,8 @@ namespace PCManager {
         readonly ComboBox theme=new ComboBox {MinWidth=120};
         readonly DockPanel root=new DockPanel {Margin=new Thickness(15)};
         bool closing=false;
-        public Screen(){
-            Title="PC Manager"; Width=1110; Height=720; MinWidth=750; MinHeight=540;
+        public Screen(bool openUpdate=false){
+            Title="PC Manager"; Icon=Brand.Icon(); Width=1110; Height=720; MinWidth=750; MinHeight=540;
             dataFolder=File.Exists(Path.Combine(folder,".pcmanager-installed"))
                 ?Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,Environment.SpecialFolderOption.Create),"PC Manager")
                 :folder;
@@ -61,7 +61,7 @@ namespace PCManager {
             theme.SelectionChanged+=(s,e)=>{cfg.Appearance=theme.SelectedIndex==1?"dark":"light";PaintTheme();themeNotice.Text="";SaveConfig(themeNotice);};
             timer.Tick+=async (s,e)=>{UpdateAdminButton();await RefreshModules();};
             tabs.SelectionChanged+=async (s,e)=>{if(e.Source==tabs)await ActivateModule();};
-            Loaded+=async (s,e)=>{workspaceLoaded=true;timer.Start();await ActivateModule();};
+            Loaded+=async (s,e)=>{workspaceLoaded=true;timer.Start();await ActivateModule();if(openUpdate&&!closing)OpenUpdater();};
             Closed+=(s,e)=>{closing=true;timer.Stop();pingRun.SetRunning(false);compareCancel?.Cancel();StopLanShare();};
         }
         static DataGrid Table(IEnumerable<string> columns) {
@@ -144,8 +144,10 @@ namespace PCManager {
             if(args.Length>0&&args[0]==DeviceFirewall.Command)return DeviceFirewall.Run(args);
             if(args.Length>0&&args[0]==DashboardAdminGrant.Command)return DashboardAdminGrant.Run(args);
             if(args.Length>0&&args[0]=="--dashboard-firewall-private")return DashboardPlatform.RunFirewall(args);
-            if(args.Length!=0)return 2;
-            return new Application().Run(new Screen());
+            if(args.Length==1&&args[0]=="--update-download")return UpdateCommand.DownloadOnly();
+            bool openUpdate=args.Length==1&&args[0]=="--update";
+            if(args.Length!=0&&!openUpdate)return 2;
+            return new Application().Run(new Screen(openUpdate));
         }
     }
 }

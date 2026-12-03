@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="PC Manager">
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#142B5B"/><stop offset="1" stop-color="#0A1224"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#A7D1FF"/><stop offset="1" stop-color="#648BFF"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#plate)" stroke="#6788D0" stroke-width="6"/>
+  <rect x="47" y="56" width="162" height="111" rx="20" fill="#102041" stroke="url(#screen)" stroke-width="12"/>
+  <path d="M128 169v28m-35 0h70" fill="none" stroke="#A7CAFF" stroke-width="12" stroke-linecap="round"/>
+  <path d="M77 116h22l15-23 22 37 17-22h23" fill="none" stroke="#7AF2CC" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="78" cy="116" r="8" fill="#7AF2CC"/>
+  <circle cx="175" cy="108" r="8" fill="#7AF2CC"/>
+</svg>

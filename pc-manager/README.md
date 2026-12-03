@@ -1,10 +1,10 @@
-# PC Manager v0.7.10
+# PC Manager v0.7.11
 
 Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.10-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.11-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
@@ -18,6 +18,29 @@ Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işle
 | **Keysight simülatörü** | 85 model/seri seçeneği arasından cihazını seç. En fazla 10 kayıt/çalışan cihaz; tüm yeni başlatmalar yereldir ve boş port otomatik atanır. VISA kopyalama, *IDN? testi ve mesaj takibi var. Sunucular pencere kapanınca devam eder; oturum kapanışı veya yeniden başlatmadan sonra yeniden başlatılmaları gerekir. |
 | **Karşılaştırma** | Klasör görünümünde tarih biçimi **gg.aa.yyyy - ss:dd**. Eşleşen bir dosya çifti seçilip tablo üstündeki düğmeyle Beyond Compare 4/3 açılır; bulunamazsa iç karşılaştırıcı kullanılır. İç araçta eşit satırlar da gösterilir, yalnızca farklara odaklanmak isteğe bağlıdır. Dosyaların kendisi değiştirilmez. |
 | **Ağ paylaşımı** | Aynı yerel IPv4 ağında yayını açık PC Manager ve LocalSend alıcılarını bulur. Dosya gönderimi şifreli ve alıcı onaylıdır; uzak bilgisayarda dosya tarama veya otomatik kabul yoktur. |
+
+## GitHub’dan güncelleme
+
+**Genel bakış → Hızlı işlemler → Güncellemeyi denetle**. Uygulama [GitHub Releases](https://github.com/Kadiraydin321/Projects/releases) içindeki kararlı `pc-manager-v…` etiketlerini kontrol eder. Yeni sürüm varsa **Paketi indir** ve ardından kurulu sürümde **Kurulumu aç**. Windows onayından sonra güncelleme mevcut kurulumun üzerine yazılır; ayarlar korunur. Kurulum açılmadan önce diğer PC Manager pencerelerini ve çalışan Keysight simülatörlerini kapat. Kurulum paketi imzasızdır; SHA-256, indirilen dosyanın GitHub’da yayımlanan dosyayla aynı olduğunu doğrular.
+
+Taşınabilir sürüm güncelse işlem yapmaz; yeni sürüm varsa Portable ZIP’i indirir. Yeni ZIP’i ayrı bir klasöre çıkar ve gerekiyorsa eskisinin yanındaki `ayarlar.json` dosyasını yeni `portable` klasörüne kopyala. Hiçbir sürüm kendiliğinden kurulmaz.
+
+Kurulu sürümde PowerShell’den aynı pencereyi açmak için:
+
+```powershell
+& "$env:ProgramFiles\PC Manager\PCManager.exe" --update
+```
+
+Yalnızca kontrol et ve yeni sürüm varsa indir (kurulum açılmaz):
+
+```powershell
+$p = Start-Process "$env:ProgramFiles\PC Manager\PCManager.exe" -ArgumentList '--update-download' -Wait -PassThru
+$p.ExitCode
+```
+
+Çıkış kodları: `0` doğrulanmış paket indirildi, `10` zaten güncel, `11` GitHub’da yayımlanmış PC Manager sürümü yok, `12` kontrol/indirme hatası. Paketler `%LOCALAPPDATA%\PC Manager\Guncellemeler` altında bulunur. Taşınabilir sürümde komutta kendi EXE yolunu kullan.
+
+Sürüm yayımlamak için `PC-Manager` dalında proje sürümünü yükselt. GitHub Actions, Windows kurulum EXE’si ve Portable ZIP’i aynı sürümün altında yayımlar; var olan bir sürümün dosyalarının üzerine yazmaz. Güncelleyici, doğru paket adı ve GitHub’ın SHA-256 özeti yoksa indirme başlatmaz.
 
 ## Cihaz paketleri ve IPv4 şablonları
 
@@ -39,7 +62,7 @@ MAC adresleri cihaz doğrulamasında kalır. Windows Güvenlik Duvarı’nın st
 
 **PC → Telefon:** Telefonda LocalSend’i açık bırak. PC Manager’da **Ağ paylaşımı → Gönder → LocalSend’i aç** (zaten açıksa **Yenile**) seçeneğini kullan. Dosyayı seç, **LocalSend** etiketli cihaz kartına tıkla ve **Gönder**. Telefon PIN istiyorsa alım PIN’ini yaz; ardından telefonda isteği kabul et.
 
-İki cihaz aynı güvenilir yerel IPv4 ağında olmalı. Telefonun LocalSend şifrelemesi açık kalsın. LocalSend, [v2 protokolü](https://github.com/localsend/protocol) üzerinden TCP/UDP 53317 kullanır. Uygulama güvenlik duvarını değiştirmez; Windows izin isterse yalnız güvenilen özel ağda izin ver. Telefon listede yoksa aynı ağa bağlı olduklarını kontrol et ve **Yenile**’ye bas. Misafir Wi‑Fi veya kurum ağı cihazlar arası bağlantıyı engelleyebilir. PC’de ayrıca LocalSend açıksa aynı port için çakışabilir.
+İki cihaz aynı güvenilir yerel IPv4 ağında olmalı. Ethernet ve Wi-Fi kullanılabilir; misafir ağı bunları birbirinden ayırabilir. Telefonun LocalSend şifrelemesi açık kalsın. LocalSend, [v2 protokolü](https://github.com/localsend/protocol) üzerinden TCP/UDP 53317 kullanır. Uygulama güvenlik duvarını değiştirmez; Windows izin isterse yalnız güvenilen özel ağda izin ver. Telefon listede yoksa aynı ağa bağlı olduklarını kontrol et ve **Yenile**’ye bas. Misafir Wi‑Fi veya kurum ağı cihazlar arası bağlantıyı engelleyebilir. PC’de ayrıca LocalSend açıksa aynı port için çakışabilir.
 
 **PC Manager → PC Manager:** Önceki yöntem de duruyor. **PC Manager** etiketli kartı seç ve alıcının davet kodunu kullan. Bu yöntemin portları TCP 49731, UDP 49732. Gelen dosyalar otomatik açılmaz veya var olan dosyanın üzerine yazılmaz. Yalnızca beklediğin dosya isteklerini kabul et; ağda görünen cihaz adı tek başına güvenilir kimlik kanıtı değildir.
 

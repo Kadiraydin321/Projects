@@ -100,6 +100,7 @@ namespace PCManager {
             Add(quickButtons,"Dosya paylaş",(s,e)=>OpenWorkspace("lan-share"));
             Add(quickButtons,"Dosya / klasör karşılaştır",(s,e)=>OpenWorkspace("compare"));
             Add(quickButtons,"Ethernet ayarları",(s,e)=>OpenWorkspace("ethernet"));
+            Add(quickButtons,"Güncellemeyi denetle",(s,e)=>OpenUpdater());
             quick.Children.Add(quickButtons);panel.Children.Add(DashCard(quick));
             return new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Content=panel};
         }

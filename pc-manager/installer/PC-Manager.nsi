@@ -5,7 +5,7 @@ Unicode true
 !include "WinVer.nsh"
 
 !ifndef VERSION
-  !define VERSION "0.7.10"
+  !define VERSION "0.7.11"
 !endif
 !ifndef PAYLOAD
   !define PAYLOAD "..\portable"
@@ -34,6 +34,8 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}.0"
 VIAddVersionKey "LegalCopyright" "PC Manager"
 
+!define MUI_ICON "..\ui\Assets\PCManager.ico"
+!define MUI_UNICON "..\ui\Assets\PCManager.ico"
 !define MUI_ABORTWARNING
 !define MUI_UNABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "PC Manager kurulumu"

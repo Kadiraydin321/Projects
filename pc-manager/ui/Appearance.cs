@@ -13,8 +13,8 @@ namespace PCManager {
         readonly TextBlock workTitle=new TextBlock {FontSize=23,FontWeight=FontWeights.SemiBold};
         readonly TextBlock workSubtitle=new TextBlock {FontSize=13,TextWrapping=TextWrapping.Wrap};
         readonly InlineNotice workspaceNotice=new InlineNotice{FontSize=12}, adminNotice=new InlineNotice{FontSize=12}, themeNotice=new InlineNotice{FontSize=12};
-        Border moduleBar, appBar, brandMark, sectionMarker;
-        TextBlock brandName, brandCaption, brandGlyph;
+        Border moduleBar, appBar, sectionMarker;
+        TextBlock brandName, brandCaption;
         string renderedPalette;
 
         Brush Ink=>BrushOf(Palette.Ink);
@@ -59,9 +59,7 @@ namespace PCManager {
             DockPanel.SetDock(controls,Dock.Right);app.Children.Add(controls);
 
             var brand=new StackPanel {Orientation=Orientation.Horizontal};
-            brandGlyph=new TextBlock {Text="PC",FontSize=14,FontWeight=FontWeights.Bold,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-            brandMark=new Border {Width=40,Height=40,CornerRadius=new CornerRadius(10),Margin=new Thickness(0,0,12,0),Child=brandGlyph};
-            brand.Children.Add(brandMark);
+            brand.Children.Add(new Image{Source=Icon,Width=44,Height=44,Margin=new Thickness(0,0,11,0),VerticalAlignment=VerticalAlignment.Center});
             var brandWords=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
             brandName=new TextBlock {Text="PC Manager",FontSize=19,FontWeight=FontWeights.Bold};
             brandCaption=new TextBlock {Text="Ağ ve cihaz araçları",FontSize=11,Margin=new Thickness(0,2,0,0)};
@@ -391,8 +389,6 @@ namespace PCManager {
             appBar.CornerRadius=moduleBar.CornerRadius=new CornerRadius(modern?12:0);
             appBar.BorderBrush=moduleBar.BorderBrush=modern?Edge:SystemColors.ActiveBorderBrush;
             appBar.BorderThickness=moduleBar.BorderThickness=new Thickness(1);
-            brandMark.Background=modern?BrushOf(Palette.Primary):SystemColors.HighlightBrush;
-            brandGlyph.Foreground=modern?BrushOf(Palette.PrimaryText):SystemColors.HighlightTextBrush;
             workSubtitle.Foreground=brandCaption.Foreground=modern?SecondaryInk:SystemColors.ControlTextBrush;
             sectionMarker.Background=modern?Accent:SystemColors.HighlightBrush;
             theme.IsEnabled=modern;
