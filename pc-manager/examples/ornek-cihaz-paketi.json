@@ -1,0 +1,10 @@
+{
+  "schema": "pc-manager.device-package",
+  "version": 1,
+  "devices": [
+    { "name": "Örnek aygıt", "address": "192.0.2.10", "mac": "" }
+  ],
+  "templates": [
+    { "name": "Örnek IP şablonu", "pattern": "192.168.x.x" }
+  ]
+}

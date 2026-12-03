@@ -1,10 +1,10 @@
-# PC Manager v0.7.1
+# PC Manager v0.7.2
 
 Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.1-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.2-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
@@ -19,15 +19,23 @@ Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işle
 | **Karşılaştırma** | Klasör görünümünde tarih biçimi **gg.aa.yyyy - ss:dd**. Eşleşen bir dosya çifti seçilip tablo üstündeki düğmeyle Beyond Compare 4/3 açılır; bulunamazsa iç karşılaştırıcı kullanılır. İç araçta eşit satırlar da gösterilir, yalnızca farklara odaklanmak isteğe bağlıdır. Dosyaların kendisi değiştirilmez. |
 | **Ağ paylaşımı** | Aynı yerel IPv4 ağında yayını açık PC Manager alıcılarını bulur. Dosya gönderimi şifreli ve alıcı onaylıdır; uzak bilgisayarda dosya tarama veya otomatik kabul yoktur. |
 
+## Cihaz paketleri ve IPv4 şablonları
+
+- **Cihaz izleme → Cihaz paketi içe aktar…** ile bir JSON paketi seç. Eklemeden önce sayıları görürsün. Mevcut cihazlar değişmez; yeni cihazlar işaretlenmez ve kendiliğinden ping gönderilmez.
+- Kendi listen ve şablonların için **Cihaz paketi dışa aktar…** seçeneğini kullan. Paket cihaz adı, IP, isteğe bağlı MAC ve şablonları içerir; paylaşmadan önce bu bilgilerin kime gideceğini kontrol et.
+- **IPv4 şablonları** bölümünde bir ad ve biçim gir: örneğin `192.168.x.x` veya `10.x.20.x`. **Şablonu kaydet**. Cihaz eklerken şablonu seç; sadece `x` yerlerini doldur ve **Ekle**’ye bas. **Elle IPv4 gir** seçeneği olduğu gibi durur.
+
+`ornek-cihaz-paketi.json` arşivdeki kurgu örneğidir. İçindeki cihaz IP’sini kendi adresinle değiştirerek kullanabilirsin.
+
 ## Ağ paylaşımı
 
 İki bilgisayar aynı ağda olsun ve ikisinde de PC Manager açık kalsın.
 
-1. **Alıcı:** Ağ paylaşımı → **Alıyorum** → **Alımı aç**. **Davet kodunu kopyala** ile kodu gönderene ver.
-2. **Gönderen:** Ağ paylaşımı → **Gönderiyorum** → **Bilgisayarları bul**. Alıcıyı seç, kodu yapıştır, dosyayı seç ve **Gönder**.
-3. **Alıcı:** İstek ekranında **Kabul et**. Dosya, **Alıyorum** ekranında yazan klasöre gelir.
+1. **Alıcı:** Ağ paylaşımı → **Al** → **Alımı aç**. Davet kodunu gönderene ver.
+2. **Gönderen:** **Gönder** ekranına dosyayı bırak veya **Dosya seç…** ile ekle. **Yakındaki cihazlar** bölümünde alıcının kartına tıkla. Kodu yapıştırıp **Gönder** de.
+3. **Alıcı:** Açılan istekte **Kabul et**. Dosya **Al** ekranında gösterilen klasöre gelir.
 
-Alıcı listede görünmezse **Listede yoksa IP adresini yaz** alanını aç. Alıcı ekranında **Alımı aç** düğmesinin altında görünen IP’yi kullan.
+Cihaz listede yoksa **Yenile** ya da **IP adresiyle gönder** seçeneğini kullan. Gerekli IP adresi alıcının **Al** ekranında görünür.
 
 Aktarım PC Manager bilgisayarları arasında, aynı özel veya bağlantı-yerel IPv4 alt ağında gerçekleşir. Üst sınır dosya başına 20 GB; her seferinde tek dosya gönderilir. TLS 1.2, oturuma özel davet kodu ve SHA-256 bütünlük kontrolü kullanılır. Bu özellikte LocalSend ile protokol uyumluluğu yoktur. TCP 49731 aktarım, UDP 49732 keşif içindir. Windows izin isterse sadece güvendiğiniz özel ağda izin verin. Kurum ağı veya misafir Wi‑Fi istemcileri birbirinden yalıtıyorsa erişim olmayabilir. Uygulama paylaşım için güvenlik duvarı kurallarını değiştirmez.
 
@@ -67,7 +75,7 @@ Paneldeki bağlantı ham TCP’dir; VISA Socket adresleri de aynı şekilde çal
 
 Bir Windows geliştirme bilgisayarında .NET SDK ve .NET Framework 4.8 hedefleme paketini kur, ardından **build.ps1** çalıştır. Tek uygulama dosyası **portable/PCManager.exe**’dir. NSIS 3.x kuruluysa **build-setup.ps1** ile Windows kurulumunu üret. Yeni modüller **ui/Workspace.cs** içindeki modül kaydına eklenir; harici DLL otomatik yüklenmez.
 
-Ağ aktarımının kabul, ret, kimlik doğrulama ve dosya bütünlüğü testleri .NET 8 ile `dotnet run --project tests/LanShareSmoke` komutuyla çalışır. Windows Güvenlik Duvarı, WPF ve COM aygıtları için canlı deneme ayrıca gerekir.
+Ağ aktarımı testleri .NET 8 ile `dotnet run --project tests/LanShareSmoke`, cihaz paketi testleri `dotnet run --project tests/DevicePackageTests.csproj -- examples/ornek-cihaz-paketi.json` komutuyla çalışır. Windows Güvenlik Duvarı, WPF ve COM aygıtları için canlı deneme ayrıca gerekir.
 
 
 ## Windows’ta ilk deneme

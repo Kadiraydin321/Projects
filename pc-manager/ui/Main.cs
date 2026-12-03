@@ -35,6 +35,7 @@ namespace PCManager {
     public sealed class Config {
         public string Appearance {get;set;} = "light";
         public List<Device> Devices {get;set;} = new List<Device>();
+        public List<Ipv4DeviceTemplate> DeviceTemplates {get;set;} = new List<Ipv4DeviceTemplate>();
     }
     sealed partial class Screen : Window {
         readonly string folder=AppDomain.CurrentDomain.BaseDirectory;
@@ -119,13 +120,14 @@ namespace PCManager {
                 if(!File.Exists(p))return new Config();
                 var x=serializer.Deserialize<Config>(File.ReadAllText(p))??new Config();
                 x.Devices=(x.Devices??new List<Device>()).Where(d=>d!=null && !string.IsNullOrEmpty(d.Address)).ToList();
+                x.DeviceTemplates=DevicePackage.NormalizeTemplates(x.DeviceTemplates);
                 foreach(var d in x.Devices){d.State="Ölçülmedi";d.Latency=null;d.Verification=null;}
                 return x;
             } catch(Exception) {return new Config();}
         }
         void SaveConfig(TextBlock msg){
             try{
-                var save=new Config{Appearance=cfg.Appearance,Devices=cfg.Devices.Select(x=>new Device{Name=x.Name,Address=x.Address,Mac=x.Mac}).ToList()};
+                var save=new Config{Appearance=cfg.Appearance,DeviceTemplates=DevicePackage.NormalizeTemplates(cfg.DeviceTemplates),Devices=cfg.Devices.Select(x=>new Device{Name=x.Name,Address=x.Address,Mac=x.Mac}).ToList()};
                 Directory.CreateDirectory(dataFolder);
                 string p=Path.Combine(dataFolder,"ayarlar.json"),t=p+".tmp";
                 File.WriteAllText(t,serializer.Serialize(save),new UTF8Encoding(false));

@@ -209,6 +209,12 @@ namespace PCManager {
             var primary=new Trigger{Property=FrameworkElement.TagProperty,Value="primary"};
             primary.Setters.Add(new Setter(Control.BackgroundProperty,BrushOf(Palette.Primary)));primary.Setters.Add(new Setter(Control.BorderBrushProperty,BrushOf(Palette.Primary)));
             primary.Setters.Add(new Setter(Control.ForegroundProperty,BrushOf(Palette.PrimaryText)));buttons.Triggers.Add(primary);
+            var lanPrimary=new Trigger{Property=FrameworkElement.TagProperty,Value="lan-primary"};
+            var lanColor=BrushOf(Palette.Id=="dark"?"#87E0C5":"#086657");
+            lanPrimary.Setters.Add(new Setter(Control.BackgroundProperty,lanColor));
+            lanPrimary.Setters.Add(new Setter(Control.BorderBrushProperty,lanColor));
+            lanPrimary.Setters.Add(new Setter(Control.ForegroundProperty,BrushOf(Palette.Id=="dark"?"#102C28":"#FFFFFF")));
+            buttons.Triggers.Add(lanPrimary);
             modernResources.Add(typeof(Button),buttons);
 
             var text=new Style(typeof(TextBox));
@@ -244,6 +250,8 @@ namespace PCManager {
             var listbox=new Style(typeof(ListBox));Set(listbox,Control.BackgroundProperty,Surface);
             Set(listbox,Control.ForegroundProperty,Ink);Set(listbox,Control.BorderBrushProperty,Edge);modernResources.Add(typeof(ListBox),listbox);
             modernResources.Add("PingInk",Ink);
+            modernResources.Add("LanSoft",BrushOf(Palette.Id=="dark"?"#163C38":"#E3F6EF"));
+            modernResources.Add("LanInk",BrushOf(Palette.Id=="dark"?"#A5F3D7":"#086657"));
             modernResources.Add("PingAccent",Accent);modernResources.Add("PingSoft",PaleBlue);
             modernResources.Add("PingEdge",Edge);modernResources.Add("PingMuted",SecondaryInk);
             modernResources.Add("PingGood",BrushOf(Palette.Good));modernResources.Add("CompareNew",BrushOf(Palette.Good));
@@ -283,8 +291,8 @@ namespace PCManager {
             workspaceNotice.Foreground=modern?BrushOf(Palette.Bad):SystemColors.ControlTextBrush;
             sectionMarker.Background=modern?Accent:SystemColors.HighlightBrush;
             theme.IsEnabled=modern;
-            foreach(string key in new[]{"PingInk","PingGood","CompareNew","PingBad","CompareOld","PingAccent","PingMuted","PingSoft","PingEdge"}){
-                if(modern)Resources.Remove(key);else Resources[key]=key=="PingSoft"?SystemColors.WindowBrush:key=="PingEdge"?SystemColors.ActiveBorderBrush:SystemColors.WindowTextBrush;
+            foreach(string key in new[]{"PingInk","PingGood","CompareNew","PingBad","CompareOld","PingAccent","PingMuted","PingSoft","PingEdge","LanSoft","LanInk"}){
+                if(modern)Resources.Remove(key);else Resources[key]=(key=="PingSoft"||key=="LanSoft")?SystemColors.WindowBrush:key=="PingEdge"?SystemColors.ActiveBorderBrush:SystemColors.WindowTextBrush;
             }
             tabs.TabStripPlacement=Dock.Left;
             if(modern){tabs.Template=NavLayout();tabs.ItemContainerStyle=NavItem();}

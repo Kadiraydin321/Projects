@@ -38,7 +38,9 @@ namespace PCManager {
                 var x=new StackPanel {Width=pair.Item3,Margin=new Thickness(0,0,8,0)};
                 Field(x,pair.Item1,pair.Item2);fields.Children.Add(x);
             }
-            head.Children.Add(fields);var bp=Buttons();head.Children.Add(bp);
+            head.Children.Add(fields);
+            head.Children.Add(BuildDevicePackagePanel());
+            var bp=Buttons();head.Children.Add(bp);
             Add(bp,"Ekle",(s,e)=>AddDevice());
             var all=Add(bp,"Hepsini seç",(s,e)=>SelectDeviceRows(true));
             all.ToolTip="Filtreye bakmadan tüm kayıtlı cihazları işaretler.";
@@ -137,16 +139,17 @@ namespace PCManager {
             foreach(var d in list){d.PropertyChanged-=DeviceChanged;cfg.Devices.Remove(d);}RefreshDevices();SaveConfig(pingMsg);
         }
         void AddDevice(){
-            IPAddress ip;string raw=address.Text.Trim();var parts=raw.Split('.');
-            if(parts.Length!=4||parts.Any(p=>p.Length==0||p.Any(c=>c<'0'||c>'9')||!byte.TryParse(p,out _))
-                ||!IPAddress.TryParse(string.Join(".",parts.Select(p=>byte.Parse(p).ToString())),out ip)){
-                pingMsg.Text="Geçerli bir IPv4 adresi girin.";return;
+            string raw=address.Text;
+            if(CurrentDeviceTemplate!=null&&!TryTemplateAddress(out raw)){
+                pingMsg.Text="Şablondaki x kutularına 0–255 arasında değer gir.";return;
             }
-            string addr=ip.ToString(),m=mac.Text.Trim().Replace(":","").Replace("-","").ToUpperInvariant();
-            if(m.Length>0&&(m.Length!=12||m.Any(c=>!Uri.IsHexDigit(c)))){pingMsg.Text="Geçerli bir MAC adresi girin.";return;}
-            if(cfg.Devices.Any(x=>x.Address==addr)){pingMsg.Text="Bu IPv4 listede var.";return;}
-            var d=new Device{Name=string.IsNullOrWhiteSpace(name.Text)?addr:name.Text.Trim(),Address=addr,Mac=m,State="Ölçülmedi",IsChecked=true};
-            d.PropertyChanged+=DeviceChanged;cfg.Devices.Add(d);RefreshDevices();pingMsg.Text="";SaveConfig(pingMsg);
+            if(!DevicePackage.TryDevice(name.Text,raw,mac.Text,out var d,out string error)){pingMsg.Text=error;return;}
+            if(cfg.Devices.Count>=DevicePackage.MaxDevices){pingMsg.Text="En fazla "+DevicePackage.MaxDevices+" cihaz eklenebilir.";return;}
+            if(cfg.Devices.Any(x=>DevicePackage.TryAddress(x.Address,out var prior)&&prior==d.Address)){
+                pingMsg.Text="Bu IPv4 listede var.";return;
+            }
+            // Manual adds keep the existing checkbox behavior; imports never check rows.
+            d.IsChecked=true;d.PropertyChanged+=DeviceChanged;cfg.Devices.Add(d);RefreshDevices();pingMsg.Text="";SaveConfig(pingMsg);
         }
         void RefreshDevices(){
             var view=new ListCollectionView(cfg.Devices){Filter=PingSearchMatch};

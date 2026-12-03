@@ -66,7 +66,7 @@ namespace PCManager {
             RegisterModule(new WorkspaceModule("com","COM Portları","Bağlı seri portları ve NPort IP eşleşmelerini gör.",BuildCom,LoadCom,LoadCom,true));
             RegisterModule(new WorkspaceModule("scpi","Keysight simülatörü","Bir simülatör başlat, IP veya VISA adresini kopyala.",BuildScpi,LoadScpi,LoadScpi));
             RegisterModule(new WorkspaceModule("compare","Karşılaştırma","İki dosyayı veya klasörü seç ya da sürükleyip bırak.",BuildComparison));
-            RegisterModule(new WorkspaceModule("lan-share","Ağ paylaşımı","Gönderen ve alıcı için ayrı adımlar.",BuildLanShare));
+            RegisterModule(new WorkspaceModule("lan-share","Ağ paylaşımı","Dosyayı seç, yakındaki bilgisayara gönder.",BuildLanShare,RefreshLanOnOpen));
         }
         async Task ActivateModule(){
             var m=ActiveModule;
