@@ -14,6 +14,12 @@ Paketin `portable` klasörünü yazılabilir bir yere çıkar ve `PCManager.exe`
 | **Karşılaştırma** | Klasörleri göreli yol ve son değişiklik tarihine göre listele; yeni tarih yeşil, eski kırmızı gösterilir. İki dosyayı içerik ve hex düzeyinde karşılaştır. |
 | **Keysight simülatörü** | Üç cihaz türünden 21 model arasından birini seçer ve tek TCP adresinde sunar. Varsayılan `127.0.0.1:5025`. Aynı IP/portu koruyarak model değiştirmek için sunucuyu durdur, modeli değiştir ve tekrar başlat. |
 
+## Arayüz ve dosya seçimi
+
+Windows 10/11’de **Modern tema** araçları solda ve geçerli ekranın başlığını üstte gösterir. Sağ üstte **Klasik tema** da seçilebilir; yüksek karşıtlık açıkken sistem görünümü korunur.
+
+Tek tek dosya karşılaştırmak için **Karşılaştırma → Dosyalar / Hex** ekranını aç. **A dosyasını seç…** ile referansı, **B dosyasını seç…** ile ikinci dosyayı seç. İstersen Dosya Gezgini’nden her kutuya bir dosya sürükle. **İçeriği karşılaştır** düğmesiyle sonucu al; .bin için **Hex** görünümü açılır. A ve B’nin eski/yeni sırasına uyması gerekmez.
+
 ## Klasör, dosya ve hex karşılaştırması
 
 - **Klasörler:** A/B köklerinin altındaki dosya ve klasörleri göreli yola göre eşleştirir. Son değişiklik tarihi en yeni olandan eskiye sıralanır. Eşit tarihler nötr kalır; tek tarafta olanlar ayrı işaretlenir. Eşit tarih eşit içerik demek değildir. Arama göreli yolu, durum filtresi seçilen fark türünü gösterir. Sembolik bağlantı ve junction hedefleri taranmaz; erişilemeyen alanlar raporlanır.

@@ -98,13 +98,24 @@ namespace PCManager {
             }
             return style;
         }
-        void PickPath(DockPanel parent,string label,TextBox box,bool directories){
+        void PickPath(DockPanel parent,string label,TextBox box,bool directories,string buttonText="Seç…"){
             var line=new DockPanel {Margin=new Thickness(0,0,0,7)};
-            var title=new TextBlock {Text=label,Width=84,VerticalAlignment=VerticalAlignment.Center};
+            var title=new TextBlock {Text=label,Width=directories?84:146,VerticalAlignment=VerticalAlignment.Center};
             DockPanel.SetDock(title,Dock.Left);line.Children.Add(title);
-            var choose=new Button {Content="Seç…",MinWidth=64,Margin=new Thickness(7,0,0,0),Padding=new Thickness(4,3,4,3)};
+            var choose=new Button {Content=buttonText,MinWidth=directories?64:112,Margin=new Thickness(7,0,0,0),Padding=new Thickness(4,3,4,3)};
             DockPanel.SetDock(choose,Dock.Right);line.Children.Add(choose);
-            box.MinHeight=28;box.VerticalContentAlignment=VerticalAlignment.Center;line.Children.Add(box);
+            box.MinHeight=30;box.VerticalContentAlignment=VerticalAlignment.Center;line.Children.Add(box);
+            System.Windows.Automation.AutomationProperties.SetName(box,label+" yolu");
+            System.Windows.Automation.AutomationProperties.SetName(choose,label+" seç");
+            box.AllowDrop=true;
+            box.PreviewDragOver+=(sender,e)=>{
+                e.Effects=CanDropPath(e.Data,directories,out _)?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;
+            };
+            box.PreviewDrop+=(sender,e)=>{
+                if(CanDropPath(e.Data,directories,out var value)){box.Text=value;e.Effects=DragDropEffects.Copy;}
+                else e.Effects=DragDropEffects.None;
+                e.Handled=true;
+            };
             choose.Click+=(sender,e)=>{
                 if(compareCancel!=null)return;
                 if(directories){
@@ -114,10 +125,18 @@ namespace PCManager {
                     }
                 } else {
                     var dialog=new Microsoft.Win32.OpenFileDialog { Title=label,CheckFileExists=true,Filter="Tüm dosyalar|*.*|İkili dosyalar (*.bin)|*.bin" };
-                    if(dialog.ShowDialog()==true)box.Text=dialog.FileName;
+                    if(dialog.ShowDialog(this)==true){box.Text=dialog.FileName;box.CaretIndex=box.Text.Length;}
                 }
             };
             DockPanel.SetDock(line,Dock.Top);parent.Children.Add(line);
+        }
+        bool CanDropPath(IDataObject data,bool directories,out string value){
+            value=null;
+            if(compareCancel!=null || !data.GetDataPresent(DataFormats.FileDrop))return false;
+            var drop=data.GetData(DataFormats.FileDrop) as string[];
+            if(drop==null||drop.Length!=1)return false;
+            if(!(directories?Directory.Exists(drop[0]):File.Exists(drop[0])))return false;
+            value=drop[0];return true;
         }
         static void HintRow(DockPanel parent,string text){
             var legend=Note(text);DockPanel.SetDock(legend,Dock.Top);parent.Children.Add(legend);
@@ -163,7 +182,14 @@ namespace PCManager {
         }
         UIElement BuildFileCompare(){
             var panel=new DockPanel{Margin=new Thickness(12)};
-            PickPath(panel,"Dosya A",fileA,false);PickPath(panel,"Dosya B",fileB,false);
+            var guide=new StackPanel{Margin=new Thickness(0,0,0,12)};
+            guide.Children.Add(new TextBlock{Text="İki dosyayı seç",FontWeight=FontWeights.SemiBold,FontSize=16});
+            guide.Children.Add(new TextBlock{
+                Text="A’ya referans dosyayı, B’ye karşılaştıracağın dosyayı koy. Dosyaları kutulara sürükleyebilir veya seçim düğmelerini kullanabilirsin.",
+                TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,3,0,0)});
+            DockPanel.SetDock(guide,Dock.Top);panel.Children.Add(guide);
+            PickPath(panel,"A · Referans dosya",fileA,false,"A dosyasını seç…");
+            PickPath(panel,"B · Karşı dosya",fileB,false,"B dosyasını seç…");
             var bp=Buttons();DockPanel.SetDock(bp,Dock.Top);panel.Children.Add(bp);
             compareFiles=Add(bp,"İçeriği karşılaştır",async(s,e)=>await CompareFiles());
             cancelFiles=Add(bp,"İptal",(s,e)=>compareCancel?.Cancel());

@@ -78,24 +78,21 @@ namespace PCManager {
         readonly DockPanel root=new DockPanel {Margin=new Thickness(15)};
         bool closing=false;
         public Screen(){
-            Title="PC Manager"; Width=940; Height=660; MinWidth=660; MinHeight=490;
+            Title="PC Manager"; Width=1110; Height=720; MinWidth=750; MinHeight=540;
             cfg=ReadConfig();
-            var top=new DockPanel {LastChildFill=true,Margin=new Thickness(0,0,0,10)};
-            var title=new TextBlock { Text="PC Manager",FontSize=24,FontWeight=FontWeights.SemiBold };
             foreach(var item in new[]{"Otomatik tema","Klasik tema","Modern tema"})theme.Items.Add(item);
-            theme.SelectedIndex=Math.Max(0,Math.Min(2,cfg.Theme));
-            DockPanel.SetDock(theme,Dock.Right);top.Children.Add(theme);top.Children.Add(title);
-            DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);root.Children.Add(tabs);
+            BuildChrome();
             tabs.Items.Add(new TabItem {Header="Ethernet",Content=BuildEthernet()});
             tabs.Items.Add(new TabItem {Header="Cihaz izleme",Content=BuildPing()});
             tabs.Items.Add(new TabItem {Header="USB Portları",Content=BuildUsb()});
             tabs.Items.Add(new TabItem {Header="Keysight simülatörü",Content=BuildScpi()});
             tabs.Items.Add(new TabItem {Header="Karşılaştırma",Content=BuildComparison()});
-            Content=root; PaintTheme();
+            Content=root; SetSectionCopy(); PaintTheme();
             theme.SelectionChanged+=(s,e)=>{cfg.Theme=theme.SelectedIndex;PaintTheme();SaveConfig(ethMsg);};
             timer.Tick+=async (s,e)=>{if(closing)return;if(tabs.SelectedIndex==2)await LoadUsb();if(tabs.SelectedIndex==3)await LoadScpi();if(watch.IsChecked==true)await LoopPing();};
             tabs.SelectionChanged+=async (s,e)=>{
                 if(e.Source!=tabs)return;
+                SetSectionCopy();
                 if(tabs.SelectedIndex==2)await LoadUsb();
                 if(tabs.SelectedIndex==3)await LoadScpi();
             };
@@ -120,7 +117,9 @@ namespace PCManager {
         static TextBlock Note(string value)=>new TextBlock {Text=value,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,10,0,5)};
         static WrapPanel Buttons()=>new WrapPanel {Margin=new Thickness(0,8,0,5)};
         static Button Add(WrapPanel parent,string name,RoutedEventHandler click){
-            var b=new Button {Content=name,Padding=new Thickness(11,4,11,4),Margin=new Thickness(0,0,7,6)};
+            var b=new Button {Content=name,Margin=new Thickness(0,0,8,6)};
+            if(new[]{"Uygula","Ekle","Seçiliye 4 ping","Sunucuyu başlat","Klasörleri karşılaştır","İçeriği karşılaştır"}.Contains(name))
+                b.Tag="primary";
             b.Click+=click;parent.Children.Add(b);return b;
         }
         UIElement BuildEthernet(){
@@ -362,14 +361,6 @@ namespace PCManager {
                 File.WriteAllText(t,serializer.Serialize(save),new UTF8Encoding(false));
                 if(File.Exists(p))File.Replace(t,p,null);else File.Move(t,p);
             }catch(Exception e){msg.Text="Ayarlar kaydedilemedi: "+e.Message;}
-        }
-        void PaintTheme(){
-            bool modern=!SystemParameters.HighContrast && (theme.SelectedIndex==2 || theme.SelectedIndex==0 && Environment.OSVersion.Version.Major>=10);
-            Background=modern?new SolidColorBrush(Color.FromRgb(236,242,250)):SystemColors.ControlBrush;
-            Foreground=SystemColors.ControlTextBrush;
-            tabs.Background=modern?Brushes.White:SystemColors.WindowBrush;
-            tabs.BorderBrush=modern?new SolidColorBrush(Color.FromRgb(176,194,216)):SystemColors.ActiveBorderBrush;
-            FontFamily=new FontFamily("Segoe UI");FontSize=modern?14:12;
         }
     }
     static class Entry {
