@@ -14,7 +14,10 @@ using System.Windows.Media;
 namespace PCManager {
     sealed partial class Screen {
         readonly TextBox name=new TextBox(), address=new TextBox(), mac=new TextBox();
-        readonly DataGrid devices=Table(new[]{"Cihaz|Name","IPv4|Address","Beklenen MAC|Mac","Ping|State","Gecikme|Latency","MAC doğrulama|Verification"});
+        readonly DataGrid devices=Table(new[]{"Cihaz|Name","IPv4|Address","Beklenen MAC|Mac","Ping|State","Gecikme|Latency","MAC doğrulama|Verification","Son ölçüm|LastCheck"});
+        readonly TextBox pingFilter=new TextBox{MinWidth=210};
+        readonly TextBlock pingTotal=new TextBlock(),pingOnline=new TextBlock(),pingNoReply=new TextBlock(),pingPending=new TextBlock();
+        readonly TextBlock pingVisibility=new TextBlock{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(10,0,0,0)};
         readonly TextBlock pingMsg=new TextBlock {TextWrapping=TextWrapping.Wrap};
         readonly TextBlock selectedDeviceCount=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,4,0,0)};
         readonly CheckBox watch=new CheckBox {Content="İşaretli cihazları sürekli izle"};
@@ -24,6 +27,12 @@ namespace PCManager {
         bool monitorInProgress;
         UIElement BuildPing(){
             var panel=new DockPanel {Margin=new Thickness(14)};var head=new StackPanel();
+            var counters=new System.Windows.Controls.Primitives.UniformGrid {Columns=4,Margin=new Thickness(0,0,0,10)};
+            counters.Children.Add(PingCard("Kayıtlı",pingTotal,"PingAccent"));
+            counters.Children.Add(PingCard("Yanıt var",pingOnline,"PingGood"));
+            counters.Children.Add(PingCard("Yanıt yok",pingNoReply,"PingBad"));
+            counters.Children.Add(PingCard("Sonuç yok",pingPending,"PingMuted"));
+            head.Children.Add(counters);
             var fields=new WrapPanel();
             foreach(var pair in new[]{Tuple.Create("Cihaz adı",name,174.0),Tuple.Create("IPv4",address,145.0),Tuple.Create("MAC (isteğe bağlı)",mac,162.0)}){
                 var x=new StackPanel {Width=pair.Item3,Margin=new Thickness(0,0,8,0)};
@@ -31,13 +40,22 @@ namespace PCManager {
             }
             head.Children.Add(fields);var bp=Buttons();head.Children.Add(bp);
             Add(bp,"Ekle",(s,e)=>AddDevice());
-            Add(bp,"Hepsini seç",(s,e)=>SelectDeviceRows(true));
+            var all=Add(bp,"Hepsini seç",(s,e)=>SelectDeviceRows(true));
+            all.ToolTip="Filtreye bakmadan tüm kayıtlı cihazları işaretler.";
             Add(bp,"Seçimi kaldır",(s,e)=>SelectDeviceRows(false));
             pingSelected=Add(bp,"İşaretlilere 4 ping",async(s,e)=>await CheckDevices(4));
             pingSelected.Tag="primary";
             deviceRemove=Add(bp,"İşaretlileri sil",(s,e)=>RemoveCheckedDevices());
             head.Children.Add(selectedDeviceCount);
-            head.Children.Add(watch);head.Children.Add(Note("İşlem için satırdaki kutuyu işaretle. Ping yanıtı yoksa cihaz kesin olarak kapalı değildir. MAC yalnızca uygun yerel IPv4 bağlantısında doğrulanabilir."));
+            head.Children.Add(watch);
+            var searchBar=new WrapPanel{Margin=new Thickness(0,6,0,4)};
+            searchBar.Children.Add(new TextBlock{Text="Listede ara",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,9,0)});
+            searchBar.Children.Add(pingFilter);searchBar.Children.Add(pingVisibility);
+            System.Windows.Automation.AutomationProperties.SetName(pingFilter,"Cihaz adı, IPv4, MAC veya durum ile ara");
+            pingFilter.ToolTip="Cihaz adı, IPv4, MAC veya durum";
+            pingFilter.TextChanged+=(s,e)=>RefreshPingView();
+            head.Children.Add(searchBar);
+            head.Children.Add(Note("İşlem için satırdaki kutuyu işaretle. Ping yanıtı yoksa cihaz kesin olarak kapalı değildir. MAC yalnızca uygun yerel IPv4 bağlantısında doğrulanabilir."));
             head.Children.Add(pingMsg);DockPanel.SetDock(head,Dock.Top);panel.Children.Add(head);panel.Children.Add(devices);
             var template=new DataTemplate(typeof(Device));
             var checkbox=new FrameworkElementFactory(typeof(CheckBox));
@@ -48,7 +66,10 @@ namespace PCManager {
             checkbox.SetBinding(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty,
                 new Binding("IsChecked"){Mode=BindingMode.TwoWay,UpdateSourceTrigger=UpdateSourceTrigger.PropertyChanged});
             template.VisualTree=checkbox;
-            devices.Columns.Insert(0,new DataGridTemplateColumn{Header="Seç",CellTemplate=template,Width=52});
+            devices.Columns.Insert(0,new DataGridTemplateColumn{Header="Seç",CellTemplate=template,Width=43});
+            devices.Columns[1].MinWidth=94;devices.Columns[2].MinWidth=89;devices.Columns[3].MinWidth=85;
+            devices.Columns[4].MinWidth=76;devices.Columns[5].MinWidth=68;devices.Columns[6].MinWidth=102;
+            devices.Columns[7].Width=82;
             var row=new Style(typeof(DataGridRow));
             foreach(string measured in new[]{"Yanıt yok","Yanıt var"}){
                 var trigger=new DataTrigger {Binding=new Binding("State"),Value=measured};
@@ -74,10 +95,38 @@ namespace PCManager {
             foreach(var d in cfg.Devices)d.PropertyChanged+=DeviceChanged;
             RefreshDevices();return panel;
         }
+        static Border PingCard(string label,TextBlock value,string color){
+            value.FontSize=23;value.FontWeight=FontWeights.SemiBold;
+            value.SetResourceReference(TextBlock.ForegroundProperty,color);
+            var caption=new TextBlock{Text=label,TextTrimming=TextTrimming.CharacterEllipsis,FontSize=11};
+            caption.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
+            var contents=new StackPanel();contents.Children.Add(caption);contents.Children.Add(value);
+            var card=new Border{CornerRadius=new CornerRadius(9),BorderThickness=new Thickness(1),
+                Padding=new Thickness(10,7,8,6),Margin=new Thickness(0,0,6,0),Child=contents};
+            card.SetResourceReference(Border.BackgroundProperty,"PingSoft");
+            card.SetResourceReference(Border.BorderBrushProperty,"PingEdge");
+            return card;
+        }
+        bool PingSearchMatch(object value){
+            var d=value as Device;
+            var query=pingFilter.Text.Trim();
+            return d!=null&&(query.Length==0||new[]{d.Name,d.Address,d.Mac,d.State}.Any(field=>
+                field!=null&&field.IndexOf(query,StringComparison.CurrentCultureIgnoreCase)>=0));
+        }
+        void RefreshPingView(){
+            if(devices.ItemsSource==null)return;
+            devices.Items.Refresh();
+            int total=cfg.Devices.Count,online=cfg.Devices.Count(d=>d.State=="Yanıt var"),no=cfg.Devices.Count(d=>d.State=="Yanıt yok");
+            pingTotal.Text=total.ToString();pingOnline.Text=online.ToString();pingNoReply.Text=no.ToString();
+            pingPending.Text=(total-online-no).ToString();
+            pingVisibility.Text=devices.Items.Count+" / "+total+" cihaz";
+            UpdateDeviceSelection();
+        }
         void DeviceChanged(object sender,System.ComponentModel.PropertyChangedEventArgs e){if(e.PropertyName=="IsChecked")UpdateDeviceSelection();}
         void UpdateDeviceSelection(){
             if(pingSelected==null)return;
-            int n=cfg.Devices.Count(x=>x.IsChecked); selectedDeviceCount.Text=n+" cihaz işaretli";
+            int n=cfg.Devices.Count(x=>x.IsChecked); int hidden=cfg.Devices.Count(x=>x.IsChecked&&!PingSearchMatch(x));
+            selectedDeviceCount.Text=n+" cihaz işaretli"+(hidden>0?" · "+hidden+" filtre dışında (işlemlere dahil)":"");
             pingSelected.IsEnabled=n>0;deviceRemove.IsEnabled=n>0;
         }
         void SelectDeviceRows(bool check){foreach(var d in cfg.Devices)d.IsChecked=check;UpdateDeviceSelection();}
@@ -99,7 +148,10 @@ namespace PCManager {
             var d=new Device{Name=string.IsNullOrWhiteSpace(name.Text)?addr:name.Text.Trim(),Address=addr,Mac=m,State="Ölçülmedi",IsChecked=true};
             d.PropertyChanged+=DeviceChanged;cfg.Devices.Add(d);RefreshDevices();pingMsg.Text="";SaveConfig(pingMsg);
         }
-        void RefreshDevices(){devices.ItemsSource=null;devices.ItemsSource=cfg.Devices;UpdateDeviceSelection();}
+        void RefreshDevices(){
+            var view=new ListCollectionView(cfg.Devices){Filter=PingSearchMatch};
+            devices.ItemsSource=view;RefreshPingView();
+        }
         async Task LoopPing(){
             if(monitorInProgress)return;
             monitorInProgress=true;
@@ -119,7 +171,12 @@ namespace PCManager {
                     d.Latency=data.Count==0?"—":string.Join(", ",data.Rtt)+" ms";
                     d.Verification=data.Mac;ok+=data.Count;attempted+=count;
                 }catch(Exception){d.State="Ölçülemedi";d.Latency="—";d.Verification="—";errors++;}
-                finally{pingSlots.Release();pingInProgress.Remove(d);if(!closing)devices.Items.Refresh();}
+                finally{pingSlots.Release();pingInProgress.Remove(d);
+                    if(!closing&&cfg.Devices.Contains(d)&&d.State!="Ölçülmedi"){
+                        d.LastCheck=DateTime.Now.ToString("HH:mm:ss",System.Globalization.CultureInfo.GetCultureInfo("tr-TR"));
+                        RefreshPingView();
+                    }
+                }
             }).ToList();
             await Task.WhenAll(jobs);
             if(count==4&&active.Count>0&&!closing)pingMsg.Text=ok+"/"+attempted+" yanıt"+(errors>0?" · "+errors+" cihaz ölçülemedi.":".");

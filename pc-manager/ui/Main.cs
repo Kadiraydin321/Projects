@@ -28,6 +28,8 @@ namespace PCManager {
         public string State {get;set;}
         public string Latency {get;set;}
         public string Verification {get;set;}
+        [System.Web.Script.Serialization.ScriptIgnore]
+        public string LastCheck {get;set;}
         public override string ToString() {return Name;}
     }
     public sealed class Config {
@@ -53,12 +55,13 @@ namespace PCManager {
             foreach(var item in new[]{"Açık tema","Koyu tema"})theme.Items.Add(item);
             BuildChrome();
             RegisterBuiltInModules();
+            tabs.SelectedIndex=0;
             Content=root; SetSectionCopy(); PaintTheme();
             theme.SelectionChanged+=(s,e)=>{cfg.Appearance=theme.SelectedIndex==1?"dark":"light";PaintTheme();SaveConfig(workspaceNotice);};
             timer.Tick+=async (s,e)=>{UpdateAdminButton();await RefreshModules();};
             tabs.SelectionChanged+=async (s,e)=>{if(e.Source==tabs)await ActivateModule();};
             Loaded+=async (s,e)=>{workspaceLoaded=true;timer.Start();await ActivateModule();};
-            Closed+=(s,e)=>{closing=true;timer.Stop();compareCancel?.Cancel();};
+            Closed+=(s,e)=>{closing=true;timer.Stop();compareCancel?.Cancel();StopLanShare();};
         }
         static DataGrid Table(IEnumerable<string> columns) {
             var t=new DataGrid {AutoGenerateColumns=false,IsReadOnly=true,CanUserAddRows=false,
@@ -140,6 +143,7 @@ namespace PCManager {
                     return 0;
                 }catch(Exception e){MessageBox.Show(e.Message,"PC Manager",MessageBoxButton.OK,MessageBoxImage.Error);return 1;}
             }
+            if(args.Length>0&&args[0]=="--dashboard-firewall-private")return DashboardPlatform.RunFirewall(args);
             if(args.Length!=0)return 2;
             return new Application().Run(new Screen());
         }

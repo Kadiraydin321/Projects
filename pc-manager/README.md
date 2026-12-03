@@ -1,21 +1,31 @@
-# PC Manager v0.6.3
+# PC Manager v0.7.0
 
-Altı modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
+Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.6.3-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.0-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
 | Bölüm | Davranış |
 | --- | --- |
+| **Dashboard** | Bilgisayar ve oturum adı, etkin IPv4/IPv6 adresleri, yerel RDP durumu, yönetici izni, işlemci/RAM kullanımı ve yerel sabit disk doluluğu. |
 | **Ethernet** | DHCP, manuel tekli ve manuel çoklu IPv4 modları var. Windows’a kayıtlı IPv4/maskeler ve varsayılan ağ geçidi, anlık etkin adreslerden ayrı gösterilir. Yeni statik adresin alt ağ maskesi varsayılan olarak **255.255.255.0**’dır. Özel DNS ayarı kaldırıldı; uygulama DNS yazmaz. Bağlantı hızı/dupleks seçenekleri sürücüden okunur. Ağ değişikliği bağlantıyı geçici olarak kesebilir ve yönetici izni gerektirir. |
-| **Cihaz izleme** | Her cihazın yanında işlem için bir kutu var. **Hepsini seç** ve **Seçimi kaldır** bu kutuları değiştirir. Dört ping, sürekli izleme ve liste silme işaretli cihazlarda çalışır. Ping yanıtının olmaması, cihazın kapalı olduğunu kanıtlamaz. |
-| **USB Portları** | Yalnızca bağlı aygıtlar, kısa Hub - Port değeri ve Windows aygıt adıyla listelenir. Güvenle eşleşen video/görüntüleme ve yazıcı aygıtları devre dışı bırakılıp tekrar etkinleştirilebilir. Bu, port elektriğini kesmez. Uygun video aygıtları sıfırlanabilir; depolama, giriş aygıtları, hub’lar ve belirlenemeyen aygıtlar korunur. |
-| **COM Portları** | Windows’un gördüğü fiziksel veya sanal seri portları ve bağlanma/ayrılma olaylarını gösterir. Seri porta bağlanmaz ve bayt okumaz. Uzak donanımın fiziksel bağlantısını bazı sürücüler Windows’a bildirmez; olaylar Windows’un port durumunu yansıtır. NPort için Administrator’da COM Mapping → Export COM Mapping ile aldığın metni, COM ekranındaki **NPort eşlemesini aç…** ile aç. Yalnızca aynı satırda doğrulanabilen COM/IP çiftleri bu oturumda gösterilir; eksik veya çelişkili kayıtlarda IP boş kalır. |
+| **Cihaz izleme** | Üstte kayıtlı/yanıt veren/yanıt vermeyen sayıları; listede hızlı arama ve son ölçüm saati var. Her cihazın yanında işlem için bir kutu var. **Hepsini seç** ve **Seçimi kaldır** bu kutuları değiştirir. Dört ping, sürekli izleme ve liste silme işaretli cihazlarda çalışır. Ping yanıtının olmaması, cihazın kapalı olduğunu kanıtlamaz. |
+| **USB Portları** | Yalnızca bağlı aygıtlar, kısa Hub - Port değeri ve Windows aygıt adıyla listelenir. Arama ile bu değerler veya VID:PID hızlıca süzülebilir. Güvenle eşleşen video/görüntüleme ve yazıcı aygıtları devre dışı bırakılıp tekrar etkinleştirilebilir. Bu, port elektriğini kesmez. Uygun video aygıtları sıfırlanabilir; depolama, giriş aygıtları, hub’lar ve belirlenemeyen aygıtlar korunur. |
+| **COM Portları** | Windows’un gördüğü fiziksel veya sanal seri portları ve bağlanma/ayrılma olaylarını gösterir. Seri porta bağlanmaz ve bayt okumaz. Uzak donanımın fiziksel bağlantısını bazı sürücüler Windows’a bildirmez; olaylar Windows’un port durumunu yansıtır. NPort Administrator için yerel kurulum/ayar konumlarında okunabilir INI otomatik aranır. Yalnızca açıkça eşleşen COM/IP kayıtları alınır. Yalnızca yapılandırmada bulunan bir COM, Windows’ta bağlı gibi gösterilmez. Kaynak bulunamazsa **NPort eşlemesini aç…** ile uygun INI veya **COM Mapping → Export COM Mapping** çıktısını seç. |
 | **Keysight simülatörü** | 21 model arasından farklı IP:port çiftleriyle birden fazla profil oluştur. Her satırı ayrı başlat/durdur; seçili sunucunun gelen SCPI komutları ve giden yanıtlarını, istemci ve simülatör adresleriyle canlı izle. *IDN? testi ve IP:Port ve VISA kopyalama var. Sunucular pencere kapanınca devam eder; oturum kapanışı veya yeniden başlatmadan sonra yeniden başlatılmaları gerekir. |
 | **Karşılaştırma** | Klasör görünümünde tarih biçimi **gg.aa.yyyy - ss:dd**. Eşleşen bir dosya çifti seçilip tablo üstündeki düğmeyle Beyond Compare 4/3 açılır; bulunamazsa iç karşılaştırıcı kullanılır. İç araçta eşit satırlar da gösterilir, yalnızca farklara odaklanmak isteğe bağlıdır. Dosyaların kendisi değiştirilmez. |
+| **Ağ paylaşımı** | Aynı yerel IPv4 ağında yayını açık PC Manager alıcılarını bulur. Dosya gönderimi şifreli ve alıcı onaylıdır; uzak bilgisayarda dosya tarama veya otomatik kabul yoktur. |
+
+## Ağ paylaşımı
+
+1. İki bilgisayarda da PC Manager’ı aç. Alıcı **Ağ paylaşımı → Dosya almayı aç** ile görünür olur, kayıt klasörünü seçer ve **Davet kodunu kopyala** ile kodu gönderene güvendiği bir yoldan iletir.
+2. Gönderen **Ağdaki bilgisayarları bul** düğmesinden alıcıyı seçer; keşif engelliyse alıcının IPv4 adresini doğrudan girebilir. Davet kodunu yapıştırır, dosyayı seçer ve **Gönder** der.
+3. Alıcı dosya adı, boyut, gönderenin bildirdiği ad ve bağlantı IP’sini görür. Aktarım onaydan sonra başlar. Dosya otomatik açılmaz ve mevcut dosyanın üzerine yazılmaz.
+
+Aktarım PC Manager bilgisayarları arasında, aynı özel veya bağlantı-yerel IPv4 alt ağında gerçekleşir. Üst sınır dosya başına 20 GB; her seferinde tek dosya gönderilir. TLS 1.2, oturuma özel davet kodu ve SHA-256 bütünlük kontrolü kullanılır. Bu özellikte LocalSend ile protokol uyumluluğu yoktur. TCP 49731 aktarım, UDP 49732 keşif içindir. Windows izin isterse sadece güvendiğiniz özel ağda izin verin. Kurum ağı veya misafir Wi‑Fi istemcileri birbirinden yalıtıyorsa erişim olmayabilir. Uygulama paylaşım için güvenlik duvarı kurallarını değiştirmez.
 
 ## Arayüz
 
@@ -27,9 +37,15 @@ Temanın yanındaki **Yönetici izni iste** düğmesi Windows’un normal UAC on
 
 Hız/dupleks değeri seçilen adaptörün kimliği doğrulandıktan sonra uygulanır. Adaptör geçici olarak devre dışı bırakılırsa Windows’tan tekrar bulunur. İşlem bağlantıyı kısa süre kesebilir.
 
+## Dashboard
+
+**Dashboard**, Windows’u özetler. Uzak Masaüstü (RDP) göstergesi Windows ayarını ve yerel TCP dinleme durumunu gösterir; başka bir bilgisayarın gerçekten bağlanabildiğini veya kullanıcının oturum açma yetkisini doğrulamaz. IP alanı salt okunurdur. Disk göstergesi boş alanı/doluluğu gösterir, disk trafiğini ölçmez.
+
+Windows Güvenlik Duvarı düğmesi sadece **Özel ağ** profilini değiştirir. Genel ve etki alanı profillerine dokunmaz. Kapatmak ayrıca onay ister; Windows izni veya kurum politikası engellerse uyarı gösterilir. Ağ paylaşımı için güvenlik duvarını kapatmayın.
+
 ## Karşılaştırma
 
-Klasörlerde göreli yol ve değişiklik tarihi karşılaştırılır; eşit tarih eşit içerik demek değildir. Beyond Compare araması önce Windows kaydı ve kurulum konumlarını, ardından yerel sabit diskleri dener. Hızlı aramada sonuç yoksa iç karşılaştırıcı açılır ve yerel arama arka planda devam eder; ağ sürücüleri ve bağlantı hedefleri otomatik taranmaz. Korumasız konumlar veya eski doğrulanamayan kurulumlar çalıştırılmadan önce onay ister. Bir dosya çiftini seçerek içeriği karşılaştırabilir veya **Dosyalar / Hex** sayfasından iki dosyayı tek tek açabilirsin. Metinde eşit, eklenen ve silinen satırlar; ikili dosyalarda hex adresleri ve bayt farkları görülür. Büyük dosyalar sayfalı görüntülenebilir. Klasör karşılaştırması sembolik bağlantı/junction hedeflerini gezmez.
+Klasörlerde göreli yol ve değişiklik tarihi karşılaştırılır; eşit tarih eşit içerik demek değildir. Beyond Compare araması önce Windows kaydı ve kurulum konumlarını, ardından yerel sabit diskleri dener. Hızlı aramada sonuç yoksa iç karşılaştırıcı açılır ve yerel arama arka planda devam eder; ağ sürücüleri ve bağlantı hedefleri otomatik taranmaz. Korumasız konumlar veya eski doğrulanamayan kurulumlar çalıştırılmadan önce onay ister. Bir dosya çiftini seçerek içeriği karşılaştırabilir veya **Dosyalar / Hex** sayfasından iki dosyayı tek tek açabilir ya da ikisini birlikte sürükleyebilirsin. Tek tek bırakırken A/B kutuları hedefi belirler. Dosya özellikleri A/B için ayrı gösterilir. **Klasörler** sekmesinde klasörleri tek tek veya çift olarak kutulara sürükle ya da **Klasör seç** ile açılan Windows penceresinin adres çubuğuna bir klasör yolu (ör. `C:\Test` ya da `\\sunucu\paylasim`) yapıştır. Metinde eşit, eklenen ve silinen satırlar; ikili dosyalarda hex adresleri ve bayt farkları görülür. Büyük dosyalar sayfalı görüntülenebilir. Klasör karşılaştırması sembolik bağlantı/junction hedeflerini gezmez.
 
 ## Keysight SCPI
 
@@ -47,6 +63,8 @@ Paneldeki bağlantı ham TCP’dir; VISA Socket adresleri de aynı şekilde çal
 
 Bir Windows geliştirme bilgisayarında .NET SDK ve .NET Framework 4.8 hedefleme paketini kur, ardından **build.ps1** çalıştır. Tek uygulama dosyası **portable/PCManager.exe**’dir. NSIS 3.x kuruluysa **build-setup.ps1** ile Windows kurulumunu üret. Yeni modüller **ui/Workspace.cs** içindeki modül kaydına eklenir; harici DLL otomatik yüklenmez.
 
+Ağ aktarımının kabul, ret, kimlik doğrulama ve dosya bütünlüğü testleri .NET 8 ile `dotnet run --project tests/LanShareSmoke` komutuyla çalışır. Windows Güvenlik Duvarı, WPF ve COM aygıtları için canlı deneme ayrıca gerekir.
+
 
 ## Windows’ta ilk deneme
 
@@ -54,3 +72,7 @@ Bir Windows geliştirme bilgisayarında .NET SDK ve .NET Framework 4.8 hedefleme
 2. USB ve COM için deneme aygıtı tak/çıkar. USB’de boş satır olmamalı; COM olay akışında Windows’un gördüğü değişiklik görünmeli.
 3. İki Keysight profilini 127.0.0.1:5025 ve :5026’da başlat, her birine *IDN? gönder. Birini durdurunca diğeri cevap vermeye devam etmeli. Pencereyi kapatıp açınca durumlar yeniden okunur.
 4. Aynı tarihli iki örnek dosyayı karşılaştır. .bin dosyalarının eşit satırları da görünür; klasör tablosundaki düğme varsa Beyond Compare 4/3’ü açar.
+
+5. Karşılaştırmada iki dosyayı birlikte bırak, iki bilgi kartını kontrol et. Klasör seçicide bir yerel yol ve varsa izninin olduğu bir UNC yolunu adres çubuğuna yapıştır.
+6. İki bilgisayarda özel ağ paylaşımını başlat ve küçük bir deneme dosyası gönder. İlk isteği reddet, ikinciyi kabul et. Aynı adlı dosyayı tekrar gönderdiğinde ilki korunmalı.
+7. Dashboard’u aç; CPU’nun ikinci ölçümle dolduğunu, aktif IP’lerin düzenlenemediğini ve RDP ifadesinin yerel durumu yansıttığını kontrol et.

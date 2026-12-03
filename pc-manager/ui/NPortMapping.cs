@@ -8,7 +8,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 namespace PCManager {
-    internal static class NPortMapping {
+    internal static partial class NPortMapping {
         const int Limit=1024*1024;
         static readonly Regex PortRx=new Regex(@"^COM([1-9][0-9]{0,8})$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
         static readonly Regex SimpleRx=new Regex(@"^\s*(COM[1-9][0-9]{0,8})\s*(?:[=,;]|\s)\s*([0-9A-Fa-f.:\[\]]+)\s*$",RegexOptions.CultureInvariant|RegexOptions.IgnoreCase);
@@ -32,7 +32,7 @@ namespace PCManager {
                 try{decoded=new UTF8Encoding(false,true).GetString(raw);}
                 catch(DecoderFallbackException){decoded=Encoding.GetEncoding(1254).GetString(raw);}
             }
-            if(decoded.IndexOf('\0')>=0)throw new InvalidDataException("NPort eşlemesi düz metin veya CSV olmalıdır.");
+            if(decoded.IndexOf('\0')>=0)throw new InvalidDataException("NPort eşlemesi INI, düz metin veya CSV olmalıdır.");
             return Parse(decoded);
         }
         static string Header(string value)=>new string(value.Trim().ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray()).Replace("ı","i");
@@ -109,12 +109,14 @@ namespace PCManager {
             if(rowSeparator!=' '&&probe!=null&&probe.Length==2)Add(output,probe[0],probe[1]);
         }
         internal static Result Parse(string text){
-            var output=new Result();
+            var output=ParseIni(text);
             char separator='\0';
             int portIndex=-1,addressIndex=-1, width=0;
+            bool trailingParameter=false;
             foreach(var row in text.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)){
                 string line=row.Trim().TrimStart('\uFEFF');
-                if(line.Length==0||line.Length>8192||line.StartsWith("#",StringComparison.Ordinal))continue;
+                if(line.Length==0||line.Length>8192||line.StartsWith("#",StringComparison.Ordinal)||line.StartsWith(";",StringComparison.Ordinal))continue;
+                if(line[0]=='['&&line[line.Length-1]==']'){separator='\0';portIndex=addressIndex=-1;width=0;trailingParameter=false;continue;}
                 char rowSeparator=line.Contains("\t")?'\t':line.Contains(";")?';':line.Contains(",")?',':' ';
                 var probe=Split(rowSeparator==' '?CombinedHeaders.Replace(line,m=>Regex.Replace(m.Value,@"\s+","_")):line,rowSeparator);
                 if(probe!=null){
@@ -123,15 +125,19 @@ namespace PCManager {
                     var addresses=Enumerable.Range(0,headers.Length).Where(i=>AddressHeader(headers[i])).ToArray();
                     // Never guess between several address or COM columns.
                     if(ports.Length==1&&addresses.Length==1){
-                        separator=rowSeparator;portIndex=ports[0];addressIndex=addresses[0];width=headers.Length;continue;
+                        separator=rowSeparator;portIndex=ports[0];addressIndex=addresses[0];width=headers.Length;
+                        trailingParameter=separator==' '&&Math.Max(portIndex,addressIndex)<width-1
+                            &&(headers[width-1]=="parameter"||headers[width-1]=="parameters"||headers[width-1]=="parametre");
+                        continue;
                     }
                     if(ports.Length>0&&addresses.Length>0){
-                        separator='\0';portIndex=addressIndex=-1;width=0;continue;
+                        separator='\0';portIndex=addressIndex=-1;width=0;trailingParameter=false;continue;
                     }
                 }
                 if(separator!='\0'){
                     var values=Split(line,separator);
-                    if(values!=null&&values.Length==width)Add(output,values[portIndex],values[addressIndex]);
+                    if(values!=null&&(values.Length==width||trailingParameter&&values.Length>width))
+                        Add(output,values[portIndex],values[addressIndex]);
                     else{
                         // A two-field record is still explicit; do not correlate partial records.
                         TrySimple(output,line,rowSeparator,probe);

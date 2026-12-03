@@ -131,7 +131,12 @@ namespace PCManager {
             title.SetValue(TextBlock.FontWeightProperty,FontWeights.SemiBold);title.SetValue(TextBlock.ForegroundProperty,SecondaryInk);
             title.SetValue(FrameworkElement.MarginProperty,new Thickness(10,0,0,8));
             title.SetValue(DockPanel.DockProperty,Dock.Top);
-            railStack.AppendChild(title);railStack.AppendChild(list);
+            railStack.AppendChild(title);
+            var navScroll=new FrameworkElementFactory(typeof(ScrollViewer));
+            navScroll.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty,ScrollBarVisibility.Auto);
+            navScroll.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty,ScrollBarVisibility.Disabled);
+            navScroll.SetValue(ScrollViewer.CanContentScrollProperty,false);
+            navScroll.AppendChild(list);railStack.AppendChild(navScroll);
             rail.AppendChild(railStack);layout.AppendChild(rail);
             var card=new FrameworkElementFactory(typeof(Border));
             card.SetValue(Border.BackgroundProperty,Surface);card.SetValue(Border.BorderBrushProperty,Edge);
@@ -223,6 +228,8 @@ namespace PCManager {
             var listbox=new Style(typeof(ListBox));Set(listbox,Control.BackgroundProperty,Surface);
             Set(listbox,Control.ForegroundProperty,Ink);Set(listbox,Control.BorderBrushProperty,Edge);modernResources.Add(typeof(ListBox),listbox);
             modernResources.Add("PingInk",Ink);
+            modernResources.Add("PingAccent",Accent);modernResources.Add("PingSoft",PaleBlue);
+            modernResources.Add("PingEdge",Edge);modernResources.Add("PingMuted",SecondaryInk);
             modernResources.Add("PingGood",BrushOf(Palette.Good));modernResources.Add("CompareNew",BrushOf(Palette.Good));
             modernResources.Add("PingBad",BrushOf(Palette.Bad));modernResources.Add("CompareOld",BrushOf(Palette.Bad));
 
@@ -260,8 +267,8 @@ namespace PCManager {
             workspaceNotice.Foreground=modern?BrushOf(Palette.Bad):SystemColors.ControlTextBrush;
             sectionMarker.Background=modern?Accent:SystemColors.HighlightBrush;
             theme.IsEnabled=modern;
-            foreach(string key in new[]{"PingInk","PingGood","CompareNew","PingBad","CompareOld"}){
-                if(modern)Resources.Remove(key);else Resources[key]=SystemColors.WindowTextBrush;
+            foreach(string key in new[]{"PingInk","PingGood","CompareNew","PingBad","CompareOld","PingAccent","PingMuted","PingSoft","PingEdge"}){
+                if(modern)Resources.Remove(key);else Resources[key]=key=="PingSoft"?SystemColors.WindowBrush:key=="PingEdge"?SystemColors.ActiveBorderBrush:SystemColors.WindowTextBrush;
             }
             tabs.TabStripPlacement=Dock.Left;
             if(modern){tabs.Template=NavLayout();tabs.ItemContainerStyle=NavItem();}

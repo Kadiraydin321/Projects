@@ -32,6 +32,7 @@ namespace PCManager {
             modules.Add(module);tabs.Items.Add(tab);
         }
         void RegisterBuiltInModules(){
+            RegisterModule(new WorkspaceModule("dashboard","Dashboard","Sistem bilgilerini ve kaynak kullanımını tek ekranda izle.",BuildDashboard,RefreshDashboard,RefreshDashboard));
             RegisterModule(new WorkspaceModule("ethernet","Ethernet","Kayıtlı ve anlık IPv4 adreslerini, ayrıca adaptör hızını yönet.",BuildEthernet,
                 ()=>SelectedEthernet==null?LoadEthernet(null):RefreshEthernetLive(),RefreshEthernetLive));
             RegisterModule(new WorkspaceModule("ping","Cihaz izleme","IPv4 cihazlarını listele ve ping yanıtlarını izle.",BuildPing,
@@ -40,6 +41,7 @@ namespace PCManager {
             RegisterModule(new WorkspaceModule("com","COM Portları","Seri portların bağlanma ve ayrılma olaylarını canlı izle.",BuildCom,LoadCom,LoadCom,true));
             RegisterModule(new WorkspaceModule("scpi","Keysight simülatörü","Yerel ağda ya da yalnızca bu bilgisayarda bir SCPI cihazı simüle et.",BuildScpi,LoadScpi,LoadScpi));
             RegisterModule(new WorkspaceModule("compare","Karşılaştırma","Klasörlerde tarihleri, dosyalarda içeriği ve hex farklarını karşılaştır.",BuildComparison));
+            RegisterModule(new WorkspaceModule("lan-share","Ağ paylaşımı","Aynı yerel ağdaki PC Manager kullanıcılarına onaylı ve şifreli dosya gönder.",BuildLanShare));
         }
         async Task ActivateModule(){
             var m=ActiveModule;
