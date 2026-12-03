@@ -29,4 +29,18 @@ namespace PCManager {
             device=waiting.First.Value;waiting.RemoveFirst();scheduled.Remove(device);return true;
         }
     }
+    // Manual measurement owns its selected rows for one batch regardless of the
+    // automatic runner's state. The automatic runner may still probe other rows.
+    internal sealed class DeviceManualPing<T> {
+        readonly HashSet<T> reserved=new HashSet<T>();
+        internal bool Active{get;private set;}
+        internal bool Allows(T device)=>Active&&reserved.Contains(device);
+        internal T[] Begin(IEnumerable<T> selected){
+            if(Active)return new T[0];
+            var list=selected.Where(x=>reserved.Add(x)).ToArray();
+            Active=list.Length>0;
+            return list;
+        }
+        internal void End(){reserved.Clear();Active=false;}
+    }
 }

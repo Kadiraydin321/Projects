@@ -26,7 +26,7 @@ namespace PCManager {
         readonly HashSet<Device> pingInProgress=new HashSet<Device>();
         readonly SemaphoreSlim pingSlots=new SemaphoreSlim(4);
         Button pingSelected,deviceRemove,pingToggle;
-        bool pingManualBusy;
+        readonly DeviceManualPing<Device> manualPing=new DeviceManualPing<Device>();
         int pingAutoWorkers;
         UIElement BuildPing(){
             var panel=new DockPanel {Margin=new Thickness(14)};var head=new StackPanel();
@@ -50,12 +50,14 @@ namespace PCManager {
             Add(bp,"Seçimi kaldır",(s,e)=>SelectDeviceRows(false));
             pingSelected=Add(bp,"İşaretlilere 4 ping",async(s,e)=>await PingCheckedDevices());
             pingSelected.Tag="primary";
+            pingSelected.ToolTip="Sürekli izlemeyi açmadan işaretli cihazlara tek seferde 4 ping gönderir.";
             deviceRemove=Add(bp,"İşaretlileri sil",(s,e)=>RemoveCheckedDevices());
             head.Children.Add(selectedDeviceCount);
             var monitor=Buttons();
             pingToggle=Add(monitor,"Ping’i başlat",(s,e)=>ToggleDevicePing());
             monitor.Children.Add(pingRunLabel);
             head.Children.Add(monitor);
+            head.Children.Add(BuildDeviceFirewallPanel());
             pingRun.SetRunning(!cfg.PingPaused);
             UpdatePingRunControls();
             var searchBar=new WrapPanel{Margin=new Thickness(0,6,0,4)};
@@ -65,7 +67,7 @@ namespace PCManager {
             pingFilter.ToolTip="Cihaz adı, IPv4, MAC veya durum";
             pingFilter.TextChanged+=(s,e)=>RefreshPingView();
             head.Children.Add(searchBar);
-            head.Children.Add(Note("Kutular manuel ping ve silme içindir. Arama yalnızca hangi satırları gördüğünü değiştirir."));
+            head.Children.Add(Note("İşaretli cihazlara, sürekli izleme duruyorken de tek seferlik 4 ping gönderebilirsin."));
             head.Children.Add(pingMsg);DockPanel.SetDock(head,Dock.Top);panel.Children.Add(head);panel.Children.Add(devices);
             var template=new DataTemplate(typeof(Device));
             var checkbox=new FrameworkElementFactory(typeof(CheckBox));
@@ -129,6 +131,7 @@ namespace PCManager {
             pingTotal.Text=total.ToString();pingOnline.Text=online.ToString();pingNoReply.Text=no.ToString();
             pingPending.Text=(total-online-no).ToString();
             pingVisibility.Text=pingDeviceView.Count+" / "+total+" cihaz";
+            RefreshDeviceFirewallControls();
             UpdateDeviceSelection();
         }
         void DeviceChanged(object sender,System.ComponentModel.PropertyChangedEventArgs e){if(e.PropertyName=="IsChecked")UpdateDeviceSelection();}
@@ -136,7 +139,7 @@ namespace PCManager {
             if(pingSelected==null)return;
             int n=cfg.Devices.Count(x=>x.IsChecked); int hidden=cfg.Devices.Count(x=>x.IsChecked&&!PingSearchMatch(x));
             selectedDeviceCount.Text=n+" cihaz işaretli"+(hidden>0?" · "+hidden+" filtre dışında (işlemlere dahil)":"");
-            pingSelected.IsEnabled=n>0&&pingRun.Running&&!pingManualBusy;deviceRemove.IsEnabled=n>0;
+            pingSelected.IsEnabled=n>0&&!manualPing.Active;deviceRemove.IsEnabled=n>0;
         }
         void SelectDeviceRows(bool check){foreach(var d in cfg.Devices)d.IsChecked=check;UpdateDeviceSelection();}
         void RemoveCheckedDevices(){
@@ -176,7 +179,7 @@ namespace PCManager {
         void ToggleDevicePing(){
             bool running=!pingRun.Running;
             pingRun.SetRunning(running);cfg.PingPaused=!running;
-            UpdatePingRunControls();pingMsg.Text="";
+            UpdatePingRunControls();if(!manualPing.Active)pingMsg.Text="";
             SaveConfig(pingMsg);
             if(running){
                 pingRun.Queue(cfg.Devices);
@@ -206,7 +209,7 @@ namespace PCManager {
         async Task AutoPingWorker(int generation){
             try{
                 while(CanProbe(generation)&&pingRun.TryTake(generation,out var d)){
-                    await ProbeDevice(d,1,generation,false);
+                    await ProbeDevice(d,1,()=>CanProbe(generation)&&!manualPing.Allows(d));
                     if(CanProbe(generation))await Task.Delay(150);
                 }
             }finally{
@@ -215,29 +218,36 @@ namespace PCManager {
             }
         }
         async Task PingCheckedDevices(){
-            if(closing||!pingRun.Running||pingManualBusy)return;
-            var selected=new Queue<Device>(cfg.Devices.Where(d=>d.IsChecked&&!pingInProgress.Contains(d)));
+            if(closing||manualPing.Active)return;
+            var selected=new Queue<Device>(manualPing.Begin(cfg.Devices.Where(d=>d.IsChecked)));
             int total=selected.Count;
-            if(total==0){pingMsg.Text="Ölçüme hazır işaretli cihaz yok.";return;}
-            int generation=pingRun.Generation,ok=0,sent=0,errors=0;
-            pingManualBusy=true;UpdateDeviceSelection();pingMsg.Text=total+" cihaz ölçülüyor…";
+            if(total==0){pingMsg.Text="İşaretli cihaz yok.";return;}
+            int ok=0,sent=0,errors=0;
+            UpdateDeviceSelection();pingMsg.Text=total+" cihaz için tek seferlik 4 ping gönderiliyor…";
             Func<Task> worker=async()=>{
-                while(CanProbe(generation)&&selected.Count>0){
-                    var result=await ProbeDevice(selected.Dequeue(),4,generation,true);
+                while(!closing&&selected.Count>0){
+                    var device=selected.Dequeue();
+                    // If an automatic packet was already in flight, finish waiting
+                    // before starting the four manual probes on this same device.
+                    while(!closing&&cfg.Devices.Contains(device)&&pingInProgress.Contains(device))
+                        await Task.Delay(50);
+                    if(closing)return;
+                    var result=await ProbeDevice(device,4,()=>!closing&&manualPing.Allows(device));
                     if(result==null)continue;
-                    if(result.Failed){errors++;continue;}
                     ok+=result.Count;sent+=result.Attempted;
+                    if(result.Failed)errors++;
                 }
             };
             try{await Task.WhenAll(Enumerable.Range(0,Math.Min(4,total)).Select(_=>worker()));}
             finally{
-                pingManualBusy=false;UpdateDeviceSelection();
-                if(CanProbe(generation))
-                    pingMsg.Text=sent==0&&errors==0?"Cihazlar ölçülüyor veya seçim değişti.":ok+"/"+sent+" yanıt"+(errors>0?" · "+errors+" cihaz ölçülemedi.":".");
+                manualPing.End();UpdateDeviceSelection();
+                if(!closing)
+                    pingMsg.Text=sent==0&&errors==0?"Ölçülecek cihaz kalmadı.":"Tek seferlik ping: "+ok+"/"+sent+" yanıt"+
+                        (errors>0?" · "+errors+" cihaz ölçülemedi.":".");
             }
         }
-        async Task<PingCheck> ProbeDevice(Device d,int count,int generation,bool manual){
-            bool Ready()=>CanProbe(generation)&&cfg.Devices.Contains(d)&&(!manual||d.IsChecked);
+        async Task<PingCheck> ProbeDevice(Device d,int count,Func<bool> allow){
+            bool Ready()=>allow()&&cfg.Devices.Contains(d);
             if(!Ready()||!pingInProgress.Add(d))return null;
             bool slot=false;
             PingCheck data=null;
