@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
+    <LangVersion>7.3</LangVersion><TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>SYSLIB0014</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../ui/LanShareProtocol.cs" Link="LanShareProtocol.cs" />
+    <Compile Include="../../ui/LocalSendClient.cs" Link="LocalSendClient.cs" />
+    <Compile Include="../../ui/LocalSendDiscovery.cs" Link="LocalSendDiscovery.cs" />
+    <Compile Include="../../ui/LocalSendReceiver.cs" Link="LocalSendReceiver.cs" />
+    <Compile Include="../../ui/LocalSendHttp.cs" Link="LocalSendHttp.cs" />
+    <Compile Include="../LocalSendClientSmoke/JavaScriptSerializerShim.cs" Link="JavaScriptSerializerShim.cs" />
+  </ItemGroup>
+</Project>

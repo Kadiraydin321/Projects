@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Documents;
+using System.ComponentModel;
 using System.Windows.Media;
 
 namespace PCManager {
@@ -21,6 +23,9 @@ namespace PCManager {
         Brush Accent=>BrushOf(Palette.Accent);
         Brush Surface=>BrushOf(Palette.Surface);
         Brush PaleBlue=>BrushOf(Palette.Soft);
+        Brush FocusInk=>BrushOf(Palette.Focus);
+        Brush QuietInk=>BrushOf(Palette.QuietInk);
+        Brush QuietSurface=>BrushOf(Palette.QuietSurface);
         static Brush BrushOf(string hex){
             var b=(SolidColorBrush)new BrushConverter().ConvertFromString(hex);b.Freeze();return b;
         }
@@ -63,7 +68,13 @@ namespace PCManager {
             moduleBar=new Border {Padding=new Thickness(15,8,15,9),Margin=new Thickness(0,0,0,9),Child=hero};
             DockPanel.SetDock(moduleBar,Dock.Top);root.Children.Add(moduleBar);
             root.Children.Add(tabs);
+            SystemParameters.StaticPropertyChanged+=SystemAppearanceChanged;
+            Closed+=(s,e)=>SystemParameters.StaticPropertyChanged-=SystemAppearanceChanged;
             SetSectionCopy();
+        }
+        void SystemAppearanceChanged(object sender,PropertyChangedEventArgs e){
+            if(e.PropertyName==nameof(SystemParameters.HighContrast))
+                Dispatcher.BeginInvoke(new Action(()=>{if(!closing){PaintTheme();PaintDashboard();}}));
         }
         void SetSectionCopy(){
             var m=ActiveModule;
@@ -77,25 +88,24 @@ namespace PCManager {
             BindTemplate(border,Border.BackgroundProperty,"Background");BindTemplate(border,Border.BorderBrushProperty,"BorderBrush");
             BindTemplate(border,Border.BorderThicknessProperty,"BorderThickness");BindTemplate(border,Border.PaddingProperty,"Padding");
             var cp=new FrameworkElementFactory(typeof(ContentPresenter));
+            BindTemplate(cp,TextElement.ForegroundProperty,"Foreground");
             cp.SetValue(ContentPresenter.RecognizesAccessKeyProperty,true);
             BindTemplate(cp,FrameworkElement.HorizontalAlignmentProperty,"HorizontalContentAlignment");
             BindTemplate(cp,FrameworkElement.VerticalAlignmentProperty,"VerticalContentAlignment");
             border.AppendChild(cp);
             var template=new ControlTemplate(typeof(Button)){VisualTree=border};
             var hover=new Trigger{Property=UIElement.IsMouseOverProperty,Value=true};
-            hover.Setters.Add(new Setter(Border.OpacityProperty,0.88,"Shell"));template.Triggers.Add(hover);
+            hover.Setters.Add(new Setter(Border.BorderBrushProperty,FocusInk,"Shell"));template.Triggers.Add(hover);
             var down=new Trigger{Property=ButtonBase.IsPressedProperty,Value=true};
-            down.Setters.Add(new Setter(Border.OpacityProperty,0.76,"Shell"));template.Triggers.Add(down);
-            var disabled=new Trigger{Property=UIElement.IsEnabledProperty,Value=false};
-            disabled.Setters.Add(new Setter(Border.OpacityProperty,0.47,"Shell"));template.Triggers.Add(disabled);
+            down.Setters.Add(new Setter(Border.BorderBrushProperty,FocusInk,"Shell"));template.Triggers.Add(down);
             var focus=new Trigger{Property=UIElement.IsKeyboardFocusedProperty,Value=true};
-            focus.Setters.Add(new Setter(Border.BorderBrushProperty,Accent,"Shell"));template.Triggers.Add(focus);
+            focus.Setters.Add(new Setter(Border.BorderBrushProperty,FocusInk,"Shell"));template.Triggers.Add(focus);
             return template;
         }
         Style NavItem(bool rail=true){
             var style=new Style(typeof(TabItem));
             Set(style,Control.FontSizeProperty,13.0);Set(style,Control.FontWeightProperty,FontWeights.SemiBold);
-            Set(style,Control.ForegroundProperty,SecondaryInk);Set(style,Control.BackgroundProperty,Brushes.Transparent);
+            Set(style,Control.ForegroundProperty,Ink);Set(style,Control.BackgroundProperty,Brushes.Transparent);
             Set(style,Control.BorderBrushProperty,Brushes.Transparent);Set(style,Control.BorderThicknessProperty,new Thickness(1));
             Set(style,Control.PaddingProperty,(rail?new Thickness(11,10,8,10):new Thickness(11,5,11,5)));
             Set(style,FrameworkElement.MinHeightProperty,rail?37.0:33.0);Set(style,FrameworkElement.MarginProperty,rail?new Thickness(0,0,0,3):new Thickness(0,0,5,4));
@@ -105,6 +115,7 @@ namespace PCManager {
             BindTemplate(border,Border.BorderBrushProperty,"BorderBrush");BindTemplate(border,Border.BorderThicknessProperty,"BorderThickness");
             var label=new FrameworkElementFactory(typeof(ContentPresenter));
             label.SetValue(ContentPresenter.ContentSourceProperty,"Header");label.SetValue(ContentPresenter.RecognizesAccessKeyProperty,true);
+            BindTemplate(label,TextElement.ForegroundProperty,"Foreground");
             label.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
             label.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Left);
             border.AppendChild(label);
@@ -121,7 +132,9 @@ namespace PCManager {
             }
             style.Triggers.Add(selected);
             var focus=new Trigger{Property=UIElement.IsKeyboardFocusedProperty,Value=true};
-            focus.Setters.Add(new Setter(Control.BorderBrushProperty,Accent));style.Triggers.Add(focus);
+            focus.Setters.Add(new Setter(Control.BorderBrushProperty,FocusInk));style.Triggers.Add(focus);
+            var disabled=new Trigger{Property=UIElement.IsEnabledProperty,Value=false};
+            disabled.Setters.Add(new Setter(Control.ForegroundProperty,QuietInk));style.Triggers.Add(disabled);
             return style;
         }
         ControlTemplate NavLayout(){
@@ -153,6 +166,7 @@ namespace PCManager {
             card.SetValue(Border.BorderThicknessProperty,new Thickness(1));card.SetValue(Border.CornerRadiusProperty,new CornerRadius(12));
             var content=new FrameworkElementFactory(typeof(ContentPresenter),"PART_SelectedContentHost");
             content.SetValue(ContentPresenter.ContentSourceProperty,"SelectedContent");
+            content.SetValue(TextElement.ForegroundProperty,Ink);
             content.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Stretch);
             content.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Stretch);
             card.AppendChild(content);layout.AppendChild(card);
@@ -162,16 +176,17 @@ namespace PCManager {
             var rootBox=new FrameworkElementFactory(typeof(Grid));
             var border=new FrameworkElementFactory(typeof(Border));
             border.SetValue(Border.CornerRadiusProperty,new CornerRadius(7));
-            border.SetValue(Border.BorderThicknessProperty,new Thickness(1));border.SetValue(Border.BorderBrushProperty,Edge);
-            border.SetValue(Border.BackgroundProperty,BrushOf(Palette.Input));
+            border.SetValue(Border.BorderThicknessProperty,new Thickness(1));BindTemplate(border,Border.BorderBrushProperty,"BorderBrush");
+            BindTemplate(border,Border.BackgroundProperty,"Background");
             var contents=new FrameworkElementFactory(typeof(DockPanel));
             contents.SetValue(FrameworkElement.MarginProperty,new Thickness(9,0,8,0));
             var arrow=new FrameworkElementFactory(typeof(TextBlock));
-            arrow.SetValue(TextBlock.TextProperty,"▾");arrow.SetValue(TextBlock.ForegroundProperty,SecondaryInk);
+            arrow.SetValue(TextBlock.TextProperty,"▾");BindTemplate(arrow,TextBlock.ForegroundProperty,"Foreground");
             arrow.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);arrow.SetValue(DockPanel.DockProperty,Dock.Right);
             var value=new FrameworkElementFactory(typeof(ContentPresenter));
             value.SetValue(FrameworkElement.MarginProperty,new Thickness(0,0,8,0));value.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
             BindTemplate(value,ContentPresenter.ContentProperty,"SelectionBoxItem");BindTemplate(value,ContentPresenter.ContentTemplateProperty,"SelectionBoxItemTemplate");
+            BindTemplate(value,TextElement.ForegroundProperty,"Foreground");
             contents.AppendChild(arrow);contents.AppendChild(value);border.AppendChild(contents);rootBox.AppendChild(border);
             var hit=new FrameworkElementFactory(typeof(ToggleButton));
             var hitBg=new FrameworkElementFactory(typeof(Border));hitBg.SetValue(Border.BackgroundProperty,Brushes.Transparent);
@@ -192,6 +207,73 @@ namespace PCManager {
             scroll.AppendChild(new FrameworkElementFactory(typeof(ItemsPresenter)));
             flyout.AppendChild(scroll);popup.AppendChild(flyout);rootBox.AppendChild(popup);
             return new ControlTemplate(typeof(ComboBox)){VisualTree=rootBox};
+        }
+        // A local template keeps both toggle chrome and nested content on the app palette.
+        // Other ExpandDirection values continue to use the native WPF template.
+        ControlTemplate DownExpanderTemplate(){
+            var frame=new FrameworkElementFactory(typeof(StackPanel));
+            BindTemplate(frame,TextElement.ForegroundProperty,"Foreground");
+            var toggle=new FrameworkElementFactory(typeof(ToggleButton),"HeaderToggle");
+            toggle.SetValue(FrameworkElement.MinHeightProperty,32.0);
+            BindTemplate(toggle,Control.ForegroundProperty,"Foreground");
+            toggle.SetBinding(ToggleButton.IsCheckedProperty,new Binding("IsExpanded"){
+                RelativeSource=RelativeSource.TemplatedParent,Mode=BindingMode.TwoWay});
+            toggle.SetBinding(System.Windows.Automation.AutomationProperties.NameProperty,new Binding("Header"){
+                RelativeSource=RelativeSource.TemplatedParent});
+            var headerFrame=new FrameworkElementFactory(typeof(Border),"HeaderFrame");
+            headerFrame.SetValue(Border.CornerRadiusProperty,new CornerRadius(7));
+            headerFrame.SetValue(Border.BackgroundProperty,BrushOf(Palette.Hover));
+            headerFrame.SetValue(Border.BorderBrushProperty,Edge);
+            headerFrame.SetValue(Border.BorderThicknessProperty,new Thickness(1));
+            headerFrame.SetValue(Border.PaddingProperty,new Thickness(9,5,8,5));
+            var headerLayout=new FrameworkElementFactory(typeof(DockPanel));
+            var arrow=new FrameworkElementFactory(typeof(TextBlock),"Chevron");
+            arrow.SetValue(TextBlock.TextProperty,"›");
+            arrow.SetValue(TextBlock.FontSizeProperty,17.0);
+            arrow.SetValue(TextBlock.FontWeightProperty,FontWeights.SemiBold);
+            arrow.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
+            arrow.SetValue(FrameworkElement.WidthProperty,18.0);
+            arrow.SetValue(DockPanel.DockProperty,Dock.Left);
+            BindTemplate(arrow,TextBlock.ForegroundProperty,"Foreground");
+            headerLayout.AppendChild(arrow);
+            var header=new FrameworkElementFactory(typeof(ContentPresenter));
+            var expander=new RelativeSource(RelativeSourceMode.FindAncestor,typeof(Expander),1);
+            header.SetBinding(ContentPresenter.ContentProperty,new Binding("Header"){RelativeSource=expander});
+            header.SetBinding(ContentPresenter.ContentTemplateProperty,new Binding("HeaderTemplate"){RelativeSource=expander});
+            header.SetBinding(ContentPresenter.ContentTemplateSelectorProperty,new Binding("HeaderTemplateSelector"){RelativeSource=expander});
+            BindTemplate(header,TextElement.ForegroundProperty,"Foreground");
+            header.SetValue(ContentPresenter.RecognizesAccessKeyProperty,true);
+            header.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
+            headerLayout.AppendChild(header);headerFrame.AppendChild(headerLayout);
+            var headerTemplate=new ControlTemplate(typeof(ToggleButton)){VisualTree=headerFrame};
+            var expanded=new Trigger{Property=ToggleButton.IsCheckedProperty,Value=true};
+            expanded.Setters.Add(new Setter(TextBlock.TextProperty,"⌄","Chevron"));
+            expanded.Setters.Add(new Setter(Border.BackgroundProperty,PaleBlue,"HeaderFrame"));
+            headerTemplate.Triggers.Add(expanded);
+            var focus=new Trigger{Property=UIElement.IsKeyboardFocusedProperty,Value=true};
+            focus.Setters.Add(new Setter(Border.BorderBrushProperty,FocusInk,"HeaderFrame"));headerTemplate.Triggers.Add(focus);
+            var hover=new Trigger{Property=UIElement.IsMouseOverProperty,Value=true};
+            hover.Setters.Add(new Setter(Border.BorderBrushProperty,FocusInk,"HeaderFrame"));headerTemplate.Triggers.Add(hover);
+            toggle.SetValue(Control.TemplateProperty,headerTemplate);frame.AppendChild(toggle);
+
+            var body=new FrameworkElementFactory(typeof(ContentPresenter),"ExpandSite");
+            body.SetValue(FrameworkElement.MarginProperty,new Thickness(0,5,0,0));
+            body.SetValue(UIElement.VisibilityProperty,Visibility.Collapsed);
+            body.SetValue(ContentPresenter.ContentSourceProperty,"Content");
+            BindTemplate(body,TextElement.ForegroundProperty,"Foreground");
+            frame.AppendChild(body);
+            var template=new ControlTemplate(typeof(Expander)){VisualTree=frame};
+            var opened=new Trigger{Property=Expander.IsExpandedProperty,Value=true};
+            opened.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Visible,"ExpandSite"));template.Triggers.Add(opened);
+            return template;
+        }
+        void ApplyReadableStates(Style style,bool fillDisabled=true){
+            var focus=new Trigger{Property=UIElement.IsKeyboardFocusWithinProperty,Value=true};
+            focus.Setters.Add(new Setter(Control.BorderBrushProperty,FocusInk));style.Triggers.Add(focus);
+            var disabled=new Trigger{Property=UIElement.IsEnabledProperty,Value=false};
+            disabled.Setters.Add(new Setter(Control.ForegroundProperty,QuietInk));
+            if(fillDisabled)disabled.Setters.Add(new Setter(Control.BackgroundProperty,QuietSurface));
+            disabled.Setters.Add(new Setter(Control.BorderBrushProperty,Edge));style.Triggers.Add(disabled);
         }
         void MakeModernResources(){
             if(renderedPalette==Palette.Id)return;
@@ -215,6 +297,7 @@ namespace PCManager {
             lanPrimary.Setters.Add(new Setter(Control.BorderBrushProperty,lanColor));
             lanPrimary.Setters.Add(new Setter(Control.ForegroundProperty,BrushOf(Palette.Id=="dark"?"#102C28":"#FFFFFF")));
             buttons.Triggers.Add(lanPrimary);
+            ApplyReadableStates(buttons);
             modernResources.Add(typeof(Button),buttons);
 
             var text=new Style(typeof(TextBox));
@@ -222,23 +305,34 @@ namespace PCManager {
             Set(text,Control.BorderBrushProperty,Edge);Set(text,Control.BorderThicknessProperty,new Thickness(1));
             Set(text,Control.PaddingProperty,new Thickness(8,4,8,4));Set(text,FrameworkElement.MinHeightProperty,31.0);
             Set(text,Control.VerticalContentAlignmentProperty,VerticalAlignment.Center);
-            modernResources.Add(typeof(TextBox),text);
+            ApplyReadableStates(text);modernResources.Add(typeof(TextBox),text);
             var password=new Style(typeof(PasswordBox));
             Set(password,Control.BackgroundProperty,BrushOf(Palette.Input));Set(password,Control.ForegroundProperty,Ink);
             Set(password,Control.BorderBrushProperty,Edge);Set(password,Control.BorderThicknessProperty,new Thickness(1));
             Set(password,Control.PaddingProperty,new Thickness(8,4,8,4));Set(password,FrameworkElement.MinHeightProperty,31.0);
             Set(password,Control.VerticalContentAlignmentProperty,VerticalAlignment.Center);
-            modernResources.Add(typeof(PasswordBox),password);
+            ApplyReadableStates(password);modernResources.Add(typeof(PasswordBox),password);
             var combo=new Style(typeof(ComboBox));
             Set(combo,Control.ForegroundProperty,Ink);Set(combo,Control.BorderBrushProperty,Edge);
             Set(combo,Control.BackgroundProperty,BrushOf(Palette.Input));
             var nonEdit=new Trigger{Property=ComboBox.IsEditableProperty,Value=false};
             nonEdit.Setters.Add(new Setter(Control.TemplateProperty,ComboTemplate()));combo.Triggers.Add(nonEdit);
             Set(combo,FrameworkElement.MinHeightProperty,32.0);Set(combo,Control.PaddingProperty,new Thickness(8,3,7,3));
-            modernResources.Add(typeof(ComboBox),combo);
+            ApplyReadableStates(combo);modernResources.Add(typeof(ComboBox),combo);
             var checkbox=new Style(typeof(CheckBox));
             Set(checkbox,Control.ForegroundProperty,Ink);Set(checkbox,FrameworkElement.MarginProperty,new Thickness(0,7,0,5));
-            modernResources.Add(typeof(CheckBox),checkbox);
+            ApplyReadableStates(checkbox,false);modernResources.Add(typeof(CheckBox),checkbox);
+            var expanderStyle=new Style(typeof(Expander));
+            Set(expanderStyle,Control.ForegroundProperty,Ink);
+            Set(expanderStyle,Control.HorizontalContentAlignmentProperty,HorizontalAlignment.Stretch);
+            var down=new Trigger{Property=Expander.ExpandDirectionProperty,Value=ExpandDirection.Down};
+            down.Setters.Add(new Setter(Control.TemplateProperty,DownExpanderTemplate()));expanderStyle.Triggers.Add(down);
+            ApplyReadableStates(expanderStyle,false);modernResources.Add(typeof(Expander),expanderStyle);
+            var labelStyle=new Style(typeof(Label));
+            Set(labelStyle,Control.ForegroundProperty,Ink);ApplyReadableStates(labelStyle,false);modernResources.Add(typeof(Label),labelStyle);
+            var tip=new Style(typeof(ToolTip));
+            Set(tip,Control.ForegroundProperty,Ink);Set(tip,Control.BackgroundProperty,Surface);
+            Set(tip,Control.BorderBrushProperty,FocusInk);modernResources.Add(typeof(ToolTip),tip);
             modernResources.Add(typeof(TabItem),NavItem(false));
             var inner=new Style(typeof(TabControl));Set(inner,Control.BackgroundProperty,Surface);Set(inner,Control.BorderBrushProperty,Edge);
             modernResources.Add(typeof(TabControl),inner);

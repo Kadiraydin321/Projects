@@ -188,7 +188,7 @@ namespace PCManager {
         static Timer Deadline(TcpClient client,int milliseconds)=>new Timer(_=>{
             try{client.Close();}catch(SocketException){}
         },null,milliseconds,Timeout.Infinite);
-        static void MarkAsDownloaded(string path) {
+        internal static void MarkAsDownloaded(string path) {
             // NTFS stores this as an alternate data stream and preserves it on same-directory rename.
             // FAT, some SMB shares and non-Windows test hosts do not implement NTFS alternate streams.
             if(Environment.OSVersion.Platform!=PlatformID.Win32NT)return;

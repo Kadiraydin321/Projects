@@ -1,10 +1,10 @@
-# PC Manager v0.7.5
+# PC Manager v0.7.6
 
 Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.5-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.6-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
@@ -17,7 +17,7 @@ Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işle
 | **COM Portları** | Windows’un gördüğü fiziksel veya sanal seri portları ve bağlanma/ayrılma olaylarını gösterir. Seri porta bağlanmaz ve bayt okumaz. Uzak donanımın fiziksel bağlantısını bazı sürücüler Windows’a bildirmez; olaylar Windows’un port durumunu yansıtır. NPort Administrator için yerel kurulum/ayar konumlarında okunabilir INI otomatik aranır. Yalnızca açıkça eşleşen COM/IP kayıtları alınır. Yalnızca yapılandırmada bulunan bir COM, Windows’ta bağlı gibi gösterilmez. Kaynak bulunamazsa **NPort eşlemesini aç…** ile uygun INI veya **COM Mapping → Export COM Mapping** çıktısını seç. |
 | **Keysight simülatörü** | 85 model/seri seçeneği arasından cihazını seç. En fazla 10 kayıt/çalışan cihaz; tüm yeni başlatmalar yereldir ve boş port otomatik atanır. VISA kopyalama, *IDN? testi ve mesaj takibi var. Sunucular pencere kapanınca devam eder; oturum kapanışı veya yeniden başlatmadan sonra yeniden başlatılmaları gerekir. |
 | **Karşılaştırma** | Klasör görünümünde tarih biçimi **gg.aa.yyyy - ss:dd**. Eşleşen bir dosya çifti seçilip tablo üstündeki düğmeyle Beyond Compare 4/3 açılır; bulunamazsa iç karşılaştırıcı kullanılır. İç araçta eşit satırlar da gösterilir, yalnızca farklara odaklanmak isteğe bağlıdır. Dosyaların kendisi değiştirilmez. |
-| **Ağ paylaşımı** | Aynı yerel IPv4 ağında yayını açık PC Manager alıcılarını bulur. Dosya gönderimi şifreli ve alıcı onaylıdır; uzak bilgisayarda dosya tarama veya otomatik kabul yoktur. |
+| **Ağ paylaşımı** | Aynı yerel IPv4 ağında yayını açık PC Manager ve LocalSend alıcılarını bulur. Dosya gönderimi şifreli ve alıcı onaylıdır; uzak bilgisayarda dosya tarama veya otomatik kabul yoktur. |
 
 ## Cihaz paketleri ve IPv4 şablonları
 
@@ -29,15 +29,13 @@ Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işle
 
 ## Ağ paylaşımı
 
-İki bilgisayar aynı ağda olsun ve ikisinde de PC Manager açık kalsın.
+**Telefon → PC:** PC Manager’da **Ağ paylaşımı → Al → Alımı aç**. Telefonda LocalSend’in **Gönder** ekranından PC adını seç. Gelen isteği PC’de **Kabul et**. LocalSend’de davet kodu gerekmez; dosya Al ekranındaki klasöre kaydedilir.
 
-1. **Alıcı:** Ağ paylaşımı → **Al** → **Alımı aç**. Davet kodunu gönderene ver.
-2. **Gönderen:** **Gönder** ekranına dosyayı bırak veya **Dosya seç…** ile ekle. **Yakındaki cihazlar** bölümünde alıcının kartına tıkla. Kodu yapıştırıp **Gönder** de.
-3. **Alıcı:** Açılan istekte **Kabul et**. Dosya **Al** ekranında gösterilen klasöre gelir.
+**PC → Telefon:** Telefonda LocalSend’i açık bırak. PC Manager’da **Ağ paylaşımı → Gönder → LocalSend’i aç** (zaten açıksa **Yenile**) seçeneğini kullan. Dosyayı seç, **LocalSend** etiketli cihaz kartına tıkla ve **Gönder**. Telefon PIN istiyorsa alım PIN’ini yaz; ardından telefonda isteği kabul et.
 
-Cihaz listede yoksa **Yenile** ya da **IP adresiyle gönder** seçeneğini kullan. Gerekli IP adresi alıcının **Al** ekranında görünür.
+İki cihaz aynı güvenilir yerel IPv4 ağında olmalı. Telefonun LocalSend şifrelemesi açık kalsın. LocalSend, [v2 protokolü](https://github.com/localsend/protocol) üzerinden TCP/UDP 53317 kullanır. Uygulama güvenlik duvarını değiştirmez; Windows izin isterse yalnız güvenilen özel ağda izin ver. Telefon listede yoksa aynı ağa bağlı olduklarını kontrol et ve **Yenile**’ye bas. Misafir Wi‑Fi veya kurum ağı cihazlar arası bağlantıyı engelleyebilir. PC’de ayrıca LocalSend açıksa aynı port için çakışabilir.
 
-Aktarım PC Manager bilgisayarları arasında, aynı özel veya bağlantı-yerel IPv4 alt ağında gerçekleşir. Üst sınır dosya başına 20 GB; her seferinde tek dosya gönderilir. TLS 1.2, oturuma özel davet kodu ve SHA-256 bütünlük kontrolü kullanılır. Bu özellikte LocalSend ile protokol uyumluluğu yoktur. TCP 49731 aktarım, UDP 49732 keşif içindir. Windows izin isterse sadece güvendiğiniz özel ağda izin verin. Kurum ağı veya misafir Wi‑Fi istemcileri birbirinden yalıtıyorsa erişim olmayabilir. Uygulama paylaşım için güvenlik duvarı kurallarını değiştirmez.
+**PC Manager → PC Manager:** Önceki yöntem de duruyor. **PC Manager** etiketli kartı seç ve alıcının davet kodunu kullan. Bu yöntemin portları TCP 49731, UDP 49732. Gelen dosyalar otomatik açılmaz veya var olan dosyanın üzerine yazılmaz. Yalnızca beklediğin dosya isteklerini kabul et; ağda görünen cihaz adı tek başına güvenilir kimlik kanıtı değildir.
 
 ## Arayüz
 
@@ -74,7 +72,7 @@ PC Manager penceresi kapanınca çalışan simülatörler açık kalır; Windows
 
 Bir Windows geliştirme bilgisayarında .NET SDK ve .NET Framework 4.8 hedefleme paketini kur, ardından **build.ps1** çalıştır. Tek uygulama dosyası **portable/PCManager.exe**’dir. NSIS 3.x kuruluysa **build-setup.ps1** ile Windows kurulumunu üret. Yeni modüller **ui/Workspace.cs** içindeki modül kaydına eklenir; harici DLL otomatik yüklenmez.
 
-Ağ aktarımı testleri .NET 8 ile `dotnet run --project tests/LanShareSmoke`, cihaz paketi testleri `dotnet run --project tests/DevicePackageTests.csproj -- examples/ornek-cihaz-paketi.json` komutuyla çalışır. Keysight kapasite, port atama ve TCP oturumu için `dotnet run --project tests/ScpiPortsSmoke`, model kataloğu için `dotnet run --project tests/ScpiCatalogSmoke` çalıştır. Windows Güvenlik Duvarı, WPF ve COM aygıtları için canlı deneme ayrıca gerekir.
+Ağ aktarımı testleri .NET 8 ile `dotnet run --project tests/LanShareSmoke`, cihaz paketi testleri `dotnet run --project tests/DevicePackageTests.csproj -- examples/ornek-cihaz-paketi.json` komutuyla çalışır. Keysight kapasite, port atama ve TCP oturumu için `dotnet run --project tests/ScpiPortsSmoke`, model kataloğu için `dotnet run --project tests/ScpiCatalogSmoke` çalıştır. LocalSend için `dotnet run --project tests/LocalSendReceiverSmoke` ve `dotnet run --project tests/LocalSendClientSmoke` çalıştır. WPF arayüzü, Windows Güvenlik Duvarı ve iki fiziksel cihazla LocalSend keşfi için canlı deneme ayrıca gerekir.
 
 
 ## Windows’ta ilk deneme

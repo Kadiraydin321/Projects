@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 
 namespace PCManager {
@@ -48,9 +49,14 @@ namespace PCManager {
                 default:icon="\uE712";break;
             }
             var panel=new StackPanel{Orientation=Orientation.Horizontal};
-            panel.Children.Add(new TextBlock{Text=icon,FontFamily=new FontFamily("Segoe MDL2 Assets"),
-                FontSize=14,Width=19,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center});
-            panel.Children.Add(new TextBlock{Text=module.Title,VerticalAlignment=VerticalAlignment.Center});
+            var glyph=new TextBlock{Text=icon,FontFamily=new FontFamily("Segoe MDL2 Assets"),
+                FontSize=15,Width=19,TextAlignment=TextAlignment.Center,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center};
+            var caption=new TextBlock{Text=module.Title,VerticalAlignment=VerticalAlignment.Center};
+            foreach(var label in new[]{glyph,caption}){
+                label.SetBinding(TextBlock.ForegroundProperty,new Binding(nameof(Control.Foreground)){
+                    RelativeSource=new RelativeSource(RelativeSourceMode.FindAncestor,typeof(TabItem),1)});
+                panel.Children.Add(label);
+            }
             return panel;
         }
         void OpenWorkspace(string id){
