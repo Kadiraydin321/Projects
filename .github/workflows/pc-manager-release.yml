@@ -62,3 +62,14 @@ jobs:
           }
           gh release create $tag "dist/PC-Manager-v$version-Setup-x64.exe" "dist/PC-Manager-v$version-Portable-x64.zip" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "PC Manager v$version" --notes "Windows x64 kurulum ve Portable paketleri. Kurulum imzasızdır ve .NET Framework 4.8 gerektirir." --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'GitHub release could not be published.' }
+
+      - name: Güncelleyiciyi yayımlanan sürümle doğrula
+        run: |
+          $exe = (Resolve-Path portable/PCManager.exe).Path
+          for ($i=0; $i -lt 5; $i++) {
+            $process = Start-Process -FilePath $exe -ArgumentList '--update-download' -Wait -PassThru
+            if ($process.ExitCode -eq 10) { exit 0 }
+            Write-Host "Updater returned $($process.ExitCode). Retrying release listing."
+            Start-Sleep -Seconds 5
+          }
+          throw 'Published version did not appear as current in the Windows updater.'
