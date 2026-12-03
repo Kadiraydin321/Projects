@@ -1,56 +1,42 @@
-# PC Manager
+# PC Manager v0.5
 
-Birbirinden bağımsız beş modülü olan, x64 Windows için taşınabilir masaüstü uygulaması. WPF yalnızca arayüzü çalıştırır; Rust arka ucu Windows IP Helper, USB hub API’leri ve Ethernet için Windows’un PowerShell/WMI katmanını kullanır. Mevcut Keysight Multitool arşivi ve kaynakları değiştirilmez.
+Altı modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
-## Çalıştırma
+## Kurulum
 
-- **Kurulum:** Setup ZIP’ini çıkar ve **PC-Manager-v0.4-Setup-x64.exe** dosyasını aç. Kurulum yönetici izni ister, uygulamayı Program Files’a kurar ve Başlat menüsüne ekler. Masaüstü kısayolu isteğe bağlıdır. Uygulamayı kaldırmak için Windows’un Yüklü uygulamalar listesini kullan. Kaldırma, kullanıcı ayarlarını ve Ethernet yedeklerini silmez. Uygulama veya Keysight arka plan sunucusu açıksa önce kapat.
-- **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. İki EXE aynı klasörde kalmalı. Bu sürüm kurulum yapmaz ve mevcut taşınabilir ayar dosyasını burada arar.
-- **Ortak gereksinim:** 64-bit Windows ve .NET Framework 4.8 veya üzeri gerekir. Kurulum bu ön koşulu denetler, internetten otomatik indirme yapmaz. Program normal yetkiyle açılır; yalnızca ağ ayarında ve USB sıfırlamada Windows yönetici onayı istenir. Kurulu sürüm kullanıcı ayarlarını ve SCPI durumunu Yerel Uygulama Verileri’ne, Ethernet yedeklerini ise Program Files altındaki korumalı yedek klasörüne yazar. Her iki sürüm de dağıtım imzası taşımıyor.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.5-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
+- x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
-| Modül | Kullanım |
+| Bölüm | Davranış |
 | --- | --- |
-| **Ethernet** | Fiziksel adaptörü seç, IPv4/maskeyi, ağ geçidini ve özel IPv4 DNS’i düzenle veya DHCP’yi seç. Uygulama önce JSON yedeğini alır. Başarısız işlemde geri alma denenir; önceki yedek elle de geri yüklenebilir. Mevcut çoklu IPv4/ağ geçidi veya IPv6 özel DNS gibi güvenle korunamayan yapılandırmalar değiştirilmez. |
-| **Cihaz izleme** | İsim, IPv4 ve isteğe bağlı MAC ile cihaz ekle. Seçili cihaza dört ping gönder veya listedeki cihazları aynı anda izle. MAC yalnızca uygun yerel ağda doğrulanır. Ping yanıtı gelmemesi cihazın kapalı olduğunu kanıtlamaz. |
-| **USB Portları** | Fiziksel hub ve portları, boş/dolu durumunu, bağlı cihazın adını (okunabiliyorsa) ve VID:PID değerini gösterir. Liste iki saniyede bir yenilenir. Yalnızca baştan sona USB video sınıfı olarak doğrulanabilen aygıtlarda port sıfırlaması denenebilir; giriş, depolama ve bilinmeyen aygıtlara dokunulmaz. Bağımsız port açma/kapatma uygulanmaz. |
-| **Karşılaştırma** | Klasörleri göreli yol ve son değişiklik tarihine göre listele; yeni tarih yeşil, eski kırmızı gösterilir. İki dosyayı içerik ve hex düzeyinde karşılaştır. |
-| **Keysight simülatörü** | Üç cihaz türünden 21 model arasından birini seçer ve tek TCP adresinde sunar. Varsayılan `127.0.0.1:5025`. Aynı IP/portu koruyarak model değiştirmek için sunucuyu durdur, modeli değiştir ve tekrar başlat. |
+| **Ethernet** | Aynı fiziksel adaptöre birden fazla statik IPv4 adresi eklenebilir. Yeni satırın alt ağ maskesi varsayılan olarak **255.255.255.0**’dır. Özel DNS ayarı kaldırıldı; uygulama DNS yazmaz. Bağlantı hızı/dupleks seçenekleri sürücüden okunur. Ağ değişikliği bağlantıyı geçici olarak kesebilir ve yönetici izni gerektirir. |
+| **Cihaz izleme** | Her cihazın yanında işlem için bir kutu var. **Hepsini seç** ve **Seçimi kaldır** bu kutuları değiştirir. Dört ping, sürekli izleme ve liste silme işaretli cihazlarda çalışır. Ping yanıtının olmaması, cihazın kapalı olduğunu kanıtlamaz. |
+| **USB Portları** | Yalnızca bağlı aygıtlar, kısa Hub - Port değeri ve Windows aygıt adıyla listelenir. Güvenle eşleşen video/görüntüleme ve yazıcı aygıtları devre dışı bırakılıp tekrar etkinleştirilebilir. Bu, port elektriğini kesmez. Uygun video aygıtları sıfırlanabilir; depolama, giriş aygıtları, hub’lar ve belirlenemeyen aygıtlar korunur. |
+| **COM Portları** | Windows’un gördüğü fiziksel veya sanal seri portları ve bağlanma/ayrılma olaylarını gösterir. Seri porta bağlanmaz ve bayt okumaz. Uzak donanımın fiziksel bağlantısını bazı sürücüler Windows’a bildirmez; olaylar Windows’un port durumunu yansıtır. |
+| **Keysight simülatörü** | 21 model arasından farklı IP:port çiftleriyle birden fazla profil oluştur. Her satırı ayrı başlat/durdur; seçili sunucunun gelen SCPI komutları ve giden yanıtlarını canlı izle. Sunucular pencere kapanınca devam eder; oturum kapanışı veya yeniden başlatmadan sonra yeniden başlatılmaları gerekir. |
+| **Karşılaştırma** | Klasör görünümünde tarih biçimi **gg.aa.yyyy - ss:dd**. Eşleşen bir dosya çifti seçilip tablo üstündeki düğmeyle Beyond Compare 4/3 açılır; bulunamazsa iç karşılaştırıcı kullanılır. İç araçta eşit satırlar da gösterilir, yalnızca farklara odaklanmak isteğe bağlıdır. Dosyaların kendisi değiştirilmez. |
 
-## Arayüz ve dosya seçimi
+## Arayüz
 
-Windows 10/11’de **Modern tema** araçları solda ve geçerli ekranın başlığını üstte gösterir. Sağ üstten **Okyanus**, **Zümrüt**, **Mor**, **Kehribar** veya **Bordo** paletini seçebilirsin. Klasik görünüm ve yüksek karşıtlık sistem renklerini kullanır. Seçilen görünüm ve palet hatırlanır.
+Sağ üstte **Açık tema** ve **Koyu tema** var. Sol menü her ikisinde de aynı. Yüksek karşıtlık açıkken sistem renklerine öncelik verilir.
 
-Tek tek dosya karşılaştırmak için **Karşılaştırma → Dosyalar / Hex** ekranını aç. **A dosyasını seç…** ile referansı, **B dosyasını seç…** ile ikinci dosyayı seç. İstersen Dosya Gezgini’nden her kutuya bir dosya sürükle. **İçeriği karşılaştır** düğmesiyle sonucu al; .bin için **Hex** görünümü açılır. A ve B’nin eski/yeni sırasına uyması gerekmez.
+## Karşılaştırma
 
-## Klasör, dosya ve hex karşılaştırması
-
-- **Klasörler:** A/B köklerinin altındaki dosya ve klasörleri göreli yola göre eşleştirir. Son değişiklik tarihi en yeni olandan eskiye sıralanır. Eşit tarihler nötr kalır; tek tarafta olanlar ayrı işaretlenir. Eşit tarih eşit içerik demek değildir. Arama göreli yolu, durum filtresi seçilen fark türünü gösterir. Sembolik bağlantı ve junction hedefleri taranmaz; erişilemeyen alanlar raporlanır.
-- **Dosyalar / Hex:** İki dosyayı seç veya klasör tablosundan eşleşen dosyaları aç. Tarihlerden bağımsız olarak tüm baytlar akış halinde karşılaştırılır. İlk farkın adresi ve farklı bayt konumu sayısı gösterilir. Desteklenen küçük UTF-8/UTF-16 BOM’lu metinlerde A’dan silinen satırlar ve B’ye eklenen satırlar listelenir. Büyük metinlerde veya tanınmayan kodlamalarda bayt karşılaştırması yine tamamlanır.
-- **Hex:** .bin varsayılan olarak hex görünümünü açar. İlk 16 farklı satırı gösterir; «Adrese git» ile istenen bölgeden başlayarak 256 bayt okunabilir. ^ aynı adresteki farklı baytı, -- o tarafta bayt olmadığını gösterir. Arama görüntülenen satırları/adresleri filtreler; tüm dosyayı bir hex kalıbı için taramaz. Bu araç salt okunurdur; dosya değiştirme veya birleştirme yapmaz.
+Klasörlerde göreli yol ve değişiklik tarihi karşılaştırılır; eşit tarih eşit içerik demek değildir. Beyond Compare araması önce Windows kaydı ve kurulum konumlarını, ardından yerel sabit diskleri dener. Hızlı aramada sonuç yoksa iç karşılaştırıcı açılır ve yerel arama arka planda devam eder; ağ sürücüleri ve bağlantı hedefleri otomatik taranmaz. Korumasız konumlar veya eski doğrulanamayan kurulumlar çalıştırılmadan önce onay ister. Bir dosya çiftini seçerek içeriği karşılaştırabilir veya **Dosyalar / Hex** sayfasından iki dosyayı tek tek açabilirsin. Metinde eşit, eklenen ve silinen satırlar; ikili dosyalarda hex adresleri ve bayt farkları görülür. Büyük dosyalar sayfalı görüntülenebilir. Klasör karşılaştırması sembolik bağlantı/junction hedeflerini gezmez.
 
 ## Keysight SCPI
 
-- PC Manager kapanınca sunucu arka planda kalır. Durması için **Sunucuyu durdur**’u kullan; oturum kapanır veya bilgisayar yeniden başlarsa süreç kalıcı olmaz.
-- Uygulama gerçek cihaza komut göndermez; frekans, seviye, çıktı durumu ve grafik verisi simülasyondur. Gerçek seri numarası kullanılmaz.
-- Komutları satır sonu (LF veya CRLF) ile gönder. Genel: `*IDN?`, `*OPC?`, `*RST`, `*CLS`, `SYST:ERR?`. Ağ analizörü: `SENS:SWE:POIN 101`, `CALC:DATA? SDATA`. Spektrum: `FREQ:CENT 1e9`, `FREQ:SPAN 2e7`, `TRAC:DATA? TRACE1`. Jeneratör: `FREQ 1e9`, `POW -20`, `OUTP ON`, `OUTP?`. Tüm Keysight komut kümesini ve ikili grafik bloklarını taklit etmez.
-- Yerel bağlantı örneği: `TCPIP0::127.0.0.1::5025::SOCKET`. Başka bir bilgisayar için yalnızca güvenilen bir ağdaki kendi yerel IPv4 adresini kullan. Ham TCP SCPI oturumu şifrelenmez ve giriş istemez; sunucuyu internete açma. Uygulama güvenlik duvarını veya Windows IP ayarını otomatik değiştirmez.
+**Yeni sunucu** ile model/IP/port kaydet, ardından satırdaki **Başlat** düğmesini kullan. Aynı IP’de birden fazla model için her profile farklı TCP portu ver (ör. 5025 ve 5026). Varsayılan adres **127.0.0.1:5025** (yalnızca bu bilgisayar). Gerçek cihaz veya RF çıkışı kontrol edilmez. ASCII SCPI komutlarını LF/CRLF ile gönder: *IDN?, *OPC?, SYST:ERR?; ağ analizöründe CALC:DATA? SDATA, spektrumda TRAC:DATA? TRACE1, jeneratörde FREQ, POW ve OUTP. Ham TCP oturumu şifrelemeli değildir; sunucuyu internete açma. Uygulama güvenlik duvarını değiştirmez. Mesaj görünümü seçili profilin yerel ve sınırlı yakın geçmişidir; çok uzun yanıtlar kısaltılır.
 
-## Yeni modül ve palet eklemek
+## Derleme
 
-Uygulamada yeni bir özelliğin sayfası için ui/Workspace.cs içindeki WorkspaceModule sözleşmesini kullan: benzersiz bir kimlik, başlık, kısa açıklama ve WPF görünüm fabrikası. Gerekiyorsa açılış ve yenileme işlerini Func<Task> olarak ekle. RegisterBuiltInModules içine kaydedilince sol menüye ve üst başlığa otomatik bağlanır. Arka uç gerektiren özellikler için Rust’ta ayrı bir modül ve açıkça tanımlanmış bir komut ekle; mevcut komutları değiştirmek gerekmez. Uygulama harici veya imzasız DLL’leri otomatik yüklemez.
+Bir Windows geliştirme bilgisayarında .NET SDK ve .NET Framework 4.8 hedefleme paketini kur, ardından **build.ps1** çalıştır. Tek uygulama dosyası **portable/PCManager.exe**’dir. NSIS 3.x kuruluysa **build-setup.ps1** ile Windows kurulumunu üret. Yeni modüller **ui/Workspace.cs** içindeki modül kaydına eklenir; harici DLL otomatik yüklenmez.
 
-Yeni renk paletleri ui/Palettes.cs içinde tema seçenekleriyle birlikte tanımlanır. Palet kimliği ayarlarda tutulduğu için mevcut kimlikleri değiştirme ve eylem düğmelerindeki beyaz metinle renk karşıtlığını koru.
 
-## Derleme ve doğrulama
+## Windows’ta ilk deneme
 
-Windows 10/11 geliştirme bilgisayarında Rust **1.77.2** (Windows 7 hedefi için), Visual Studio C++ Build Tools, .NET SDK ve .NET Framework 4.8 targeting pack ile `./build.ps1` çalıştır. Sonuç `portable/` içine çıkar. Kurulum programını üretmek için NSIS 3.x kurup `./build-setup.ps1` çalıştır; çıktı `dist/` altındadır.
-
-| Sistem | Hedef ve sınırlama |
-| --- | --- |
-| Windows 7 SP1 x64 | .NET 4.8 gerekir, klasik tema. USB port listeleme hedeflenir; Windows, hub port sıfırlama isteğini bu sürümde desteklemez. |
-| Windows 8.1 x64 | .NET 4.8 gerekir, klasik tema. USB sıfırlama sürücüye bağlı. |
-| Windows 10/11 x64 | .NET 4.8 ve uygun sürücü gerekir. Modern görünüm varsayılan, tema elle değiştirilebilir. |
-
-Bu paket için Rust Windows hedefi ve C#/.NET 4.8 derlemesi yapıldı; IPv4 maske/MAC, USB güvenlik filtresi, SCPI/TCP, özyinelemeli klasör okuma, metin farkı ve ikili bayt karşılaştırması testleri çalıştırıldı. Windows donanımı üzerinde WPF açılışı, DHCP/geri yükleme, fiziksel USB reset ve pencere kapandıktan sonra Windows alt süreç davranışı fiilen test edilmedi. Windows 7/8.1 desteği doğrulanmış uyumluluk vaadi değildir.
-
-Windows’ta hızlı doğrulama: yönetici olmadan aç; bağlı bir cihazda dört ping dene; klavye ve depolamada USB sıfırlamanın kapalı olduğunu kontrol et; boşta bir Ethernet kartında DHCP/statik/yedekten dönmeyi dene; SCPI’yi başlat, pencereyi kapat ve tekrar `*IDN?` gönder; pencereyi tekrar açıp sunucuyu durdur.
+1. Ethernet’i boşta bir ağ kartında aç ve iki IPv4 satırı ekle; maskenin 255.255.255.0 geldiğini kontrol et. Hız değiştirirken ağ kartı geçici olarak kapanabilir.
+2. USB ve COM için deneme aygıtı tak/çıkar. USB’de boş satır olmamalı; COM olay akışında Windows’un gördüğü değişiklik görünmeli.
+3. İki Keysight profilini 127.0.0.1:5025 ve :5026’da başlat, her birine *IDN? gönder. Birini durdurunca diğeri cevap vermeye devam etmeli. Pencereyi kapatıp açınca durumlar yeniden okunur.
+4. Aynı tarihli iki örnek dosyayı karşılaştır. .bin dosyalarının eşit satırları da görünür; klasör tablosundaki düğme varsa Beyond Compare 4/3’ü açar.

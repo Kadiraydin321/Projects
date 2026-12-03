@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -24,6 +22,8 @@ namespace PCManager {
         public string Detail {get;set;}
         public string DateA {get;set;}
         public string DateB {get;set;}
+        public DateTime? StampA {get;set;}
+        public DateTime? StampB {get;set;}
     }
     public sealed class DiffRow {
         public string Flag {get;set;}
@@ -44,6 +44,7 @@ namespace PCManager {
         readonly TabControl viewTabs=new TabControl();
         readonly TextBox folderA=new TextBox(), folderB=new TextBox(), filterPath=new TextBox();
         readonly TextBox fileA=new TextBox(),fileB=new TextBox(),filterFile=new TextBox(),hexOffset=new TextBox {Text="0x0",MinWidth=95};
+        readonly CheckBox textOnlyDiff=new CheckBox {Content="Yalnız farklı metin satırları",Margin=new Thickness(0,3,0,6)};
         readonly CheckBox hexOnlyDiff=new CheckBox {Content="Yalnız farklı hex satırları",Margin=new Thickness(8,5,0,0)};
         readonly ComboBox folderFilter=new ComboBox {MinWidth=151};
         readonly TextBlock foldersMsg=Note("Karşılaştırma dosya ve klasörleri değiştirmez.");
@@ -56,15 +57,15 @@ namespace PCManager {
         List<DiffRow> diffRows=new List<DiffRow>();
         List<HexRow> hexRows=new List<HexRow>();
         string resultRootA,resultRootB, resultFileA,resultFileB;
-        Button compareFolders,openPair,compareFiles,readHex,cancelFolders,cancelFiles;
+        Button compareFolders,openPair,compareFiles,readHex,previousHex,nextHex,cancelFolders,cancelFiles;
+        ComparisonEngine.FileResult compareFileResult;
+        long pageStart, pageBytes;
+        const int HexPageRows=512;
+        const int HexPageBytes=HexPageRows*16;
         CancellationTokenSource compareCancel;
+        readonly CancellationTokenSource beyondLifetime=new CancellationTokenSource();
+        Task<BeyondCompare.Candidate> broadBeyondSearch;
 
-        static string LocalDate(string value){
-            long n;
-            if (!long.TryParse(value,NumberStyles.Integer,CultureInfo.InvariantCulture,out n))return "—";
-            try{return new DateTime(checked(n+621355968000000000L),DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fffffff",CultureInfo.InvariantCulture).TrimEnd('0').TrimEnd('.');}
-            catch(ArgumentOutOfRangeException){return "—";}catch(OverflowException){return "—";}
-        }
         static string KindLabel(string value){
             switch(value){case "file":return "Dosya";case "dir":return "Klasör";case "link":return "Bağlantı";
                 case "other":return "Diğer";case "?":return "Okunamadı";default:return "—";}
@@ -75,12 +76,10 @@ namespace PCManager {
                 case "type":return "Tür farklı";case "link":return "Bağlantı atlandı";
                 case "collision":return "Çakışan ad";default:return "Karşılaştırılamadı";}
         }
-        static Color NewGreen=>Color.FromRgb(20,105,59);
-        static Color OldRed=>Color.FromRgb(167,43,49);
         static DataGridTextColumn CompareColumn(string title,string path,double weight,Style style=null){
             return new DataGridTextColumn {Header=title,Binding=new Binding(path),Width=new DataGridLength(weight,DataGridLengthUnitType.Star),ElementStyle=style};
         }
-        static Style CellStyle(string property,string green,string red,bool mono=false){
+        static Style CellStyle(string property,string green,string red,bool mono=false,bool changes=false){
             var style=new Style(typeof(TextBlock));
             if(mono){
                 style.Setters.Add(new Setter(TextBlock.FontFamilyProperty,new FontFamily("Consolas")));
@@ -89,10 +88,11 @@ namespace PCManager {
             style.Setters.Add(new Setter(TextBlock.MarginProperty,new Thickness(4,2,4,2)));
             style.Setters.Add(new Setter(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis));
             style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty,new Binding("Text"){RelativeSource=new RelativeSource(RelativeSourceMode.Self)}));
-            foreach(var choice in new[]{Tuple.Create(green,NewGreen),Tuple.Create(red,OldRed)}){
+            foreach(var choice in new[]{Tuple.Create(green,"CompareNew"),Tuple.Create(red,"CompareOld"),
+                Tuple.Create(changes?"~":null,green!=null?"CompareNew":"CompareOld")}){
                 if(choice.Item1==null)continue;
                 var trigger=new DataTrigger{Binding=new Binding(property),Value=choice.Item1};
-                trigger.Setters.Add(new Setter(TextBlock.ForegroundProperty,new SolidColorBrush(choice.Item2)));
+                trigger.Setters.Add(new Setter(TextBlock.ForegroundProperty,new DynamicResourceExtension(choice.Item2)));
                 trigger.Setters.Add(new Setter(TextBlock.FontWeightProperty,FontWeights.SemiBold));
                 style.Triggers.Add(trigger);
             }
@@ -150,6 +150,7 @@ namespace PCManager {
             DockPanel.SetDock(bar,Dock.Top);parent.Children.Add(bar);
         }
         UIElement BuildComparison(){
+            Closed+=(s,e)=>beyondLifetime.Cancel();
             cmpTabs.Margin=new Thickness(8);
             cmpTabs.Items.Add(new TabItem{Header="Klasörler",Content=BuildFolderCompare()});
             cmpTabs.Items.Add(new TabItem{Header="Dosyalar / Hex",Content=BuildFileCompare()});
@@ -161,17 +162,17 @@ namespace PCManager {
             var bp=Buttons();DockPanel.SetDock(bp,Dock.Top);panel.Children.Add(bp);
             compareFolders=Add(bp,"Klasörleri karşılaştır",async (s,e)=>await CompareFolders());
             cancelFolders=Add(bp,"İptal",(s,e)=>compareCancel?.Cancel());
-            openPair=Add(bp,"Seçili dosyaları aç",async(s,e)=>await OpenPair());
+            openPair=Add(bp,"Dosya karşılaştır",async(s,e)=>await OpenPair());
             foreach(var choice in new[]{"Tümü","Farklı olanlar","A daha yeni","B daha yeni","Yalnız A","Yalnız B","Tarihler eşit","Tür farkı / okunamadı"})folderFilter.Items.Add(choice);
             folderFilter.SelectedIndex=0;
             SearchBar(panel,"Yolda ara",filterPath,folderFilter);
-            HintRow(panel,"Son değişiklik: yeni yeşil, eski kırmızı. Tarihi eşit dosyaların içeriğini «Seçili dosyaları aç» ile denetle.");
+            HintRow(panel,"Son değişiklik: yeni yeşil, eski kırmızı. Bir dosya çifti seçip «Dosya karşılaştır»a bas. Beyond Compare 4/3 bulunamazsa dahili karşılaştırma açılır.");
             DockPanel.SetDock(foldersMsg,Dock.Top);panel.Children.Add(foldersMsg);
             var neutral=CellStyle(null,null,null);
             folderGrid.Columns.Add(CompareColumn("Göreli yol","PathText",2.0,neutral));
             folderGrid.Columns.Add(CompareColumn("Tür","TypeText",0.78,neutral));
-            folderGrid.Columns.Add(CompareColumn("A · Değişiklik","DateA",1.5,CellStyle("Status","newer-a","newer-b")));
-            folderGrid.Columns.Add(CompareColumn("B · Değişiklik","DateB",1.5,CellStyle("Status","newer-b","newer-a")));
+            var dateA=CompareColumn("A · Değişiklik","DateA",1.5,CellStyle("Status","newer-a","newer-b"));dateA.SortMemberPath="StampA";folderGrid.Columns.Add(dateA);
+            var dateB=CompareColumn("B · Değişiklik","DateB",1.5,CellStyle("Status","newer-b","newer-a"));dateB.SortMemberPath="StampB";folderGrid.Columns.Add(dateB);
             folderGrid.Columns.Add(CompareColumn("Durum","Detail",1.05,neutral));
             folderGrid.SelectionChanged+=(s,e)=>CompareButtons();
             folderGrid.MouseDoubleClick+=async(s,e)=>await OpenPair();
@@ -195,17 +196,19 @@ namespace PCManager {
             cancelFiles=Add(bp,"İptal",(s,e)=>compareCancel?.Cancel());
             SearchBar(panel,"Satır / adres / hex ara",filterFile);
             DockPanel.SetDock(filesMsg,Dock.Top);panel.Children.Add(filesMsg);
-            var aStyle=CellStyle("Flag",null,"-");
-            var bStyle=CellStyle("Flag","+",null);
+            var aStyle=CellStyle("Flag",null,"-",changes:true);
+            var bStyle=CellStyle("Flag","+",null,changes:true);
             textGrid.Columns.Add(CompareColumn("A satır","LineA",0.44,aStyle));
-            textGrid.Columns.Add(CompareColumn("A · Silinen","TextA",2.2,aStyle));
+            textGrid.Columns.Add(CompareColumn("A · Metin","TextA",2.2,aStyle));
             textGrid.Columns.Add(CompareColumn("B satır","LineB",0.44,bStyle));
-            textGrid.Columns.Add(CompareColumn("B · Eklenen","TextB",2.2,bStyle));
+            textGrid.Columns.Add(CompareColumn("B · Metin","TextB",2.2,bStyle));
             var hexPanel=new DockPanel {Margin=new Thickness(5)};
             var hexBar=Buttons();DockPanel.SetDock(hexBar,Dock.Top);hexPanel.Children.Add(hexBar);
             hexBar.Children.Add(new TextBlock{Text="Hex adresi",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,7,0)});
             hexOffset.Margin=new Thickness(0,0,6,6);hexBar.Children.Add(hexOffset);
             readHex=Add(hexBar,"Adrese git",async(s,e)=>await LoadHex());
+            previousHex=Add(hexBar,"Önceki",async(s,e)=>await LoadHex(Math.Max(0,pageStart-HexPageBytes)));
+            nextHex=Add(hexBar,"Sonraki",async(s,e)=>await LoadHex(pageStart+HexPageBytes));
             hexBar.Children.Add(hexOnlyDiff);
             DockPanel.SetDock(hexMsg,Dock.Top);hexPanel.Children.Add(hexMsg);
             var mono=CellStyle(null,null,null,true);
@@ -216,11 +219,15 @@ namespace PCManager {
             // Keep all bytes reachable when the desktop window is made narrow.
             foreach(var col in hexGrid.Columns){col.MinWidth=col.Header.ToString().Contains("Hex")?300:108;}
             hexPanel.Children.Add(hexGrid);
-            viewTabs.Items.Add(new TabItem {Header="Metin farkı",Content=textGrid});
+            var textPanel=new DockPanel{Margin=new Thickness(5)};
+            DockPanel.SetDock(textOnlyDiff,Dock.Top);textPanel.Children.Add(textOnlyDiff);textPanel.Children.Add(textGrid);
+            viewTabs.Items.Add(new TabItem {Header="Metin",Content=textPanel});
             viewTabs.Items.Add(new TabItem {Header="Hex",Content=hexPanel});
+            viewTabs.SelectedIndex=0;
             panel.Children.Add(viewTabs);
             filterFile.TextChanged+=(s,e)=>FilterFile();
             hexOnlyDiff.Checked+=(s,e)=>FilterFile();hexOnlyDiff.Unchecked+=(s,e)=>FilterFile();
+            textOnlyDiff.Checked+=(s,e)=>FilterFile();textOnlyDiff.Unchecked+=(s,e)=>FilterFile();
             fileA.TextChanged+=(s,e)=>InvalidateFile();fileB.TextChanged+=(s,e)=>InvalidateFile();
             CompareButtons();return panel;
         }
@@ -242,14 +249,15 @@ namespace PCManager {
         }
         void FilterFile(){
             string q=filterFile.Text.Trim();string hex=HexNeedle(q);
-            textGrid.ItemsSource=diffRows.Where(r=>ContainsText(r.TextA,q)||ContainsText(r.TextB,q)||ContainsText(r.LineA,q)||ContainsText(r.LineB,q)).ToList();
+            textGrid.ItemsSource=q.Length==0&&textOnlyDiff.IsChecked!=true?diffRows:diffRows.Where(r=>
+                (textOnlyDiff.IsChecked!=true||r.Flag!="=")&&(ContainsText(r.TextA,q)||ContainsText(r.TextB,q)||ContainsText(r.LineA,q)||ContainsText(r.LineB,q))).ToList();
             hexGrid.ItemsSource=hexRows.Where(r=>(hexOnlyDiff.IsChecked!=true||r.Marks.IndexOf('^')>=0)&&
                 (ContainsText(r.Offset,q)||ContainsText(r.BytesA,q)||ContainsText(r.BytesB,q)||
                 hex!=null&&(ContainsText(r.Offset,hex)||ContainsText(r.BytesA.Replace(" ",""),hex)||ContainsText(r.BytesB.Replace(" ",""),hex)))).ToList();
         }
         void InvalidateFile(){
             if(compareCancel!=null)return;
-            resultFileA=resultFileB=null;
+            resultFileA=resultFileB=null;compareFileResult=null;pageStart=pageBytes=0;
             diffRows.Clear();hexRows.Clear();FilterFile();
             filesMsg.Text="İki dosya seç. İçerik, tarihlerden bağımsız karşılaştırılır.";hexMsg.Text="";
             CompareButtons();
@@ -259,30 +267,44 @@ namespace PCManager {
             bool idle=compareCancel==null;
             compareFolders.IsEnabled=compareFiles.IsEnabled=idle;
             cancelFolders.IsEnabled=cancelFiles.IsEnabled=!idle;
-            readHex.IsEnabled=idle&&resultFileA!=null;
+            readHex.IsEnabled=idle&&resultFileA!=null&&pageBytes>0;
+            previousHex.IsEnabled=readHex.IsEnabled&&pageStart>0;
+            nextHex.IsEnabled=readHex.IsEnabled&&pageStart<pageBytes-HexPageBytes;
             folderA.IsReadOnly=folderB.IsReadOnly=fileA.IsReadOnly=fileB.IsReadOnly=!idle;
             var pair=folderGrid.SelectedItem as FolderRow;
             openPair.IsEnabled=idle&&pair!=null&&pair.KindCodeA=="file"&&pair.KindCodeB=="file"&&pair.Status!="collision"&&resultRootA!=null;
         }
-        async Task<string> CompareCommand(params string[] args){
+        async Task<T> RunComparison<T>(Func<CancellationToken,T> action){
             var cancel=new CancellationTokenSource();
             compareCancel=cancel;CompareButtons();
             try{
-                return await Task.Run(async()=>{
-                    cancel.Token.ThrowIfCancellationRequested();
-                    if(!File.Exists(Backend()))throw new FileNotFoundException("pc-manager-backend.exe bulunamadı.");
-                    var si=new ProcessStartInfo(Backend(),string.Join(" ",args.Select(Quote))) {UseShellExecute=false,CreateNoWindow=true,
-                        RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
-                    using(var p=Process.Start(si)){
-                        var output=p.StandardOutput.ReadToEndAsync();var error=p.StandardError.ReadToEndAsync();
-                        using(cancel.Token.Register(()=>{try{if(!p.HasExited)p.Kill();}catch(System.ComponentModel.Win32Exception){}catch(InvalidOperationException){}})){
-                            p.WaitForExit();
-                            cancel.Token.ThrowIfCancellationRequested();
-                            if(p.ExitCode!=0)throw new InvalidOperationException((await error).Trim());
-                            return await output;
-                        }
-                    }
-                },cancel.Token);
+                return await Task.Run(()=>action(cancel.Token),cancel.Token);
+            }finally{compareCancel=null;cancel.Dispose();CompareButtons();}
+        }
+        void StartBroadBeyondSearch(){
+            if(broadBeyondSearch!=null||closing)return;
+            var token=beyondLifetime.Token;
+            broadBeyondSearch=Task.Run(()=>BeyondCompare.Find(token,full:true),token);
+            _=broadBeyondSearch.ContinueWith(t=>{var observed=t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
+        }
+        async Task<BeyondCompare.Candidate> FindBeyond(){
+            if(broadBeyondSearch!=null&&broadBeyondSearch.Status==TaskStatus.RanToCompletion&&broadBeyondSearch.Result!=null)
+                return broadBeyondSearch.Result;
+            var cancel=new CancellationTokenSource();
+            compareCancel=cancel;CompareButtons();
+            var token=cancel.Token;
+            try{
+                var operation=Task.Run(()=>BeyondCompare.Find(token),token);
+                if(await Task.WhenAny(operation,Task.Delay(3500,token))==operation){
+                    var discovered=await operation;
+                    if(discovered==null)StartBroadBeyondSearch();
+                    return discovered;
+                }
+                bool canceled=token.IsCancellationRequested;
+                cancel.Cancel();
+                _=operation.ContinueWith(faulted=>{var ignore=faulted.Exception;},TaskContinuationOptions.OnlyOnFaulted);
+                if(canceled)token.ThrowIfCancellationRequested();
+                StartBroadBeyondSearch();return null;
             }finally{compareCancel=null;cancel.Dispose();CompareButtons();}
         }
         async Task CompareFolders(){
@@ -293,18 +315,18 @@ namespace PCManager {
             foldersMsg.Text="Alt klasörler taranıyor…";
             try{
                 left=Path.GetFullPath(left);right=Path.GetFullPath(right);
-                string raw=await CompareCommand("folders-compare",left,right);
-                var data=Lines(raw).Select(l=>l.Split('\t')).ToList();
-                var meta=data.FirstOrDefault(f=>f.Length==5 && f[0]=="#");
-                folderRows=data.Where(f=>f.Length==8).Select(f=>new FolderRow{
-                    PathText=f[0],KindCodeA=f[1],KindCodeB=f[2],TypeText=f[1]==f[2]?KindLabel(f[1]):
-                        f[1]==""?KindLabel(f[2]):f[2]==""?KindLabel(f[1]):KindLabel(f[1])+" / "+KindLabel(f[2]),
-                    DateA=LocalDate(f[3]),DateB=LocalDate(f[4]),Status=f[5],Detail=StatusLabel(f[5]),RelativeA=f[6],RelativeB=f[7]}).ToList();
+                var result=await RunComparison(t=>ComparisonEngine.CompareDirectories(left,right,t));
+                folderRows=result.Rows;
+                foreach(var r in folderRows){
+                    string a=r.KindCodeA,b=r.KindCodeB;
+                    r.TypeText=a==b?KindLabel(a):a==""?KindLabel(b):b==""?KindLabel(a):KindLabel(a)+" / "+KindLabel(b);
+                    r.Detail=StatusLabel(r.Status);
+                }
                 resultRootA=left;resultRootB=right;FilterFolder();
                 int pairs=folderRows.Count(r=>r.KindCodeA!=""&&r.KindCodeB!="");
                 foldersMsg.Text=folderRows.Count+" öğe · "+pairs+" eşleşen yol";
-                if(meta!=null&&(meta[1]!="0"||meta[2]!="0"||meta[3]!="0"||meta[4]!="0"))
-                    foldersMsg.Text+=" · Okuma hatası: A "+meta[1]+", B "+meta[2]+" · Atlanan bağlantı: A "+meta[3]+", B "+meta[4];
+                if(result.Failures>0||result.Skipped>0)
+                    foldersMsg.Text+=" · Okuma hatası: "+result.Failures+" · Atlanan bağlantı: "+result.Skipped;
             }catch(OperationCanceledException){foldersMsg.Text="Klasör karşılaştırması iptal edildi.";}
             catch(Exception e){foldersMsg.Text=e.Message;}
             finally{CompareButtons();}
@@ -313,8 +335,32 @@ namespace PCManager {
             if(!openPair.IsEnabled)return;
             var row=folderGrid.SelectedItem as FolderRow;
             if(row==null)return;
-            fileA.Text=Path.Combine(resultRootA,row.RelativeA);fileB.Text=Path.Combine(resultRootB,row.RelativeB);
+            string left=Path.Combine(resultRootA,row.RelativeA),right=Path.Combine(resultRootB,row.RelativeB);
+            string reason="Beyond Compare 3/4 hızlı aramada bulunamadı; dahili karşılaştırma açıldı.";
+            foldersMsg.Text="Beyond Compare 3/4 aranıyor…";
+            try{
+                var match=await FindBeyond();
+                if(closing)return;
+                if(match==null&&broadBeyondSearch!=null&&!broadBeyondSearch.IsCompleted)
+                    reason+=" Yerel disk araması arka planda sürüyor.";
+                if(match!=null){
+                    bool allowed=!match.Confirm||MessageBox.Show(this,
+                        "Beyond Compare bu konumda bulundu, ancak otomatik çalıştırma için doğrulanamadı:\n"+match.Path+
+                        "\n\nBu dosyaya güveniyorsan aç. Hayır dersen PC Manager karşılaştırmasına geçilir.",
+                        "Beyond Compare",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+                    if(allowed){
+                        BeyondCompare.Launch(match,left,right);
+                        foldersMsg.Text="Dosya çifti Beyond Compare’a gönderildi.";
+                        return;
+                    }
+                    reason="Beyond Compare açılmadı; dahili karşılaştırma açıldı.";
+                }
+            }catch(OperationCanceledException){foldersMsg.Text="Beyond Compare araması iptal edildi.";return;}
+            catch(Exception ex){reason="Beyond Compare açılamadı; dahili karşılaştırma açıldı. "+ex.Message;}
+            if(closing)return;
+            fileA.Text=left;fileB.Text=right;
             cmpTabs.SelectedIndex=1;await CompareFiles();
+            if(!closing)foldersMsg.Text=reason;
         }
         async Task CompareFiles(){
             if(compareCancel!=null)return;
@@ -323,42 +369,50 @@ namespace PCManager {
             InvalidateFile();filesMsg.Text="Baytlar karşılaştırılıyor…";
             try{
                 left=Path.GetFullPath(left);right=Path.GetFullPath(right);
-                string raw=await CompareCommand("file-compare",left,right);
-                var data=Lines(raw).Select(l=>l.Split(new[]{'\t'},7)).ToList();
-                var m=data.FirstOrDefault(f=>f.Length==7&&f[0]=="#");
-                if(m==null)throw new InvalidDataException("Karşılaştırma çıktısı okunamadı.");
-                var msg=data.FirstOrDefault(f=>f.Length==2&&f[0]=="!");
-                var h=data.Where(f=>f.Length==5&&f[0]=="H").ToList();
-                hexRows=ReadHexRows(h);
-                var text=data.Where(f=>f.Length==5&&f[0]=="T");
-                diffRows=text.Select(f=>new DiffRow{Flag=f[1],LineA=f[2],LineB=f[3],TextA=f[1]=="-"?f[4]:"",TextB=f[1]=="+"?f[4]:""}).ToList();
-                resultFileA=left;resultFileB=right;
-                string summary=m[3]=="0"?"Baytlar aynı.":m[3]+" farklı bayt konumu · İlk fark: 0x"+m[4].TrimStart('0');
-                if(m[3]!="0"&&m[4].TrimStart('0').Length==0)summary+="0";
-                filesMsg.Text=summary+"\nA: "+m[1]+" B · "+LocalDate(m[5])+"     |     B: "+m[2]+" B · "+LocalDate(m[6])
-                    +(msg==null?"":"\n"+msg[1]);
-                hexMsg.Text=hexRows.Count>0?"İlk "+hexRows.Count+" farklı 16 baytlık satır · ^ farklı, -- eksik.":"İçeriği okumak için bir hex adrese git.";
-                if(m[4].Length>0)hexOffset.Text="0x"+(m[4].TrimStart('0').Length==0?"0":m[4].TrimStart('0'));
                 bool bin=left.EndsWith(".bin",StringComparison.OrdinalIgnoreCase)||right.EndsWith(".bin",StringComparison.OrdinalIgnoreCase);
-                viewTabs.SelectedIndex=bin||diffRows.Count==0?1:0;
+                var data=await RunComparison(t=>{
+                    var d=ComparisonEngine.CompareFiles(left,right,t);
+                    ComparisonEngine.CompareText(left,right,d,t);
+                    return d;
+                });
+                if(closing)return;
+                compareFileResult=data;
+                resultFileA=left;resultFileB=right;
+                pageBytes=Math.Max(data.SizeA,data.SizeB);
+                diffRows=data.Text;
+                string summary=data.Differences==0?"Baytlar aynı.":data.Differences+" farklı bayt konumu · İlk fark: 0x"+data.First.ToString("X",CultureInfo.InvariantCulture);
+                filesMsg.Text=summary+"\nA: "+data.SizeA+" B · "+ComparisonEngine.FormatDate(data.StampA)+"     |     B: "+data.SizeB+
+                    " B · "+ComparisonEngine.FormatDate(data.StampB)+(data.TextAvailable?"":"\nMetin olarak okunamadı; Hex sekmesinden bütün baytlara ulaşabilirsin.");
+                viewTabs.SelectedIndex=bin||!data.TextAvailable?1:0;
                 FilterFile();
-                if(bin&&hexRows.Count==0&&(m[1]!="0"||m[2]!="0")){hexOffset.Text="0x0";await LoadHex();}
+                if(pageBytes>0)await LoadHex(0);
+                else hexMsg.Text="İki dosya da boş.";
             }catch(OperationCanceledException){filesMsg.Text="Dosya karşılaştırması iptal edildi.";}
             catch(Exception e){filesMsg.Text=e.Message;}
             finally{CompareButtons();}
         }
-        static List<HexRow> ReadHexRows(IEnumerable<string[]> input){
-            return input.Select(f=>new HexRow{Offset="0x"+f[1],BytesA=f[2],BytesB=f[3],Marks=f[4]}).ToList();
+        Task LoadHex(){
+            var offset=hexOffset.Text.Trim();
+            if(offset.StartsWith("0x",StringComparison.OrdinalIgnoreCase))offset=offset.Substring(2);
+            if(!long.TryParse(offset,NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture,out var start)||start<0){
+                hexMsg.Text="Geçerli bir hex adresi yaz.";return Task.CompletedTask;
+            }
+            if(start>=pageBytes){hexMsg.Text="Adres dosya boyutunun dışında.";return Task.CompletedTask;}
+            return LoadHex(start-(start%16));
         }
-        async Task LoadHex(){
-            if(compareCancel!=null||resultFileA==null)return;
+        async Task LoadHex(long start){
+            if(compareCancel!=null||resultFileA==null||compareFileResult==null||start<0||start>=pageBytes)return;
             try{
-                var raw=await CompareCommand("file-hex",resultFileA,resultFileB,hexOffset.Text);
-                hexRows=ReadHexRows(Lines(raw).Select(l=>l.Split('\t')).Where(f=>f.Length==5&&f[0]=="H"));
-                FilterFile();
-                hexMsg.Text="Seçili konumdan itibaren en fazla 256 bayt · ^ farklı, -- eksik.";
+                var a=resultFileA;var b=resultFileB;var expected=compareFileResult;
+                hexRows=await RunComparison(t=>ComparisonEngine.HexPage(a,b,start,HexPageRows,t,expected));
+                if(closing)return;
+                pageStart=start;hexOffset.Text="0x"+start.ToString("X",CultureInfo.InvariantCulture);FilterFile();
+                long end=start+Math.Min(pageBytes-start,HexPageBytes)-1;
+                hexMsg.Text="0x"+start.ToString("X",CultureInfo.InvariantCulture)+"–0x"+end.ToString("X",CultureInfo.InvariantCulture)+
+                    " · "+hexRows.Count+" satır · ^ farklı · Arama ve filtre bu sayfaya uygulanır.";
             }catch(OperationCanceledException){hexMsg.Text="Hex okuma iptal edildi.";}
             catch(Exception e){hexMsg.Text=e.Message;}
+            finally{CompareButtons();}
         }
     }
 }

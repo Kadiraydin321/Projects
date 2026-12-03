@@ -23,7 +23,8 @@ namespace PCManager {
     }
     sealed partial class Screen {
         readonly List<WorkspaceModule> modules=new List<WorkspaceModule>();
-        bool refreshingModules, workspaceLoaded;
+        bool workspaceLoaded;
+        readonly HashSet<WorkspaceModule> refreshingModules=new HashSet<WorkspaceModule>();
         WorkspaceModule ActiveModule=>(tabs.SelectedItem as TabItem)?.Tag as WorkspaceModule;
         void RegisterModule(WorkspaceModule module){
             if(modules.Any(m=>m.Id==module.Id))throw new InvalidOperationException("Yinelenen modül kimliği: "+module.Id);
@@ -31,11 +32,12 @@ namespace PCManager {
             modules.Add(module);tabs.Items.Add(tab);
         }
         void RegisterBuiltInModules(){
-            RegisterModule(new WorkspaceModule("ethernet","Ethernet","Fiziksel adaptörün IPv4, DHCP ve DNS ayarlarını yönet.",BuildEthernet,
-                ()=>LoadEthernet((adapters.SelectedItem as Ethernet)?.Data[0])));
+            RegisterModule(new WorkspaceModule("ethernet","Ethernet","IPv4 adreslerini ve adaptörün desteklediği bağlantı hızlarını yönet.",BuildEthernet,
+                ()=>LoadEthernet(null)));
             RegisterModule(new WorkspaceModule("ping","Cihaz izleme","IPv4 cihazlarını listele ve ping yanıtlarını izle.",BuildPing,
                 onRefresh:()=>watch.IsChecked==true?LoopPing():Task.CompletedTask,refreshWhenHidden:true));
-            RegisterModule(new WorkspaceModule("usb","USB Portları","Fiziksel portları ve bağlı aygıtları incele.",BuildUsb,LoadUsb,LoadUsb));
+            RegisterModule(new WorkspaceModule("usb","USB Portları","Yalnızca aygıt takılı USB portlarını incele.",BuildUsb,LoadUsb,LoadUsb));
+            RegisterModule(new WorkspaceModule("com","COM Portları","Seri portların bağlanma ve ayrılma olaylarını canlı izle.",BuildCom,LoadCom,LoadCom,true));
             RegisterModule(new WorkspaceModule("scpi","Keysight simülatörü","Yerel ağda ya da yalnızca bu bilgisayarda bir SCPI cihazı simüle et.",BuildScpi,LoadScpi,LoadScpi));
             RegisterModule(new WorkspaceModule("compare","Karşılaştırma","Klasörlerde tarihleri, dosyalarda içeriği ve hex farklarını karşılaştır.",BuildComparison));
         }
@@ -45,14 +47,16 @@ namespace PCManager {
             if(!workspaceLoaded||closing||m?.OnActivate==null)return;
             await InvokeModule(m,m.OnActivate);
         }
-        async Task RefreshModules(){
-            if(closing||refreshingModules)return;
-            refreshingModules=true;
-            try{
-                var current=ActiveModule;
-                await Task.WhenAll(modules.Where(m=>m.OnRefresh!=null&&(m==current||m.RefreshWhenHidden))
-                    .Select(m=>InvokeModule(m,m.OnRefresh)));
-            }finally{refreshingModules=false;}
+        Task RefreshModules(){
+            if(closing)return Task.CompletedTask;
+            var current=ActiveModule;
+            return Task.WhenAll(modules.Where(m=>m.OnRefresh!=null&&(m==current||m.RefreshWhenHidden))
+                .Select(RefreshOne));
+        }
+        async Task RefreshOne(WorkspaceModule module){
+            if(!refreshingModules.Add(module))return;
+            try{await InvokeModule(module,module.OnRefresh);}
+            finally{refreshingModules.Remove(module);}
         }
         async Task InvokeModule(WorkspaceModule m,Func<Task> action){
             try{await action();}

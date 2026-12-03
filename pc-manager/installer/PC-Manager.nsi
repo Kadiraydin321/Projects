@@ -5,7 +5,7 @@ Unicode true
 !include "WinVer.nsh"
 
 !ifndef VERSION
-  !define VERSION "0.4.0"
+  !define VERSION "0.5.0"
 !endif
 !ifndef PAYLOAD
   !define PAYLOAD "..\portable"
@@ -64,7 +64,7 @@ VIAddVersionKey "LegalCopyright" "PC Manager"
 !macroend
 
 !macro CheckExecutables
-  !insertmacro CheckUnlocked "$INSTDIR\PCManager.exe" "PC Manager dosyası kullanılıyor veya yazılamıyor. Uygulamayı kapatıp tekrar dene."
+  !insertmacro CheckUnlocked "$INSTDIR\PCManager.exe" "PC Manager kullanılıyor veya yazılamıyor. Keysight sunucusunu durdur, uygulamayı kapat ve tekrar dene."
   !insertmacro CheckUnlocked "$INSTDIR\pc-manager-backend.exe" "Arka uç dosyası kullanılıyor veya yazılamıyor. Keysight sekmesinden sunucuyu durdur, PC Manager'ı kapat ve tekrar dene."
 !macroend
 
@@ -108,17 +108,14 @@ Section "PC Manager ve Başlat menüsü kısayolu" Main
   ClearErrors
   SetOutPath "$INSTDIR"
   File "${PAYLOAD}\PCManager.exe"
-  File "${PAYLOAD}\pc-manager-backend.exe"
+
   IfErrors install_error
   FileOpen $0 "$INSTDIR\.pcmanager-installed" w
   IfErrors install_error
   FileWrite $0 "installed$\r$\n"
   FileClose $0
   IfErrors install_error
-  SetOutPath "$INSTDIR\lisanslar"
-  File /r "${PAYLOAD}\lisanslar\*"
-  IfErrors install_error
-  SetOutPath "$INSTDIR"
+
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors install_error
   CreateShortCut "$SMPROGRAMS\PC Manager.lnk" "$INSTDIR\PCManager.exe" "" "$INSTDIR\PCManager.exe" 0
@@ -133,6 +130,8 @@ Section "PC Manager ve Başlat menüsü kısayolu" Main
   WriteRegDWORD HKLM "${ARP_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${ARP_KEY}" "NoRepair" 1
   IfErrors install_error
+  ; Remove the obsolete Rust executable only after the new version is installed.
+  Delete "$INSTDIR\pc-manager-backend.exe"
   Goto install_done
   install_error:
     MessageBox MB_OK|MB_ICONSTOP "Kurulum tamamlanamadı. PC Manager ve arka plan sunucusunun kapalı olduğunu ve Program Files'a yazılabildiğini kontrol et." /SD IDOK

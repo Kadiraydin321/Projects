@@ -1,4 +1,3 @@
-backend/target/
 ui/bin/
 ui/obj/
 portable/
@@ -6,3 +5,7 @@ ayarlar.json
 yedekler/
 scpi-durum.txt
 dist/
+scpi-sunucular.tsv
+PCMScpi3_*-trafik.txt
+PCMScpi3_*-status.txt
+PCMScpi3_*.tmp

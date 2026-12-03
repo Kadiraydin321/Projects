@@ -1,0 +1,217 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace PCManager {
+    sealed partial class Screen {
+        sealed class ScpiRow : INotifyPropertyChanged {
+            internal ScpiProfile Profile {get; private set;}
+            internal ScpiState Active;
+            internal string Busy;
+            internal string Error;
+            internal int Revision;
+            internal ScpiRow(ScpiProfile profile){Profile=profile;}
+            public string Name=>Profile.Name;
+            public string Model=>Profile.Configuration.Model.Id;
+            public string Endpoint=>Profile.Configuration.Host+":"+Profile.Configuration.Port.ToString(CultureInfo.InvariantCulture);
+            public string State=>Busy??(Active!=null?"Çalışıyor":Error!=null?"Kontrol gerekli":"Duruyor");
+            public string Detail=>Error??"";
+            public bool CanStart=>Busy==null&&Active==null;
+            public bool CanStop=>Busy==null&&Active!=null;
+            public event PropertyChangedEventHandler PropertyChanged;
+            internal void Replace(ScpiProfile profile){Profile=profile;Notify();}
+            internal void Notify(){PropertyChanged?.Invoke(this,new PropertyChangedEventArgs("")); }
+        }
+        readonly ObservableCollection<ScpiRow> simRows=new ObservableCollection<ScpiRow>();
+        readonly ComboBox simModel=new ComboBox{MinWidth=160};
+        readonly TextBox simName=new TextBox{MaxLength=64},simIp=new TextBox{Text="127.0.0.1",MaxLength=15},simPort=new TextBox{Text="5025",MaxLength=5};
+        readonly TextBox simTraffic=new TextBox{FontFamily=new FontFamily("Consolas"),IsReadOnly=true,AcceptsReturn=true,
+            VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,MinHeight=115};
+        readonly CheckBox simFollow=new CheckBox{Content="Sona otomatik kaydır",IsChecked=true,Margin=new Thickness(0,0,0,6)};
+        readonly TextBlock simSummary=Note(""),simNotification=Note(""),simTrafficTitle=Note("");
+        readonly DispatcherTimer simLogTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(600)};
+        DataGrid simList;
+        Button simSave,simRemove;
+        bool simLoaded,simPolling,simSaving,simReadingTraffic;
+        ScpiRow SimSelection=>simList?.SelectedItem as ScpiRow;
+        static void ScpiAutomationName(DependencyObject item,string title)=>System.Windows.Automation.AutomationProperties.SetName(item,title);
+
+        UIElement BuildScpi(){
+            simModel.ItemsSource=ScpiPlatform.Models;simModel.SelectedIndex=0;
+            var panel=Section();
+            panel.Children.Add(Note("Farklı IPv4:port adreslerinde birden fazla model çalıştır. Her satırı ayrı yönet. Uygulama kapansa da başlattığın sunucular çalışır."));
+            var fields=new WrapPanel();
+            AddScpiField(fields,"Sunucu adı",simName,145);
+            AddScpiField(fields,"Keysight modeli",simModel,190);
+            AddScpiField(fields,"Yerel IPv4",simIp,115);
+            AddScpiField(fields,"TCP portu",simPort,75);
+            panel.Children.Add(fields);
+            var actions=Buttons();panel.Children.Add(actions);
+            Add(actions,"Yeni sunucu",async (s,e)=>await SaveScpi(true));
+            simSave=Add(actions,"Seçiliyi kaydet",async (s,e)=>await SaveScpi(false));
+            simRemove=Add(actions,"Seçiliyi sil",async (s,e)=>await RemoveScpi());
+            Add(actions,"Listeyi yenile",async (s,e)=>await LoadScpi());
+            panel.Children.Add(simNotification);
+            simList=Table(new[]{"Sunucu|Name","Model|Model","IPv4:port|Endpoint","Durum|State"});
+            simList.MinHeight=115;simList.MaxHeight=240;
+            simList.ItemsSource=simRows;simList.SelectionMode=DataGridSelectionMode.Single;
+            simList.Columns.Add(ScpiActionColumn("Başlat","CanStart",false));
+            simList.Columns.Add(ScpiActionColumn("Durdur","CanStop",true));
+            simList.SelectionChanged+=(s,e)=>SelectScpiRow();
+            ScpiAutomationName(simList,"Keysight sunucuları");
+            panel.Children.Add(simList);
+            panel.Children.Add(simSummary);
+            panel.Children.Add(simTrafficTitle);
+            panel.Children.Add(simFollow);
+            simFollow.Checked+=(s,e)=>{simTraffic.ScrollToEnd();};
+            panel.Children.Add(simTraffic);
+            panel.Children.Add(Note("← alınan komut, → gönderilen yanıt. Çok uzun mesajlar kısaltılır; her sunucu için yalnızca yakın geçmiş tutulur. Bu, gerçek cihazı veya RF çıkışını yönetmez."));
+            RenderScpiSelection();
+            var view=new ScrollViewer {Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+            simLogTimer.Tick+=async(s,e)=>await RefreshSelectedScpiTraffic();
+            view.IsVisibleChanged+=(s,e)=>{if(view.IsVisible)simLogTimer.Start();else simLogTimer.Stop();};
+            return view;
+        }
+        async Task RefreshSelectedScpiTraffic(){
+            var row=SimSelection;
+            if(simReadingTraffic||row==null)return;
+            simReadingTraffic=true;
+            try{
+                var id=row.Profile.Id;
+                var traffic=await Task.Run(()=>ScpiPlatform.Traffic(id));
+                if(row==SimSelection&&simTraffic.Text!=traffic){
+                    var scroll=simTraffic.VerticalOffset;
+                    simTraffic.Text=traffic;
+                    if(simFollow.IsChecked==true)simTraffic.ScrollToEnd();else simTraffic.ScrollToVerticalOffset(scroll);
+                }
+            }catch(System.IO.IOException){}catch(UnauthorizedAccessException){}
+            finally{simReadingTraffic=false;}
+        }
+        void AddScpiField(WrapPanel parent,string title,Control control,double width){
+            var column=new StackPanel{Width=width,Margin=new Thickness(0,0,8,0)};
+            ScpiAutomationName(control,title);Field(column,title,control);parent.Children.Add(column);
+        }
+        DataGridTemplateColumn ScpiActionColumn(string title,string enabled,bool stop){
+            var element=new FrameworkElementFactory(typeof(Button));
+            element.SetValue(ContentControl.ContentProperty,title);
+            element.SetValue(FrameworkElement.MarginProperty,new Thickness(2));
+            element.SetValue(Control.PaddingProperty,new Thickness(4,0,4,0));
+            element.SetBinding(UIElement.IsEnabledProperty,new Binding(enabled));
+            element.AddHandler(Button.ClickEvent,new RoutedEventHandler(async (s,e)=>{
+                if((s as FrameworkElement)?.DataContext is ScpiRow row){
+                    simList.SelectedItem=row;e.Handled=true;await ChangeScpi(row,stop);
+                }
+            }));
+            return new DataGridTemplateColumn{Header=title,Width=new DataGridLength(82),CellTemplate=new DataTemplate {VisualTree=element}};
+        }
+        void SelectScpiRow(){
+            var row=SimSelection;
+            if(row!=null){
+                var value=row.Profile.Configuration;
+                simName.Text=row.Profile.Name;simModel.SelectedItem=value.Model;
+                simIp.Text=value.Host;simPort.Text=value.Port.ToString(CultureInfo.InvariantCulture);
+            }
+            simTraffic.Text="";RenderScpiSelection();
+        }
+        void RenderScpiSelection(){
+            var row=SimSelection;
+            if(simSave!=null)simSave.IsEnabled=row!=null&&row.Busy==null&&row.Active==null&&!simSaving;
+            if(simRemove!=null)simRemove.IsEnabled=row!=null&&row.Busy==null&&row.Active==null&&!simSaving;
+            simTrafficTitle.Text=row==null?"Mesaj takibi: listeden bir sunucu seç.":"Mesaj takibi · "+row.Name;
+            if(row==null){simSummary.Text=simRows.Count==0?"Henüz sunucu yok. Model, IP ve portu seçip Yeni sunucu’ya bas.":"";return;}
+            simSummary.Text=row.Error??(row.Active==null?row.State:
+                "VISA: TCPIP0::"+row.Active.Host+"::"+row.Active.Port.ToString(CultureInfo.InvariantCulture)+"::SOCKET");
+        }
+        async Task LoadScpi(){
+            if(simList==null||simPolling)return;
+            simPolling=true;
+            try{
+                if(!simLoaded){
+                    var profiles=await Task.Run(()=>ScpiPlatform.LoadProfiles());
+                    foreach(var profile in profiles)simRows.Add(new ScpiRow(profile));
+                    simLoaded=true;
+                    if(simList.SelectedItem==null&&simRows.Count>0)simList.SelectedIndex=0;
+                }
+                var schedule=simRows.Where(x=>x.Busy==null).Select(x=>new {Row=x,Id=x.Profile.Id,x.Revision}).ToArray();
+                var states=await Task.Run(()=>schedule.Select(x=>{
+                    try{return new {x.Row,x.Revision,Status=ScpiPlatform.Status(x.Id),Error=(string)null};}
+                    catch(Exception e){return new {x.Row,x.Revision,Status=(ScpiState)null,Error=e.Message};}
+                }).ToArray());
+                foreach(var result in states){
+                    if(result.Row.Revision!=result.Revision||result.Row.Busy!=null||!simRows.Contains(result.Row))continue;
+                    if(result.Error==null)result.Row.Active=result.Status;
+                    else if(result.Row.Error==null)result.Row.Error="Durum okunamadı: "+result.Error;
+                    result.Row.Notify();
+                }
+                RenderScpiSelection();
+            }catch(Exception e){simNotification.Text="Sunucu listesi okunamadı: "+e.Message;}
+            finally{simPolling=false;}
+        }
+        async Task SaveScpi(bool add){
+            if(simSaving)return;
+            if(!simLoaded){await LoadScpi();if(!simLoaded){simNotification.Text="Liste okunmadan sunucu kaydedilemez.";return;}}
+            var row=add?null:SimSelection;
+            if(!add&&(row==null||row.Busy!=null||row.Active!=null))return;
+            ScpiProfile profile;
+            try{
+                profile=ScpiPlatform.Profile(row?.Profile.Id??Guid.NewGuid(),simName.Text,simIp.Text,simPort.Text,(simModel.SelectedItem as ScpiModel)?.Id);
+                if(simRows.Any(x=>x!=row&&x.Profile.Configuration.Host==profile.Configuration.Host&&x.Profile.Configuration.Port==profile.Configuration.Port))
+                    throw new InvalidOperationException("Bu IPv4 ve TCP portu zaten listede. Aynı adres için başka bir port seç.");
+            }catch(Exception e){simNotification.Text=e.Message;return;}
+            simSaving=true;
+            if(row!=null){row.Revision++;row.Busy="Kaydediliyor…";row.Notify();}
+            RenderScpiSelection();
+            try{
+                var profiles=simRows.Where(x=>x!=row).Select(x=>x.Profile).ToList();
+                if(row==null)profiles.Add(profile);else profiles.Insert(simRows.IndexOf(row),profile);
+                await Task.Run(()=>{
+                    if(row!=null&&ScpiPlatform.Status(profile.Id)!=null)throw new InvalidOperationException("Önce bu sunucuyu durdur.");
+                    ScpiPlatform.SaveProfiles(profiles);
+                });
+                if(row==null){row=new ScpiRow(profile);simRows.Add(row);}
+                else row.Replace(profile);
+                row.Error=null;simList.SelectedItem=row;
+                simNotification.Text="Sunucu yapılandırması kaydedildi.";
+            }catch(Exception e){simNotification.Text="Kaydedilemedi: "+e.Message;}
+            finally{if(row!=null){row.Busy=null;row.Notify();}simSaving=false;RenderScpiSelection();}
+        }
+        async Task RemoveScpi(){
+            var row=SimSelection;
+            if(simSaving||!simLoaded||row==null||row.Busy!=null||row.Active!=null)return;
+            row.Busy="Siliniyor…";row.Revision++;row.Notify();simSaving=true;RenderScpiSelection();
+            try{
+                var profiles=simRows.Where(x=>x!=row).Select(x=>x.Profile).ToArray();
+                await Task.Run(()=>{
+                    if(ScpiPlatform.Status(row.Profile.Id)!=null)throw new InvalidOperationException("Çalışan sunucuyu önce durdur.");
+                    ScpiPlatform.SaveProfiles(profiles);
+                    ScpiPlatform.DeleteSavedTraffic(row.Profile.Id);
+                });
+                simRows.Remove(row);simNotification.Text="Sunucu listeden kaldırıldı.";
+            }catch(Exception e){simNotification.Text="Silinemedi: "+e.Message;}
+            finally{row.Busy=null;row.Notify();simSaving=false;RenderScpiSelection();}
+        }
+        async Task ChangeScpi(ScpiRow row,bool stop){
+            if(row==null||row.Busy!=null||!simRows.Contains(row))return;
+            var profile=row.Profile;
+            row.Revision++;row.Error=null;row.Busy=stop?"Durduruluyor…":"Başlatılıyor…";
+            row.Notify();RenderScpiSelection();
+            try{
+                if(stop){
+                    await Task.Run(()=>ScpiPlatform.Stop(profile.Id));row.Active=null;
+                }else row.Active=await Task.Run(()=>ScpiPlatform.Start(profile.Id,profile.Configuration));
+            }catch(Exception e){row.Error=(stop?"Durdurulamadı: ":"Başlatılamadı: ")+e.Message;}
+            finally{
+                row.Busy=null;row.Notify();RenderScpiSelection();await LoadScpi();
+            }
+        }
+    }
+}

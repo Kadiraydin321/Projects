@@ -1,0 +1,420 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+
+namespace PCManager {
+    internal sealed class ScpiModel {
+        internal enum Family { Network, Spectrum, Generator }
+        internal string Id {get;}
+        internal Family Kind {get;}
+        internal ScpiModel(string id,Family kind){Id=id;Kind=kind;}
+        public override string ToString()=>Id+"  ·  "+(Kind==Family.Network?"Ağ analizörü":Kind==Family.Spectrum?"Spektrum analizörü":"Sinyal jeneratörü");
+    }
+    internal sealed class ScpiState {
+        internal string Host {get;}
+        internal int Port {get;}
+        internal ScpiModel Model {get;}
+        internal ScpiState(string host,int port,ScpiModel model){Host=host;Port=port;Model=model;}
+        internal string Serialize()=>Host+"\t"+Port.ToString(CultureInfo.InvariantCulture)+"\t"+Model.Id;
+    }
+    internal sealed class ScpiProfile {
+        internal Guid Id {get;}
+        internal string Name {get;}
+        internal ScpiState Configuration {get;}
+        internal ScpiProfile(Guid id,string name,ScpiState configuration){
+            Id=id;Name=name;Configuration=configuration;
+        }
+    }
+    internal static class ScpiPlatform {
+        static readonly CultureInfo Invariant=CultureInfo.InvariantCulture;
+        static readonly Encoding Utf8=new UTF8Encoding(false,true);
+        internal static readonly IReadOnlyList<ScpiModel> Models=Array.AsReadOnly(new[]{
+            new[]{"E5071C","E5063A","N5221B","N5222B","N5231B","N5242B","P9374A"},
+            new[]{"N9000B","N9010B","N9020A","N9020B","N9030B","N9038A","N9320B"},
+            new[]{"N5171B","N5172B","N5181B","N5182B","E8257D","33500B","N5166B"}
+        }.SelectMany((group,i)=>group.Select(model=>new ScpiModel(model,(ScpiModel.Family)i))).ToArray());
+        internal static ScpiState Validate(string ip,string port,string model){
+            ip=(ip??"").Trim();port=(port??"").Trim();
+            var octets=ip.Split('.');
+            if(octets.Length!=4||octets.Any(o=>o.Length<1||o.Length>3||o.Any(c=>c<'0'||c>'9')||!byte.TryParse(o,NumberStyles.None,Invariant,out _)))
+                throw new ArgumentException("Dört parçalı bir IPv4 adresi gir (ör. 127.0.0.1).");
+            var bytes=octets.Select(x=>byte.Parse(x,Invariant)).ToArray();
+            if(bytes[0]==0||bytes[0]>=224)throw new ArgumentException("Bu bilgisayara ait belirli bir IPv4 adresi gir. Tüm arayüzlere yayın yapılmaz.");
+            if(!int.TryParse(port,NumberStyles.None,Invariant,out var n)||n<1||n>65535)throw new ArgumentException("TCP portu 1–65535 arasında olmalı.");
+            var instrument=Models.FirstOrDefault(x=>string.Equals(x.Id,model,StringComparison.OrdinalIgnoreCase));
+            if(instrument==null)throw new ArgumentException("Listeden bir Keysight modeli seç.");
+            return new ScpiState(new IPAddress(bytes).ToString(),n,instrument);
+        }
+        static string AppData(){
+            var exeRoot=AppDomain.CurrentDomain.BaseDirectory;
+            if(!File.Exists(Path.Combine(exeRoot,".pcmanager-installed")))return exeRoot;
+            var userData=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if(string.IsNullOrWhiteSpace(userData))throw new IOException("Yerel uygulama verisi klasörü bulunamadı.");
+            return Path.Combine(userData,"PC Manager");
+        }
+        internal static ScpiProfile Profile(Guid id,string name,string ip,string port,string model){
+            name=(name??"").Trim();
+            if(name.Length>64||name.Any(char.IsControl))throw new ArgumentException("Sunucu adı en fazla 64 karakter olmalı ve kontrol karakteri içermemeli.");
+            var config=Validate(ip,port,model);
+            return new ScpiProfile(id,name.Length==0?config.Model.Id:name,config);
+        }
+        internal static IReadOnlyList<ScpiProfile> LoadProfiles(){
+            var path=Path.Combine(AppData(),"scpi-sunucular.tsv");
+            if(!File.Exists(path))return Array.Empty<ScpiProfile>();
+            var text=ReadSmall(path,65536);
+            var profiles=new List<ScpiProfile>();
+            foreach(var line in text.Split(new[]{'\n'},StringSplitOptions.RemoveEmptyEntries)){
+                var fields=line.TrimEnd('\r').Split('\t');
+                if(fields.Length!=5||!Guid.TryParseExact(fields[0],"N",out var id)||profiles.Any(x=>x.Id==id))
+                    throw new IOException("Kaydedilmiş SCPI sunucu listesi okunamadı.");
+                profiles.Add(Profile(id,fields[1],fields[2],fields[3],fields[4]));
+                if(profiles.Count>64)throw new IOException("En fazla 64 sunucu yapılandırması desteklenir.");
+            }
+            return profiles;
+        }
+        internal static void SaveProfiles(IEnumerable<ScpiProfile> configs){
+            var folder=AppData();Directory.CreateDirectory(folder);
+            var lines=configs.Select(x=>x.Id.ToString("N")+"\t"+x.Name+"\t"+x.Configuration.Serialize()).ToArray();
+            if(lines.Length>64)throw new InvalidOperationException("En fazla 64 sunucu yapılandırması kaydedilebilir.");
+            WriteAtomic(Path.Combine(folder,"scpi-sunucular.tsv"),string.Join("\n",lines));
+        }
+        sealed class Scope {
+            internal string Prefix {get;}
+            internal string Folder {get;}
+            internal string StateFile=>Path.Combine(Folder,Prefix.Substring(6)+"-status.txt");
+            internal string LogFile=>Path.Combine(Folder,Prefix.Substring(6)+"-trafik.txt");
+            internal string Handshake(Guid nonce)=>Path.Combine(Folder,Prefix.Substring(6)+"-"+nonce.ToString("N")+".tmp");
+            internal Scope(Guid id){
+                var exeRoot=AppDomain.CurrentDomain.BaseDirectory;
+                Folder=AppData();
+                using(var hash=SHA256.Create()){
+                    string key=exeRoot.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar).ToUpperInvariant()+"|"+Environment.UserDomainName+"|"+Environment.UserName+"|"+id.ToString("N");
+                    Prefix="Local\\PCMScpi3_"+BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(key)),0,12).Replace("-","");
+                }
+            }
+            internal string Name(string suffix)=>Prefix+"_"+suffix;
+            internal EventWaitHandle Open(string suffix){
+                try{return EventWaitHandle.OpenExisting(Name(suffix));}catch(WaitHandleCannotBeOpenedException){return null;}
+            }
+        }
+        static string ReadSmall(string path,int max=8192){
+            using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
+                if(stream.Length>max)throw new IOException("Yerel SCPI kaydı beklenen boyutu aşıyor.");
+                using(var reader=new StreamReader(stream,Utf8,false,512))return reader.ReadToEnd();
+            }
+        }
+        static void WriteAtomic(string path,string content){
+            var temp=path+"."+Guid.NewGuid().ToString("N")+".new";
+            try{
+                File.WriteAllText(temp,content,Utf8);
+                if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
+            }finally{TryDelete(temp);}
+        }
+        static void TryDelete(string path){try{File.Delete(path);}catch(IOException){}catch(UnauthorizedAccessException){}}
+        internal static ScpiState Status(Guid id)=>Status(new Scope(id));
+        static ScpiState Status(Scope scope){
+            using(var ready=scope.Open("ready")){
+                if(ready==null||!ready.WaitOne(0))return null;
+                try{
+                    var fields=ReadSmall(scope.StateFile).Split('\t');
+                    if(fields.Length!=3)throw new IOException("Sunucu durum bilgisi okunamadı.");
+                    return Validate(fields[0],fields[1],fields[2]);
+                }catch(IOException){
+                    if(!ready.WaitOne(0))return null;
+                    throw;
+                }
+            }
+        }
+        static string ExePath(){
+            var exe=Assembly.GetEntryAssembly()?.Location;
+            if(string.IsNullOrWhiteSpace(exe)||!File.Exists(exe))throw new IOException("PC Manager çalıştırılabilir dosyası bulunamadı.");
+            return exe;
+        }
+        internal static ScpiState Start(Guid id,ScpiState state){
+            var scope=new Scope(id);
+            var running=Status(scope);
+            if(running!=null)throw new InvalidOperationException("Bir sunucu zaten çalışıyor. Modeli değiştirmeden önce sunucuyu durdur.");
+            Directory.CreateDirectory(scope.Folder);
+            var nonce=Guid.NewGuid();var signalFile=scope.Handshake(nonce);
+            var args="--scpi-worker "+state.Host+" "+state.Port.ToString(Invariant)+" "+state.Model.Id+" "+id.ToString("N")+" "+nonce.ToString("N");
+            var info=new ProcessStartInfo(ExePath(),args){UseShellExecute=false,CreateNoWindow=true};
+            using(var process=Process.Start(info)){
+                if(process==null)throw new IOException("Arka plan işlemi oluşturulamadı.");
+                try{
+                    var sw=Stopwatch.StartNew();
+                    while(sw.Elapsed<TimeSpan.FromSeconds(7)){
+                        if(File.Exists(signalFile)){
+                            var signal=ReadSmall(signalFile);
+                            if(signal=="OK"){
+                                var current=Status(scope);
+                                if(current!=null && current.Serialize()==state.Serialize())return current;
+                                throw new IOException("Sunucu başladı ancak durum doğrulanamadı.");
+                            }
+                            throw new IOException(signal.StartsWith("ERR\n",StringComparison.Ordinal)?signal.Substring(4):"Sunucunun başlatma yanıtı okunamadı.");
+                        }
+                        if(process.HasExited){
+                            if(File.Exists(signalFile))continue;
+                            throw new IOException("Arka plan işlemi başlamadan kapandı (çıkış kodu "+process.ExitCode+").");
+                        }
+                        Thread.Sleep(45);
+                    }
+                    throw new TimeoutException("Sunucu 7 saniye içinde başlamadı. IP adresini ve TCP portunu kontrol et.");
+                }catch{
+                    try{if(!process.HasExited)process.Kill();}catch(InvalidOperationException){}catch(Win32Exception){}
+                    throw;
+                }finally{TryDelete(signalFile);}
+            }
+        }
+        internal static void Stop(Guid id){
+            var scope=new Scope(id);
+            using(var signal=scope.Open("stop")){
+                if(signal==null)return;
+                signal.Set();
+            }
+            var sw=Stopwatch.StartNew();
+            while(sw.Elapsed<TimeSpan.FromSeconds(4)){
+                using(var ready=scope.Open("ready")){
+                    if(ready==null||!ready.WaitOne(0))return;
+                }
+                Thread.Sleep(40);
+            }
+            throw new TimeoutException("Durdurma gönderildi ama kapanış doğrulanamadı.");
+        }
+        static string StartError(Exception error,ScpiState state){
+            var socket=error as SocketException;
+            if(socket?.SocketErrorCode==SocketError.AddressAlreadyInUse||socket?.SocketErrorCode==SocketError.AccessDenied)
+                return "TCP portu "+state.Port+" kullanımda veya Windows tarafından ayrılmış. Başka bir port seç.";
+            if(socket?.SocketErrorCode==SocketError.AddressNotAvailable)
+                return "IP adresi bu bilgisayara ait değil veya ağ bağdaştırıcısı etkin değil: "+state.Host;
+            return error.Message;
+        }
+        internal static int RunWorker(string[] args){
+            if(args==null||args.Length!=5||!Guid.TryParseExact(args[3],"N",out var id)
+                ||!Guid.TryParseExact(args[4],"N",out var nonce))return 2;
+            var scope=new Scope(id);var handshake=scope.Handshake(nonce);
+            ScpiState state=null;bool announced=false;
+            try{
+                Directory.CreateDirectory(scope.Folder);
+                state=Validate(args[0],args[1],args[2]);
+                using(var gate=new Mutex(true,scope.Name("single"),out var owns)){
+                    if(!owns)throw new InvalidOperationException("Bir SCPI sunucusu zaten çalışıyor veya başlıyor.");
+                    try{
+                        using(var stop=new EventWaitHandle(false,EventResetMode.ManualReset,scope.Name("stop")))
+                        using(var ready=new EventWaitHandle(false,EventResetMode.ManualReset,scope.Name("ready"))){
+                            stop.Reset();ready.Reset();
+                            var listener=new TcpListener(IPAddress.Parse(state.Host),state.Port);
+                            try{
+                                listener.ExclusiveAddressUse=true;
+                                listener.Start(16);
+                                var instrument=new ScpiInstrument(state.Model);
+                                var log=new TrafficLog(scope.LogFile);
+                                log.Add("SUNUCU","Başladı: "+state.Model.Id+" · "+state.Host+":"+state.Port.ToString(Invariant));
+                                WriteAtomic(scope.StateFile,state.Serialize());
+                                ready.Set();
+                                WriteAtomic(handshake,"OK");announced=true;
+                                Serve(listener,instrument,stop,log.Add);
+                                log.Add("SUNUCU","Durduruldu.");
+                            }finally{ready.Reset();listener.Stop();TryDelete(scope.StateFile);}
+                        }
+                    }finally{gate.ReleaseMutex();}
+                }
+                return 0;
+            }catch(Exception e){
+                try{if(!announced&&!File.Exists(handshake))WriteAtomic(handshake,"ERR\n"+(state==null?e.Message:StartError(e,state)));}catch(IOException){}catch(UnauthorizedAccessException){}
+                return 1;
+            }
+        }
+        internal static string Traffic(Guid id)=>TrafficLog.Tail(new Scope(id).LogFile);
+        internal static void DeleteSavedTraffic(Guid id)=>TryDelete(new Scope(id).LogFile);
+        internal sealed class TrafficLog {
+            const int Limit=131072, MaxLine=180;
+            readonly string path;
+            readonly object gate=new object();
+            internal TrafficLog(string path){this.path=path;}
+            internal void Add(string direction,string text){
+                var line=ShortLine(text??"");
+                var stamp=DateTime.Now.ToString("HH:mm:ss.fff",Invariant);
+                try{
+                    lock(gate){
+                        using(var stream=new FileStream(path,FileMode.OpenOrCreate,FileAccess.Write,FileShare.ReadWrite|FileShare.Delete)){
+                            var bytes=Encoding.UTF8.GetBytes(stamp+"  "+direction+"  "+line+Environment.NewLine);
+                            if(stream.Length+bytes.Length>Limit)stream.SetLength(0);
+                            stream.Seek(0,SeekOrigin.End);stream.Write(bytes,0,bytes.Length);
+                        }
+                    }
+                }catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+            static string ShortLine(string text){
+                // Display raw SCPI safely: a network peer cannot create a fake log row with a control character.
+                var b=new StringBuilder(Math.Min(text.Length,MaxLine)+4);
+                var value=text.TrimEnd('\r','\n');
+                for(int i=0;i<Math.Min(value.Length,MaxLine);i++){
+                    var ch=value[i];
+                    b.Append(char.IsControl(ch)||char.IsSurrogate(ch)||char.GetUnicodeCategory(ch)==UnicodeCategory.Format?' ':ch);
+                }
+                if(value.Length>MaxLine)b.Append(" …");
+                return b.ToString();
+            }
+            internal static string Tail(string path){
+                if(!File.Exists(path))return "";
+                using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
+                    var buffer=new byte[Limit];int n=0,count;
+                    while(n<buffer.Length&&(count=stream.Read(buffer,n,buffer.Length-n))>0)n+=count;
+                    var lines=Encoding.UTF8.GetString(buffer,0,n).Split(new[]{'\n'},StringSplitOptions.RemoveEmptyEntries);
+                    return string.Join(Environment.NewLine,lines.Skip(Math.Max(0,lines.Length-140)).Select(x=>x.TrimEnd('\r')));
+                }
+            }
+        }
+        internal static void Serve(TcpListener listener,ScpiInstrument instrument,WaitHandle stop,Action<string,string> traffic=null){
+            int clients=0;
+            while(!stop.WaitOne(0)){
+                if(!listener.Pending()){stop.WaitOne(35);continue;}
+                var client=listener.AcceptTcpClient();
+                if(Interlocked.Increment(ref clients)>16){Interlocked.Decrement(ref clients);client.Close();continue;}
+                bool queued=ThreadPool.QueueUserWorkItem(_=>{
+                    try{ServeClient(client,instrument,stop,traffic);}
+                    catch(IOException){}catch(SocketException){}catch(ObjectDisposedException){}
+                    finally{client.Close();Interlocked.Decrement(ref clients);}
+                });
+                if(!queued){client.Close();Interlocked.Decrement(ref clients);}
+            }
+        }
+        static void ServeClient(TcpClient client,ScpiInstrument instrument,WaitHandle stop,Action<string,string> traffic){
+            var peer=client.Client.RemoteEndPoint?.ToString()??"TCP";
+            using(var stream=client.GetStream()){
+                stream.ReadTimeout=90000;stream.WriteTimeout=5000;
+                var chunk=new byte[1024];var line=new byte[4096];int length=0,n;
+                while(!stop.WaitOne(0)&&(n=stream.Read(chunk,0,chunk.Length))>0){
+                    for(int i=0;i<n;i++){
+                        var octet=chunk[i];
+                        if(octet==10){
+                            string request;
+                            try{request=Utf8.GetString(line,0,length);}catch(DecoderFallbackException){return;}
+                            length=0;
+                            traffic?.Invoke("← "+peer,request);
+                            string response;
+                            lock(instrument)response=instrument.ProcessLine(request);
+                            if(response!=null){var bytes=Utf8.GetBytes(response);stream.Write(bytes,0,bytes.Length);traffic?.Invoke("→ "+peer,response);}
+                        }else{
+                            if(length==line.Length)return;
+                            line[length++]=octet;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    internal sealed class ScpiInstrument {
+        static readonly CultureInfo Invariant=CultureInfo.InvariantCulture;
+        const double MaxFrequency=110e9;
+        const string Range="-222,\"Data out of range\"",Invalid="-104,\"Data type error\"",Unknown="-113,\"Undefined header\"";
+        readonly ScpiModel model;
+        bool output;
+        int points;
+        double freq,start,stop,power;
+        readonly Queue<string> errors=new Queue<string>();
+        internal ScpiInstrument(ScpiModel model){this.model=model;Reset();}
+        void Reset(){output=false;points=201;freq=1e9;start=.9e9;stop=1.1e9;power=-20;errors.Clear();}
+        string Error(string error,bool query){if(errors.Count<16)errors.Enqueue(error);return query?"":null;}
+        static bool Within(string arg,double min,double max,out double n)=>
+            double.TryParse(arg,NumberStyles.Float,Invariant,out n)&&n>=min&&n<=max;
+        static string Number(double value)=>value.ToString("G",Invariant);
+        static bool Is(string head,params string[] spellings)=>Array.IndexOf(spellings,head)>=0;
+        string Trace(bool complex){
+            var b=new StringBuilder(points*(complex?21:9));
+            double span=stop-start, sigma=.06*span;
+            for(int i=0;i<points;i++){
+                if(i>0)b.Append(',');
+                double x=(double)i/(points-1), f=start+x*span, z=(f-freq)/sigma, peak=Math.Exp(-z*z);
+                if(complex){
+                    double mag=.1+.8*peak,phi=x*2*Math.PI;
+                    b.Append((mag*Math.Cos(phi)).ToString("F6",Invariant)).Append(',').Append((mag*Math.Sin(phi)).ToString("F6",Invariant));
+                }else if(model.Kind==ScpiModel.Family.Network)b.Append((20*Math.Log10(.1+.8*peak)).ToString("F4",Invariant));
+                else b.Append((-95+(i*29%37)/30d+65*peak).ToString("F3",Invariant));
+            }
+            return b.ToString();
+        }
+        string ProcessCommand(string input){
+            var text=input.Trim().TrimStart(':').ToUpperInvariant();
+            if(text.Length==0)return null;
+            int split=0;while(split<text.Length&&!char.IsWhiteSpace(text[split]))split++;
+            var path=text.Substring(0,split);var arg=text.Substring(split).Trim();
+            bool query=path.EndsWith("?",StringComparison.Ordinal);var head=query?path.Substring(0,path.Length-1):path;
+            bool generator=model.Kind==ScpiModel.Family.Generator;
+            if(head=="*IDN"&&query)return "Keysight Technologies,"+model.Id+",SIM0000001,PCMANAGER-1.0";
+            if(head=="*RST"&&!query){Reset();return null;}
+            if(head=="*CLS"&&!query){errors.Clear();return null;}
+            if(head=="*OPC"&&query)return "1";
+            if(!query&&Is(head,"*OPC","*WAI","INIT","INIT:IMM","INITIATE:IMMEDIATE","ABOR","ABORT"))return null;
+            if(query&&Is(head,"SYST:ERR","SYSTEM:ERROR","SYST:ERR:NEXT","SYSTEM:ERROR:NEXT"))
+                return errors.Count==0?"0,\"No error\"":errors.Dequeue();
+            if(query&&Is(head,"SYST:VERS","SYSTEM:VERSION"))return "1999.0";
+            if(query&&model.Kind==ScpiModel.Family.Network&&Is(head,"CALC:DATA","CALCULATE:DATA","CALC1:DATA","CALCULATE1:DATA"))
+                return Is(arg,"","FDATA")?Trace(false):arg=="SDATA"?Trace(true):Error(Invalid,true);
+            if(query&&model.Kind==ScpiModel.Family.Spectrum&&Is(head,"TRAC:DATA","TRACE:DATA","TRAC","TRACE"))
+                return Is(arg,"","TRACE1","TRAC1")?Trace(false):Error(Invalid,true);
+            if(generator&&Is(head,"OUTP","OUTPUT","OUTP:STAT","OUTPUT:STATE")){
+                if(query)return output?"1":"0";
+                if(Is(arg,"1","ON"))output=true;
+                else if(Is(arg,"0","OFF"))output=false;
+                else return Error(Invalid,false);
+                return null;
+            }
+            if(generator&&Is(head,"POW","POWER","POW:LEV","POWER:LEVEL","SOUR:POW","SOURCE:POWER","SOUR:POW:LEV","SOURCE:POWER:LEVEL")){
+                if(query)return Number(power);
+                if(!Within(arg,-160,30,out var n))return Error(Range,false);
+                power=n;return null;
+            }
+            if(Is(head,"FREQ","FREQUENCY","FREQ:CENT","FREQUENCY:CENTER","SOUR:FREQ","SOURCE:FREQUENCY","SENS:FREQ:CENT","SENSE:FREQUENCY:CENTER")){
+                if(query)return Number(freq);
+                if(!Within(arg,1,MaxFrequency,out var n))return Error(Range,false);
+                if(!generator){
+                    double half=(stop-start)/2;
+                    if(n-half<1||n+half>MaxFrequency)return Error(Range,false);
+                    start=n-half;stop=n+half;
+                }
+                freq=n;return null;
+            }
+            if(!generator&&Is(head,"FREQ:STAR","FREQUENCY:START","SENS:FREQ:STAR","SENSE:FREQUENCY:START")){
+                if(query)return Number(start);
+                if(!Within(arg,1,MaxFrequency,out var n)||n>=stop)return Error(Range,false);
+                start=n;freq=(start+stop)/2;return null;
+            }
+            if(!generator&&Is(head,"FREQ:STOP","FREQUENCY:STOP","SENS:FREQ:STOP","SENSE:FREQUENCY:STOP")){
+                if(query)return Number(stop);
+                if(!Within(arg,1,MaxFrequency,out var n)||n<=start)return Error(Range,false);
+                stop=n;freq=(start+stop)/2;return null;
+            }
+            if(!generator&&Is(head,"FREQ:SPAN","FREQUENCY:SPAN","SENS:FREQ:SPAN","SENSE:FREQUENCY:SPAN")){
+                if(query)return Number(stop-start);
+                if(!Within(arg,1,MaxFrequency,out var n)||freq-n/2<1||freq+n/2>MaxFrequency)return Error(Range,false);
+                start=freq-n/2;stop=freq+n/2;return null;
+            }
+            if(!generator&&Is(head,"SWE:POIN","SWEEP:POINTS","SENS:SWE:POIN","SENSE:SWEEP:POINTS")){
+                if(query)return points.ToString(Invariant);
+                if(!int.TryParse(arg,NumberStyles.None,Invariant,out var n)||n<2||n>4001)return Error(Range,false);
+                points=n;return null;
+            }
+            return Error(Unknown,query);
+        }
+        internal string ProcessLine(string line){
+            var responses=new List<string>();
+            foreach(var part in line.Split(';').Take(64)){
+                var response=ProcessCommand(part);
+                if(response!=null)responses.Add(response);
+                if(responses.Count>=16)break;
+            }
+            return responses.Count==0?null:string.Join(";",responses)+"\n";
+        }
+    }
+}

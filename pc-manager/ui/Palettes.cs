@@ -1,44 +1,18 @@
-using System;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Shapes;
-
 namespace PCManager {
-    sealed class AccentPalette {
-        public string Id {get;}
-        public string Title {get;}
-        public string Action {get;}
-        public string Soft {get;}
-        public string Outline {get;}
-        public string Backdrop {get;}
-        public string SurfaceHover {get;}
-        public AccentPalette(string id,string title,string action,string soft,string outline,string backdrop,string surfaceHover){
-            Id=id;Title=title;Action=action;Soft=soft;Outline=outline;Backdrop=backdrop;SurfaceHover=surfaceHover;
-        }
+    sealed class ThemePalette {
+        public string Id, Backdrop, Surface, Input, Edge, Ink, Muted, Accent, Soft, Hover, Primary, PrimaryText, Header, AltRow, GridLine, Good, Bad;
     }
     sealed partial class Screen {
-        static readonly AccentPalette[] Palettes={
-            new AccentPalette("ocean","Okyanus","#2456D9","#EAF0FF","#B8CBFF","#EFF4FA","#F1F5FC"),
-            new AccentPalette("jade","Zümrüt","#146A55","#E5F6EF","#A5D9C6","#EDF6F4","#F0F8F5"),
-            new AccentPalette("iris","Mor","#6838B9","#F0EAFE","#D5C2F6","#F4F0FA","#F7F2FD"),
-            new AccentPalette("amber","Kehribar","#9A5008","#FFF1DA","#EDC084","#FBF5ED","#FCF6EC"),
-            new AccentPalette("ruby","Bordo","#9D3156","#FBE9F0","#EDB7C9","#FAF0F4","#FCF3F6"),
+        static readonly ThemePalette Light=new ThemePalette{
+            Id="light",Backdrop="#EEF3F9",Surface="#FFFFFF",Input="#F7F9FD",Edge="#DCE5F0",
+            Ink="#172741",Muted="#536582",Accent="#2456D9",Soft="#E9F0FF",Hover="#F2F6FD",
+            Primary="#2456D9",PrimaryText="#FFFFFF",Header="#ECF2FA",AltRow="#F6F8FD",GridLine="#E4ECF7",Good="#14613D",Bad="#A72B31"
         };
-        readonly ComboBox paletteChoice=new ComboBox{MinWidth=126};
-        AccentPalette Palette=>paletteChoice.SelectedItem is ComboBoxItem item&&item.Tag is AccentPalette p?p:Palettes[0];
-        void SetUpPalettes(){
-            foreach(var p in Palettes){
-                var row=new StackPanel {Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-                row.Children.Add(new Ellipse{Width=11,Height=11,Fill=BrushOf(p.Action),Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center});
-                row.Children.Add(new TextBlock{Text=p.Title,VerticalAlignment=VerticalAlignment.Center});
-                var item=new ComboBoxItem{Content=row,Tag=p};
-                System.Windows.Automation.AutomationProperties.SetName(item,p.Title);
-                paletteChoice.Items.Add(item);
-                if(p.Id==cfg.Accent)paletteChoice.SelectedItem=item;
-            }
-            if(paletteChoice.SelectedIndex<0)paletteChoice.SelectedIndex=0;
-            System.Windows.Automation.AutomationProperties.SetName(paletteChoice,"Renk paleti");
-        }
+        static readonly ThemePalette Dark=new ThemePalette{
+            Id="dark",Backdrop="#0B1321",Surface="#121E30",Input="#0C1727",Edge="#2C3F58",
+            Ink="#F0F5FF",Muted="#B5C5DB",Accent="#94C4FF",Soft="#213B60",Hover="#1B2B43",
+            Primary="#A0C9FF",PrimaryText="#0D1A2D",Header="#172941",AltRow="#162438",GridLine="#263850",Good="#8BE3AE",Bad="#FFA3A9"
+        };
+        ThemePalette Palette=>theme.SelectedIndex==1?Dark:Light;
     }
 }
