@@ -234,6 +234,40 @@ namespace PCManager {
                 return 1;
             }
         }
+        internal static string TestIdentity(Guid id,ScpiState expected){
+            var active=Status(id);
+            if(active==null||active.Serialize()!=expected.Serialize())
+                throw new InvalidOperationException("Bu sunucu artık seçili adreste çalışmıyor.");
+            return ProbeIdentity(active);
+        }
+        // One read-only query against the address of the simulator we already control.
+        internal static string ProbeIdentity(ScpiState active){
+            var time=Stopwatch.StartNew();
+            using(var client=new TcpClient(AddressFamily.InterNetwork)){
+                var pending=client.BeginConnect(IPAddress.Parse(active.Host),active.Port,null,null);
+                using(var wait=pending.AsyncWaitHandle){
+                    if(!wait.WaitOne(2400))throw new TimeoutException("TCP bağlantısı zaman aşımına uğradı.");
+                    client.EndConnect(pending);
+                }
+                using(var stream=client.GetStream()){
+                    stream.WriteTimeout=400;
+                    var request=Encoding.ASCII.GetBytes("*IDN?\n");
+                    stream.Write(request,0,request.Length);
+                    var response=new byte[512];
+                    int length=0;
+                    while(length<response.Length){
+                        var remaining=3000-(int)time.ElapsedMilliseconds;
+                        if(remaining<=0)throw new TimeoutException("*IDN? yanıtı zaman aşımına uğradı.");
+                        stream.ReadTimeout=remaining;
+                        var next=stream.ReadByte();
+                        if(next<0)break;
+                        if(next==10)return Utf8.GetString(response,0,length).Trim();
+                        response[length++]=(byte)next;
+                    }
+                    throw new IOException("Cihaz kimliği beklenen satır biçiminde dönmedi.");
+                }
+            }
+        }
         internal static string Traffic(Guid id)=>TrafficLog.Tail(new Scope(id).LogFile);
         internal static void DeleteSavedTraffic(Guid id)=>TryDelete(new Scope(id).LogFile);
         internal sealed class TrafficLog {
@@ -290,7 +324,8 @@ namespace PCManager {
             }
         }
         static void ServeClient(TcpClient client,ScpiInstrument instrument,WaitHandle stop,Action<string,string> traffic){
-            var peer=client.Client.RemoteEndPoint?.ToString()??"TCP";
+            var peer=client.Client.RemoteEndPoint?.ToString()??"istemci";
+            var local=client.Client.LocalEndPoint?.ToString()??"sunucu";
             using(var stream=client.GetStream()){
                 stream.ReadTimeout=90000;stream.WriteTimeout=5000;
                 var chunk=new byte[1024];var line=new byte[4096];int length=0,n;
@@ -301,10 +336,10 @@ namespace PCManager {
                             string request;
                             try{request=Utf8.GetString(line,0,length);}catch(DecoderFallbackException){return;}
                             length=0;
-                            traffic?.Invoke("← "+peer,request);
+                            traffic?.Invoke("RX  "+peer+" → "+local,request);
                             string response;
                             lock(instrument)response=instrument.ProcessLine(request);
-                            if(response!=null){var bytes=Utf8.GetBytes(response);stream.Write(bytes,0,bytes.Length);traffic?.Invoke("→ "+peer,response);}
+                            if(response!=null){var bytes=Utf8.GetBytes(response);stream.Write(bytes,0,bytes.Length);traffic?.Invoke("TX  "+local+" → "+peer,response);}
                         }else{
                             if(length==line.Length)return;
                             line[length++]=octet;

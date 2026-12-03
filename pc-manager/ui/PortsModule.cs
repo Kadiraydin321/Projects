@@ -92,9 +92,18 @@ namespace PCManager {
             public string Port {get;set;}
             public string Product {get;set;}
         }
-        readonly DataGrid activeComGrid=Table(new[]{"Port|Port","Aygıt / sürücü adı|Product","Üretici|Vendor"});
+        internal sealed class ComDeviceView {
+            public string Port {get;set;}
+            public string Product {get;set;}
+            public string Vendor {get;set;}
+            public string Address {get;set;}
+            public string Source {get;set;}
+        }
+        readonly DataGrid activeComGrid=Table(new[]{"Port|Port","Aygıt / sürücü adı|Product","Üretici|Vendor","NPort IP|Address","IP kaynağı|Source"});
         readonly DataGrid comEventGrid=Table(new[]{"Saat|Clock","Olay|Action","Port|Port","Aygıt / sürücü adı|Product"});
         readonly TextBlock comReadStatus=Note("COM portları aranıyor…");
+        readonly TextBlock nportStatus=Note("NPort IP görünmüyorsa COM Eşleme dışa aktarımını aç. Tanınmayan kayıtlar için COM12 192.168.1.20 gibi açık bir satır kullan.");
+        NPortMapping.Result nportImport;
         readonly ObservableCollection<ComEventView> comEvents=new ObservableCollection<ComEventView>();
         Dictionary<string,PortsPlatform.ComEntry> activeCom;
         bool comScanning,comRescan;
@@ -109,7 +118,12 @@ namespace PCManager {
             var actions=Buttons();
             Add(actions,"Yenile",async(s,e)=>await LoadCom());
             Add(actions,"Olayları temizle",(s,e)=>comEvents.Clear());
-            top.Children.Add(actions);top.Children.Add(comReadStatus);
+            Add(actions,"NPort eşlemesini aç…",async(s,e)=>await OpenNPortMapping());
+            Add(actions,"NPort eşlemesini temizle",(s,e)=>{
+                nportImport=null;RenderComDevices();
+                nportStatus.Text="Dosyadan gelen eşleme temizlendi. Windows ve MOXA ayarları değiştirilmedi.";
+            });
+            top.Children.Add(actions);top.Children.Add(comReadStatus);top.Children.Add(nportStatus);
             DockPanel.SetDock(top,Dock.Top);panel.Children.Add(top);
             var groups=new Grid();
             groups.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
@@ -125,6 +139,46 @@ namespace PCManager {
             SourceInitialized+=(s,e)=>StartComNotifications();
             Closed+=(s,e)=>StopComNotifications();
             return panel;
+        }
+        async Task OpenNPortMapping(){
+            var picker=new Microsoft.Win32.OpenFileDialog{
+                Title="NPort Administrator: COM eşlemesi seç",
+                Filter="Metin ve CSV (*.txt;*.csv;*.tsv)|*.txt;*.csv;*.tsv|Tüm dosyalar (*.*)|*.*",
+                CheckFileExists=true,Multiselect=false
+            };
+            if(picker.ShowDialog(this)!=true)return;
+            try{
+                var imported=await Task.Run(()=>NPortMapping.Read(picker.FileName));
+                if(closing)return;
+                nportImport=imported;RenderComDevices();
+                nportStatus.Text=imported.Addresses.Count==0
+                    ?"Kesin COM/IP çifti bulunamadı. Başlıklı COM/IP tablosu veya her satırda COM12 192.168.1.20 biçimi beklenir."
+                    :imported.Addresses.Count+" COM/IP çifti dosyadan okundu. Adresler sürücü üzerinden doğrulanmadı.";
+                if(imported.Ambiguous.Count!=0)nportStatus.Text+=" "+imported.Ambiguous.Count+" çelişkili port atlandı.";
+            }catch(Exception e){if(!closing)nportStatus.Text="NPort eşlemesi okunamadı: "+e.Message;}
+        }
+        static bool LooksLikeNPort(PortsPlatform.ComEntry p){
+            var text=string.Join(" ",p.Product,p.Vendor,p.Identity);
+            return text.IndexOf("NPort",StringComparison.OrdinalIgnoreCase)>=0
+                ||text.IndexOf("Moxa",StringComparison.OrdinalIgnoreCase)>=0&&text.IndexOf("Real COM",StringComparison.OrdinalIgnoreCase)>=0;
+        }
+        static bool UnidentifiedCom(PortsPlatform.ComEntry p){
+            return p.Product=="Seri bağlantı noktası"&&string.IsNullOrEmpty(p.Vendor)&&string.IsNullOrEmpty(p.Identity);
+        }
+        void RenderComDevices(){
+            if(activeCom==null)return;
+            var old=(activeComGrid.SelectedItem as ComDeviceView)?.Port;
+            var rows=activeCom.Values.Select(p=>{
+                bool supplied=LooksLikeNPort(p)||UnidentifiedCom(p);
+                string ip;
+                var row=new ComDeviceView{Port=p.Port,Product=p.Product,Vendor=p.Vendor,Address="—",Source="—"};
+                if(supplied&&nportImport!=null&&nportImport.Addresses.TryGetValue(p.Port,out ip)){
+                    row.Address=ip;row.Source="Seçilen dosya";
+                }
+                return row;
+            }).ToList();
+            activeComGrid.ItemsSource=rows;
+            if(old!=null)activeComGrid.SelectedItem=rows.FirstOrDefault(r=>string.Equals(r.Port,old,StringComparison.OrdinalIgnoreCase));
         }
         static UIElement ComGroup(string label,DataGrid table){
             var panel=new DockPanel();
@@ -187,9 +241,9 @@ namespace PCManager {
                             if(!activeCom.TryGetValue(next.Port,out var previous)||IdentityChanged(previous,next))
                                 AppendComEvent("Bağlandı",next,observed);
                     }
-                    if(activeCom==null||activeCom.Count!=current.Count||list.Any(next=>!activeCom.TryGetValue(next.Port,out var old)||MetadataChanged(old,next)))
-                        activeComGrid.ItemsSource=list;
+                    bool changed=activeCom==null||activeCom.Count!=current.Count||list.Any(next=>!activeCom.TryGetValue(next.Port,out var old)||MetadataChanged(old,next));
                     activeCom=current;
+                    if(changed)RenderComDevices();
                     comReadStatus.Text=list.Count==0?"Etkin COM portu bulunamadı. Takıp çıkarmalar aşağıda görünecek.":list.Count+" etkin COM portu · canlı izleme açık";
                 }while(comRescan&&!closing);
             }catch(Exception e){

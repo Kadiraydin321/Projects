@@ -18,6 +18,8 @@ namespace PCManager {
             internal ScpiState Active;
             internal string Busy;
             internal string Error;
+            internal string TestResult;
+            internal bool Testing;
             internal int Revision;
             internal ScpiRow(ScpiProfile profile){Profile=profile;}
             public string Name=>Profile.Name;
@@ -37,10 +39,10 @@ namespace PCManager {
         readonly TextBox simTraffic=new TextBox{FontFamily=new FontFamily("Consolas"),IsReadOnly=true,AcceptsReturn=true,
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,MinHeight=115};
         readonly CheckBox simFollow=new CheckBox{Content="Sona otomatik kaydır",IsChecked=true,Margin=new Thickness(0,0,0,6)};
-        readonly TextBlock simSummary=Note(""),simNotification=Note(""),simTrafficTitle=Note("");
+        readonly TextBlock simSummary=Note(""),simNotification=Note(""),simTrafficTitle=Note(""),simNetworkHint=Note(""),simLastTest=Note("");
         readonly DispatcherTimer simLogTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(600)};
         DataGrid simList;
-        Button simSave,simRemove;
+        Button simSave,simRemove,simProbe,simCopy;
         bool simLoaded,simPolling,simSaving,simReadingTraffic;
         ScpiRow SimSelection=>simList?.SelectedItem as ScpiRow;
         static void ScpiAutomationName(DependencyObject item,string title)=>System.Windows.Automation.AutomationProperties.SetName(item,title);
@@ -70,11 +72,16 @@ namespace PCManager {
             ScpiAutomationName(simList,"Keysight sunucuları");
             panel.Children.Add(simList);
             panel.Children.Add(simSummary);
+            panel.Children.Add(simNetworkHint);
+            var diagnostics=Buttons();panel.Children.Add(diagnostics);
+            simProbe=Add(diagnostics,"Bağlantıyı test et (*IDN?)",async (s,e)=>await ProbeSelectedScpi());
+            simCopy=Add(diagnostics,"VISA adresini kopyala",(s,e)=>CopySelectedVisa());
+            panel.Children.Add(simLastTest);
             panel.Children.Add(simTrafficTitle);
             panel.Children.Add(simFollow);
             simFollow.Checked+=(s,e)=>{simTraffic.ScrollToEnd();};
             panel.Children.Add(simTraffic);
-            panel.Children.Add(Note("← alınan komut, → gönderilen yanıt. Çok uzun mesajlar kısaltılır; her sunucu için yalnızca yakın geçmiş tutulur. Bu, gerçek cihazı veya RF çıkışını yönetmez."));
+            panel.Children.Add(Note("RX: istemci → sunucu. TX: sunucu → istemci. Her satırda kaynak adres solda, hedef adres sağda. Çok uzun mesajlar kısaltılır; her sunucu için yalnızca yakın geçmiş tutulur. Bu, gerçek cihazı veya RF çıkışını yönetmez."));
             RenderScpiSelection();
             var view=new ScrollViewer {Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
             simLogTimer.Tick+=async(s,e)=>await RefreshSelectedScpiTraffic();
@@ -127,9 +134,45 @@ namespace PCManager {
             if(simSave!=null)simSave.IsEnabled=row!=null&&row.Busy==null&&row.Active==null&&!simSaving;
             if(simRemove!=null)simRemove.IsEnabled=row!=null&&row.Busy==null&&row.Active==null&&!simSaving;
             simTrafficTitle.Text=row==null?"Mesaj takibi: listeden bir sunucu seç.":"Mesaj takibi · "+row.Name;
-            if(row==null){simSummary.Text=simRows.Count==0?"Henüz sunucu yok. Model, IP ve portu seçip Yeni sunucu’ya bas.":"";return;}
-            simSummary.Text=row.Error??(row.Active==null?row.State:
-                "VISA: TCPIP0::"+row.Active.Host+"::"+row.Active.Port.ToString(CultureInfo.InvariantCulture)+"::SOCKET");
+            bool running=row?.Active!=null&&row.Busy==null;
+            if(simProbe!=null)simProbe.IsEnabled=running&&!row.Testing;
+            if(simCopy!=null)simCopy.IsEnabled=running;
+            simLastTest.Text=row?.TestResult??"";
+            if(row==null){
+                simSummary.Text=simRows.Count==0?"Henüz sunucu yok. Model, IP ve portu seçip Yeni sunucu’ya bas.":"";
+                simNetworkHint.Text="";return;
+            }
+            var endpoint=row.Active??row.Profile.Configuration;
+            var target=endpoint.Host+":"+endpoint.Port.ToString(CultureInfo.InvariantCulture);
+            simSummary.Text="Seçili sunucu: "+target+"  ·  "+endpoint.Model.Id+"  ·  "+row.State+
+                (row.Error==null?"":"\n"+row.Error)+(running?"\nVISA: "+ScpiVisa(endpoint):"");
+            simNetworkHint.Text=System.Net.IPAddress.IsLoopback(System.Net.IPAddress.Parse(endpoint.Host))
+                ?"Bu 127.x.x.x adresi yalnızca bu bilgisayarda çalışır. Bağlantı hedefi "+target+
+                  "; istemcinin kaynak adresi 127.0.0.1 olarak görünse bile hedef değişmez."
+                :"Ağdaki istemciler bağlantı hedefi olarak "+target+" adresini kullanır. Kaynak adres istemciye aittir.";
+        }
+        static string ScpiVisa(ScpiState value)=>"TCPIP0::"+value.Host+"::"+value.Port.ToString(CultureInfo.InvariantCulture)+"::SOCKET";
+        void CopySelectedVisa(){
+            var row=SimSelection;
+            if(row?.Active==null||row.Busy!=null)return;
+            try{Clipboard.SetText(ScpiVisa(row.Active));simNotification.Text="VISA adresi kopyalandı.";}
+            catch(System.Runtime.InteropServices.ExternalException){simNotification.Text="Panoya yazılamadı. Adresi sunucu durumundan kopyalayabilirsin.";}
+        }
+        async Task ProbeSelectedScpi(){
+            var row=SimSelection;
+            if(row?.Active==null||row.Busy!=null||row.Testing)return;
+            var endpoint=row.Active;var id=row.Profile.Id;var rev=row.Revision;
+            var target=endpoint.Host+":"+endpoint.Port.ToString(CultureInfo.InvariantCulture);
+            row.Testing=true;row.TestResult="Test ediliyor: "+target;RenderScpiSelection();
+            try{
+                var result=await Task.Run(()=>ScpiPlatform.TestIdentity(id,endpoint));
+                var fields=result.Split(',');
+                var model=fields.Length>1?fields[1].Trim():"tanınmadı";
+                if(row.Revision==rev)row.TestResult=(string.Equals(model,endpoint.Model.Id,StringComparison.OrdinalIgnoreCase)?"Bağlantı doğrulandı":"Model uyuşmuyor")+
+                    ": "+target+"  ·  Yanıt veren model: "+model+"\n*IDN? → "+result;
+            }catch(Exception e){
+                if(row.Revision==rev)row.TestResult="Bağlantı testi başarısız: "+target+"  ·  "+e.Message;
+            }finally{row.Testing=false;RenderScpiSelection();}
         }
         async Task LoadScpi(){
             if(simList==null||simPolling)return;
@@ -202,7 +245,7 @@ namespace PCManager {
         async Task ChangeScpi(ScpiRow row,bool stop){
             if(row==null||row.Busy!=null||!simRows.Contains(row))return;
             var profile=row.Profile;
-            row.Revision++;row.Error=null;row.Busy=stop?"Durduruluyor…":"Başlatılıyor…";
+            row.Revision++;row.Error=null;row.TestResult=null;row.Busy=stop?"Durduruluyor…":"Başlatılıyor…";
             row.Notify();RenderScpiSelection();
             try{
                 if(stop){

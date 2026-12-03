@@ -32,8 +32,8 @@ namespace PCManager {
             modules.Add(module);tabs.Items.Add(tab);
         }
         void RegisterBuiltInModules(){
-            RegisterModule(new WorkspaceModule("ethernet","Ethernet","IPv4 adreslerini ve adaptörün desteklediği bağlantı hızlarını yönet.",BuildEthernet,
-                ()=>LoadEthernet(null)));
+            RegisterModule(new WorkspaceModule("ethernet","Ethernet","Kayıtlı ve anlık IPv4 adreslerini, ayrıca adaptör hızını yönet.",BuildEthernet,
+                ()=>SelectedEthernet==null?LoadEthernet(null):RefreshEthernetLive(),RefreshEthernetLive));
             RegisterModule(new WorkspaceModule("ping","Cihaz izleme","IPv4 cihazlarını listele ve ping yanıtlarını izle.",BuildPing,
                 onRefresh:()=>watch.IsChecked==true?LoopPing():Task.CompletedTask,refreshWhenHidden:true));
             RegisterModule(new WorkspaceModule("usb","USB Portları","Yalnızca aygıt takılı USB portlarını incele.",BuildUsb,LoadUsb,LoadUsb));
