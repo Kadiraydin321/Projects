@@ -1,10 +1,10 @@
-# PC Manager v0.6
+# PC Manager v0.6.1
 
 Altı modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.6-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.6.1-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
@@ -14,7 +14,7 @@ Altı modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işle
 | **Cihaz izleme** | Her cihazın yanında işlem için bir kutu var. **Hepsini seç** ve **Seçimi kaldır** bu kutuları değiştirir. Dört ping, sürekli izleme ve liste silme işaretli cihazlarda çalışır. Ping yanıtının olmaması, cihazın kapalı olduğunu kanıtlamaz. |
 | **USB Portları** | Yalnızca bağlı aygıtlar, kısa Hub - Port değeri ve Windows aygıt adıyla listelenir. Güvenle eşleşen video/görüntüleme ve yazıcı aygıtları devre dışı bırakılıp tekrar etkinleştirilebilir. Bu, port elektriğini kesmez. Uygun video aygıtları sıfırlanabilir; depolama, giriş aygıtları, hub’lar ve belirlenemeyen aygıtlar korunur. |
 | **COM Portları** | Windows’un gördüğü fiziksel veya sanal seri portları ve bağlanma/ayrılma olaylarını gösterir. Seri porta bağlanmaz ve bayt okumaz. Uzak donanımın fiziksel bağlantısını bazı sürücüler Windows’a bildirmez; olaylar Windows’un port durumunu yansıtır. NPort için Administrator’da COM Mapping → Export COM Mapping ile aldığın metni, COM ekranındaki **NPort eşlemesini aç…** ile aç. Yalnızca aynı satırda doğrulanabilen COM/IP çiftleri bu oturumda gösterilir; eksik veya çelişkili kayıtlarda IP boş kalır. |
-| **Keysight simülatörü** | 21 model arasından farklı IP:port çiftleriyle birden fazla profil oluştur. Her satırı ayrı başlat/durdur; seçili sunucunun gelen SCPI komutları ve giden yanıtlarını, istemci ve simülatör adresleriyle canlı izle. *IDN? testi ve VISA kopyalama var. Sunucular pencere kapanınca devam eder; oturum kapanışı veya yeniden başlatmadan sonra yeniden başlatılmaları gerekir. |
+| **Keysight simülatörü** | 21 model arasından farklı IP:port çiftleriyle birden fazla profil oluştur. Her satırı ayrı başlat/durdur; seçili sunucunun gelen SCPI komutları ve giden yanıtlarını, istemci ve simülatör adresleriyle canlı izle. *IDN? testi ve IP:Port ve VISA kopyalama var. Sunucular pencere kapanınca devam eder; oturum kapanışı veya yeniden başlatmadan sonra yeniden başlatılmaları gerekir. |
 | **Karşılaştırma** | Klasör görünümünde tarih biçimi **gg.aa.yyyy - ss:dd**. Eşleşen bir dosya çifti seçilip tablo üstündeki düğmeyle Beyond Compare 4/3 açılır; bulunamazsa iç karşılaştırıcı kullanılır. İç araçta eşit satırlar da gösterilir, yalnızca farklara odaklanmak isteğe bağlıdır. Dosyaların kendisi değiştirilmez. |
 
 ## Arayüz
@@ -27,7 +27,7 @@ Klasörlerde göreli yol ve değişiklik tarihi karşılaştırılır; eşit tar
 
 ## Keysight SCPI
 
-**Yeni sunucu** ile model/IP/port kaydet, ardından satırdaki **Başlat** düğmesini kullan. Aynı IP’de birden fazla model için her profile farklı TCP portu ver (ör. 5025 ve 5026). Varsayılan adres **127.0.0.1:5025** (yalnızca bu bilgisayar). Örneğin 127.0.0.3:5025 dinleyen simülatöre yerel bir istemci 127.0.0.1 ile bağlanabilir. Bu beklenen davranış; komutun doğru modele ulaştığını hedef IP/port ve *IDN? yanıtı doğrular. Başka bir bilgisayardan bağlanmak için sunucunun LAN IPv4 adresini kullan; 127 ile başlayan adresler yereldir. Gerçek cihaz veya RF çıkışı kontrol edilmez. ASCII SCPI komutlarını LF/CRLF ile gönder: *IDN?, *OPC?, SYST:ERR?; ağ analizöründe CALC:DATA? SDATA, spektrumda TRAC:DATA? TRACE1, jeneratörde FREQ, POW ve OUTP. Ham TCP oturumu şifrelemeli değildir; sunucuyu internete açma. Uygulama güvenlik duvarını değiştirmez. Mesaj görünümü seçili profilin yerel ve sınırlı yakın geçmişidir; çok uzun yanıtlar kısaltılır.
+**Yeni sunucu** ile model/IP/port kaydet, ardından satırdaki **Başlat** düğmesini kullan. Aynı IP’de birden fazla model için her profile farklı TCP portu ver (ör. 5025 ve 5026). Varsayılan adres **127.0.0.1:5025** (yalnızca bu bilgisayar). Örneğin 127.0.0.3:5025 dinleyen simülatöre yerel bir istemci 127.0.0.1 ile bağlanabilir. Bu beklenen davranış; komutun doğru modele ulaştığını hedef IP/port ve *IDN? yanıtı doğrular. Listeden bir sunucu seçip **IP:Port kopyala** veya **VISA adresini kopyala** düğmesine bas. Sunucu duruyorsa kayıtlı adres kopyalanır. Başka bir bilgisayardan bağlanmak için sunucunun LAN IPv4 adresini kullan; 127 ile başlayan adresler yereldir. Gerçek cihaz veya RF çıkışı kontrol edilmez. ASCII SCPI komutlarını LF/CRLF ile gönder: *IDN?, *OPC?, SYST:ERR?; ağ analizöründe CALC:DATA? SDATA, spektrumda TRAC:DATA? TRACE1, jeneratörde FREQ, POW ve OUTP. Ham TCP oturumu şifrelemeli değildir; sunucuyu internete açma. Uygulama güvenlik duvarını değiştirmez. Mesaj görünümü seçili profilin yerel ve sınırlı yakın geçmişidir; çok uzun yanıtlar kısaltılır.
 
 ## Derleme
 

@@ -42,7 +42,8 @@ namespace PCManager {
         readonly TextBlock simSummary=Note(""),simNotification=Note(""),simTrafficTitle=Note(""),simNetworkHint=Note(""),simLastTest=Note("");
         readonly DispatcherTimer simLogTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(600)};
         DataGrid simList;
-        Button simSave,simRemove,simProbe,simCopy;
+        Button simSave,simRemove,simProbe,simCopyEndpoint,simCopyVisa;
+        readonly TextBlock simCopyNotice=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5,0,0,0),VerticalAlignment=VerticalAlignment.Center};
         bool simLoaded,simPolling,simSaving,simReadingTraffic;
         ScpiRow SimSelection=>simList?.SelectedItem as ScpiRow;
         static void ScpiAutomationName(DependencyObject item,string title)=>System.Windows.Automation.AutomationProperties.SetName(item,title);
@@ -71,11 +72,16 @@ namespace PCManager {
             simList.SelectionChanged+=(s,e)=>SelectScpiRow();
             ScpiAutomationName(simList,"Keysight sunucuları");
             panel.Children.Add(simList);
+            var copyActions=Buttons();panel.Children.Add(copyActions);
+            simCopyEndpoint=Add(copyActions,"IP:Port kopyala",async(s,e)=>await CopyScpiAddress(false));
+            simCopyVisa=Add(copyActions,"VISA adresini kopyala",async(s,e)=>await CopyScpiAddress(true));
+            simCopyEndpoint.ToolTip="Örnek: 127.0.0.3:5025";
+            simCopyVisa.ToolTip="Örnek: TCPIP0::127.0.0.3::5025::SOCKET";
+            copyActions.Children.Add(simCopyNotice);
             panel.Children.Add(simSummary);
             panel.Children.Add(simNetworkHint);
             var diagnostics=Buttons();panel.Children.Add(diagnostics);
             simProbe=Add(diagnostics,"Bağlantıyı test et (*IDN?)",async (s,e)=>await ProbeSelectedScpi());
-            simCopy=Add(diagnostics,"VISA adresini kopyala",(s,e)=>CopySelectedVisa());
             panel.Children.Add(simLastTest);
             panel.Children.Add(simTrafficTitle);
             panel.Children.Add(simFollow);
@@ -127,7 +133,7 @@ namespace PCManager {
                 simName.Text=row.Profile.Name;simModel.SelectedItem=value.Model;
                 simIp.Text=value.Host;simPort.Text=value.Port.ToString(CultureInfo.InvariantCulture);
             }
-            simTraffic.Text="";RenderScpiSelection();
+            simTraffic.Text="";simCopyNotice.Text="";RenderScpiSelection();
         }
         void RenderScpiSelection(){
             var row=SimSelection;
@@ -136,33 +142,45 @@ namespace PCManager {
             simTrafficTitle.Text=row==null?"Mesaj takibi: listeden bir sunucu seç.":"Mesaj takibi · "+row.Name;
             bool running=row?.Active!=null&&row.Busy==null;
             if(simProbe!=null)simProbe.IsEnabled=running&&!row.Testing;
-            if(simCopy!=null)simCopy.IsEnabled=running;
+            if(simCopyEndpoint!=null)simCopyEndpoint.IsEnabled=row!=null;
+            if(simCopyVisa!=null)simCopyVisa.IsEnabled=row!=null;
             simLastTest.Text=row?.TestResult??"";
             if(row==null){
                 simSummary.Text=simRows.Count==0?"Henüz sunucu yok. Model, IP ve portu seçip Yeni sunucu’ya bas.":"";
                 simNetworkHint.Text="";return;
             }
             var endpoint=row.Active??row.Profile.Configuration;
-            var target=endpoint.Host+":"+endpoint.Port.ToString(CultureInfo.InvariantCulture);
+            var target=ScpiEndpoint(endpoint);
             simSummary.Text="Seçili sunucu: "+target+"  ·  "+endpoint.Model.Id+"  ·  "+row.State+
-                (row.Error==null?"":"\n"+row.Error)+(running?"\nVISA: "+ScpiVisa(endpoint):"");
+                (row.Error==null?"":"\n"+row.Error)+"\nVISA: "+ScpiVisa(endpoint);
             simNetworkHint.Text=System.Net.IPAddress.IsLoopback(System.Net.IPAddress.Parse(endpoint.Host))
                 ?"Bu 127.x.x.x adresi yalnızca bu bilgisayarda çalışır. Bağlantı hedefi "+target+
                   "; istemcinin kaynak adresi 127.0.0.1 olarak görünse bile hedef değişmez."
                 :"Ağdaki istemciler bağlantı hedefi olarak "+target+" adresini kullanır. Kaynak adres istemciye aittir.";
         }
+        static string ScpiEndpoint(ScpiState value)=>value.Host+":"+value.Port.ToString(CultureInfo.InvariantCulture);
         static string ScpiVisa(ScpiState value)=>"TCPIP0::"+value.Host+"::"+value.Port.ToString(CultureInfo.InvariantCulture)+"::SOCKET";
-        void CopySelectedVisa(){
+        async Task CopyScpiAddress(bool visa){
             var row=SimSelection;
-            if(row?.Active==null||row.Busy!=null)return;
-            try{Clipboard.SetText(ScpiVisa(row.Active));simNotification.Text="VISA adresi kopyalandı.";}
-            catch(System.Runtime.InteropServices.ExternalException){simNotification.Text="Panoya yazılamadı. Adresi sunucu durumundan kopyalayabilirsin.";}
+            if(row==null)return;
+            var endpoint=row.Active??row.Profile.Configuration;
+            var address=visa?ScpiVisa(endpoint):ScpiEndpoint(endpoint);
+            for(int attempt=0;attempt<3;attempt++){
+                try{
+                    Clipboard.SetDataObject(address,true);
+                    if(row==SimSelection)simCopyNotice.Text="Kopyalandı: "+address;
+                    return;
+                }catch(System.Runtime.InteropServices.ExternalException){
+                    if(attempt<2){await Task.Delay(65);if(closing||row!=SimSelection)return;}
+                }
+            }
+            if(row==SimSelection)simCopyNotice.Text="Pano meşgul. Yeniden dene.";
         }
         async Task ProbeSelectedScpi(){
             var row=SimSelection;
             if(row?.Active==null||row.Busy!=null||row.Testing)return;
             var endpoint=row.Active;var id=row.Profile.Id;var rev=row.Revision;
-            var target=endpoint.Host+":"+endpoint.Port.ToString(CultureInfo.InvariantCulture);
+            var target=ScpiEndpoint(endpoint);
             row.Testing=true;row.TestResult="Test ediliyor: "+target;RenderScpiSelection();
             try{
                 var result=await Task.Run(()=>ScpiPlatform.TestIdentity(id,endpoint));
