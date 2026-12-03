@@ -79,15 +79,28 @@ namespace PCManager {
             templateOctets.Children.Clear();templateCells.Clear();
             if(template==null){address.Text=manualAddress;return;}
             var cells=template.Pattern.Split('.');
+            int blanks=cells.Count(c=>c=="x"), blank=0;
+            var inline=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+            System.Windows.Automation.AutomationProperties.SetName(inline,"IPv4 şablonu: "+template.Pattern);
+            string literal="";
+            void FlushLiteral(){
+                if(literal.Length==0)return;
+                inline.Children.Add(new TextBlock{Text=literal,VerticalAlignment=VerticalAlignment.Center,
+                    FontFamily=new System.Windows.Media.FontFamily("Consolas"),FontSize=15});
+                literal="";
+            }
             for(int i=0;i<cells.Length;i++){
-                if(cells[i]!="x")continue;
-                var label="Bölüm "+(i+1);
-                templateOctets.Children.Add(PackageLabel(label));
-                var input=new TextBox{Width=58,MaxLength=3,Margin=new Thickness(0,2,9,2),ToolTip="0–255"};
-                System.Windows.Automation.AutomationProperties.SetName(input,label+" (0–255)");
-                templateCells.Add(i,input);templateOctets.Children.Add(input);
+                if(i>0)literal+=".";
+                if(cells[i]!="x"){literal+=cells[i];continue;}
+                FlushLiteral();
+                var input=new TextBox{Width=50,MaxLength=3,Margin=new Thickness(0,2,0,2),ToolTip="0–255",
+                    HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,
+                    FontFamily=new System.Windows.Media.FontFamily("Consolas")};
+                System.Windows.Automation.AutomationProperties.SetName(input,"IPv4 değeri, boş alan "+(++blank)+"/"+blanks+" (0–255)");
+                templateCells.Add(i,input);inline.Children.Add(input);
                 input.TextChanged+=(s,e)=>RefreshTemplateAddress();
             }
+            FlushLiteral();templateOctets.Children.Add(inline);
             RefreshTemplateAddress();
         }
         void RefreshTemplateAddress(){
@@ -144,8 +157,10 @@ namespace PCManager {
                 if(plan.Devices.Count==0&&plan.Templates.Count==0){
                     pingMsg.Text="Eklenecek yeni kayıt yok. "+excluded;return;
                 }
+                string monitoring=plan.Devices.Count==0?"":
+                    pingRun.Running?" İzleme açık; yeni cihazlar ölçüm kuyruğuna alınır.":" İzleme duraklatılmış; şimdi ping gönderilmez.";
                 string question=plan.Devices.Count+" yeni cihaz ve "+plan.Templates.Count+" yeni IPv4 şablonu eklenecek.\n\n"+
-                    "Atlanacak: "+excluded+".\nMevcut kayıtlar değişmez; cihazlar işaretlenmez ve ping gönderilmez.\n\nİçe aktarılsın mı?";
+                    "Atlanacak: "+excluded+".\nMevcut kayıtlar değişmez; yeni cihazlar işaretlenmez."+monitoring+"\n\nİçe aktarılsın mı?";
                 if(MessageBox.Show(this,question,Title,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes){
                     pingMsg.Text="İçe aktarma iptal edildi.";return;
                 }
@@ -154,6 +169,7 @@ namespace PCManager {
                 if(plan.Templates.Count!=0)UpdateTemplateChoices(CurrentDeviceTemplate?.Name);
                 RefreshDevices();pingMsg.Text=plan.Devices.Count+" cihaz, "+plan.Templates.Count+" şablon eklendi. "+excluded+".";
                 SaveConfig(pingMsg);
+                QueueNewPingDevices(plan.Devices);
             }catch(Exception e){if(!closing)pingMsg.Text="Paket içe aktarılamadı: "+e.Message;}
             finally{DeviceFileBusy(false);}
         }

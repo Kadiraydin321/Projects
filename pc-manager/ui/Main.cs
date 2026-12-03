@@ -34,6 +34,7 @@ namespace PCManager {
     }
     public sealed class Config {
         public string Appearance {get;set;} = "light";
+        public bool PingPaused {get;set;}
         public List<Device> Devices {get;set;} = new List<Device>();
         public List<Ipv4DeviceTemplate> DeviceTemplates {get;set;} = new List<Ipv4DeviceTemplate>();
     }
@@ -62,7 +63,7 @@ namespace PCManager {
             timer.Tick+=async (s,e)=>{UpdateAdminButton();await RefreshModules();};
             tabs.SelectionChanged+=async (s,e)=>{if(e.Source==tabs)await ActivateModule();};
             Loaded+=async (s,e)=>{workspaceLoaded=true;timer.Start();await ActivateModule();};
-            Closed+=(s,e)=>{closing=true;timer.Stop();compareCancel?.Cancel();StopLanShare();};
+            Closed+=(s,e)=>{closing=true;timer.Stop();pingRun.SetRunning(false);compareCancel?.Cancel();StopLanShare();};
         }
         static DataGrid Table(IEnumerable<string> columns) {
             var t=new DataGrid {AutoGenerateColumns=false,IsReadOnly=true,CanUserAddRows=false,
@@ -127,7 +128,7 @@ namespace PCManager {
         }
         void SaveConfig(TextBlock msg){
             try{
-                var save=new Config{Appearance=cfg.Appearance,DeviceTemplates=DevicePackage.NormalizeTemplates(cfg.DeviceTemplates),Devices=cfg.Devices.Select(x=>new Device{Name=x.Name,Address=x.Address,Mac=x.Mac}).ToList()};
+                var save=new Config{Appearance=cfg.Appearance,PingPaused=cfg.PingPaused,DeviceTemplates=DevicePackage.NormalizeTemplates(cfg.DeviceTemplates),Devices=cfg.Devices.Select(x=>new Device{Name=x.Name,Address=x.Address,Mac=x.Mac}).ToList()};
                 Directory.CreateDirectory(dataFolder);
                 string p=Path.Combine(dataFolder,"ayarlar.json"),t=p+".tmp";
                 File.WriteAllText(t,serializer.Serialize(save),new UTF8Encoding(false));

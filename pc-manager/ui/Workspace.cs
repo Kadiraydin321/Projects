@@ -60,8 +60,8 @@ namespace PCManager {
             RegisterModule(new WorkspaceModule("dashboard","Genel bakış","Bilgisayar bilgileri, IP adresleri ve kaynak kullanımı.",BuildDashboard,RefreshDashboard,RefreshDashboard));
             RegisterModule(new WorkspaceModule("ethernet","Ethernet","Adaptörünü seç; kayıtlı ve etkin IP adreslerini ayrı gör.",BuildEthernet,
                 ()=>SelectedEthernet==null?LoadEthernet(null):RefreshEthernetLive(),RefreshEthernetLive));
-            RegisterModule(new WorkspaceModule("ping","Cihaz izleme","Bir cihazı ekle, kutusunu işaretle ve bağlantısını kontrol et.",BuildPing,
-                onRefresh:()=>watch.IsChecked==true?LoopPing():Task.CompletedTask,refreshWhenHidden:true));
+            RegisterModule(new WorkspaceModule("ping","Cihaz izleme","Cihaz ekle, aramayla bul ve ping durumunu izle.",BuildPing,
+                onActivate:LoopPing,onRefresh:LoopPing,refreshWhenHidden:true));
             RegisterModule(new WorkspaceModule("usb","USB Portları","Bağlı aygıtı adına, portuna veya VID:PID değerine göre bul.",BuildUsb,LoadUsb,LoadUsb));
             RegisterModule(new WorkspaceModule("com","COM Portları","Bağlı seri portları ve NPort IP eşleşmelerini gör.",BuildCom,LoadCom,LoadCom,true));
             RegisterModule(new WorkspaceModule("scpi","Keysight simülatörü","Bir simülatör başlat, IP veya VISA adresini kopyala.",BuildScpi,LoadScpi,LoadScpi));
