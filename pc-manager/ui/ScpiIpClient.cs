@@ -19,10 +19,11 @@ namespace PCManager {
         readonly byte[] readBuffer=new byte[4096];
         int have, used, disposed;
         internal string Host{get;}
+        internal int Port{get;}
         internal string Identity{get;private set;}
         internal string Model{get;private set;}
-        ScpiIpClient(TcpClient client,string ip){
-            this.client=client;Host=ip;stream=client.GetStream();stream.WriteTimeout=Timeout;
+        ScpiIpClient(TcpClient client,string ip,int port){
+            this.client=client;Host=ip;Port=port;stream=client.GetStream();stream.WriteTimeout=Timeout;
         }
         internal static IPAddress ParseAddress(string input){
             var fields=(input??"").Trim().Split('.');
@@ -46,24 +47,34 @@ namespace PCManager {
             }
             return output.ToArray();
         }
-        internal static ScpiIpClient Open(string input){
-            var ip=ParseAddress(input);
+        internal static IPEndPoint ParseTarget(string input){
+            var fields=(input??"").Trim().Split(':');
+            int port=DefaultPort;
+            if(fields.Length>2||fields.Length==2&&
+                (!int.TryParse(fields[1].Trim(),NumberStyles.None,CultureInfo.InvariantCulture,out port)||port<1||port>65535))
+                throw new ArgumentException("Bir IPv4:Port adresi yapıştır (ör. 127.0.0.1:5026).");
+            return new IPEndPoint(ParseAddress(fields[0]),port);
+        }
+        internal static ScpiIpClient Open(string input,string expectedModel=null){
+            var endpoint=ParseTarget(input);var ip=endpoint.Address;int port=endpoint.Port;
             var c=new TcpClient(AddressFamily.InterNetwork){NoDelay=true};
             ScpiIpClient connection=null;
             try{
-                var pending=c.BeginConnect(ip,DefaultPort,null,null);
+                var pending=c.BeginConnect(ip,port,null,null);
                 using(var signal=pending.AsyncWaitHandle){
-                    if(!signal.WaitOne(Timeout))throw new TimeoutException("TCP 5025 bağlantısı zaman aşımına uğradı.");
+                    if(!signal.WaitOne(Timeout))throw new TimeoutException("TCP "+port+" bağlantısı zaman aşımına uğradı.");
                     c.EndConnect(pending);
                 }
-                connection=new ScpiIpClient(c,ip.ToString());
+                connection=new ScpiIpClient(c,ip.ToString(),port);
                 var id=connection.Exchange("*IDN?");
                 var parts=id.Split(',');string model=parts.Length==4?parts[1].Trim():"";
                 if(parts.Length!=4||!parts[0].Trim().Equals("Keysight Technologies",StringComparison.OrdinalIgnoreCase)||
                     !parts[2].Trim().Equals("SIM0000001",StringComparison.OrdinalIgnoreCase)||
                     !parts[3].Trim().Equals("PCMANAGER-1.0",StringComparison.OrdinalIgnoreCase)||
                     !ScpiPlatform.Models.Any(m=>m.Id.Equals(model,StringComparison.OrdinalIgnoreCase)))
-                    throw new InvalidDataException("TCP 5025 yanıt verdi ama PC Manager simülatörü doğrulanamadı.");
+                    throw new InvalidDataException("TCP "+port+" yanıt verdi ama PC Manager simülatörü doğrulanamadı.");
+                if(expectedModel!=null&&!model.Equals(expectedModel,StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Seçilen cihaz yerine "+model+" yanıt verdi. Listeyi yenile.");
                 connection.Identity=id;connection.Model=model;return connection;
             }catch{if(connection!=null)connection.Dispose();else c.Dispose();throw;}
         }

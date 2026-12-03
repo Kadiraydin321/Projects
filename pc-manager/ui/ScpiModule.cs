@@ -24,7 +24,8 @@ namespace PCManager {
             internal ScpiRow(ScpiProfile profile){Profile=profile;}
             public string Name=>Profile.Name;
             public string Model=>Profile.Configuration.Model.Id;
-            public string Endpoint=>Profile.Configuration.Host+":"+Profile.Configuration.Port.ToString(CultureInfo.InvariantCulture);
+            public string Endpoint=>Active!=null?ScpiEndpoint(Active):
+                Profile.Configuration.AutoPort?Profile.Configuration.Host+" · Otomatik":ScpiEndpoint(Profile.Configuration);
             public string State=>Busy??(Active!=null?"Çalışıyor":Error!=null?"Kontrol gerekli":"Duruyor");
             public string Detail=>Error??"";
             public bool CanStart=>Busy==null&&Active==null;
@@ -51,15 +52,13 @@ namespace PCManager {
         UIElement BuildScpi(){
             simModel.ItemsSource=ScpiPlatform.Models;simModel.SelectedIndex=0;
             var panel=Section();
-            panel.Children.Add(Note("Farklı IPv4:port adreslerinde birden fazla model çalıştır. Her satırı ayrı yönet. Uygulama kapansa da başlattığın sunucular çalışır."));
+            panel.Children.Add(Note("Modelini seç, sunucuyu ekle ve başlat. Program boş portu otomatik seçer; aynı IP ile birden fazla cihaz çalışabilir."));
             var fields=new WrapPanel();
-            AddScpiField(fields,"Sunucu adı",simName,145);
+            AddScpiField(fields,"Sunucu adı (isteğe bağlı)",simName,155);
             AddScpiField(fields,"Keysight modeli",simModel,190);
-            AddScpiField(fields,"Yerel IPv4",simIp,115);
-            AddScpiField(fields,"TCP portu",simPort,75);
             AddServerIpOptions(fields,panel);
             var actions=Buttons();panel.Children.Add(actions);
-            Add(actions,"Yeni sunucu",async (s,e)=>await SaveScpi(true));
+            Add(actions,"Sunucu ekle ve başlat",async (s,e)=>await SaveScpi(true)).Tag="primary";
             simSave=Add(actions,"Seçiliyi kaydet",async (s,e)=>await SaveScpi(false));
             simRemove=Add(actions,"Seçiliyi sil",async (s,e)=>await RemoveScpi());
             Add(actions,"Listeyi yenile",async (s,e)=>{await RefreshServerIpOptions();await LoadScpi();});
@@ -73,7 +72,7 @@ namespace PCManager {
             ScpiAutomationName(simList,"Keysight sunucuları");
             panel.Children.Add(simList);
             var copyActions=Buttons();panel.Children.Add(copyActions);
-            simCopyIp=Add(copyActions,"IP kopyala",async(s,e)=>await CopyScpiAddress(0));
+            simCopyIp=Add(copyActions,"Yalnız IP kopyala",async(s,e)=>await CopyScpiAddress(0));
             simCopyEndpoint=Add(copyActions,"IP:Port kopyala",async(s,e)=>await CopyScpiAddress(1));
             simCopyVisa=Add(copyActions,"VISA adresini kopyala",async(s,e)=>await CopyScpiAddress(2));
             simCopyEndpoint.ToolTip="Örnek: 127.0.0.3:5025";
@@ -82,6 +81,8 @@ namespace PCManager {
             panel.Children.Add(simSummary);
             panel.Children.Add(simNetworkHint);
             var diagnostics=Buttons();panel.Children.Add(diagnostics);
+            directScpiSelected=Add(diagnostics,"Seçili cihaza bağlan",async(s,e)=>await ConnectSelectedScpi());
+            directScpiSelected.Tag="primary";
             simProbe=Add(diagnostics,"Bağlantıyı test et (*IDN?)",async (s,e)=>await ProbeSelectedScpi());
             panel.Children.Add(simLastTest);
             panel.Children.Add(BuildDirectScpi());
@@ -133,9 +134,9 @@ namespace PCManager {
             if(row!=null){
                 var value=row.Profile.Configuration;
                 simName.Text=row.Profile.Name;simModel.SelectedItem=value.Model;
-                simIp.Text=value.Host;simFixedPort.IsChecked=value.Port==ScpiIpClient.DefaultPort;
-                simPort.Text=value.Port.ToString(CultureInfo.InvariantCulture);
-                if(directClient==null&&!directBusy&&value.Port==ScpiIpClient.DefaultPort)directScpiHost.Text=value.Host;
+                simIp.Text=value.Host;localScpiAddresses.SelectedItem=value.Host;
+                simAutoPort.IsChecked=value.AutoPort;
+                simPort.Text=(value.AutoPort?ScpiIpClient.DefaultPort:value.Port).ToString(CultureInfo.InvariantCulture);
             }
             simTraffic.Text="";simCopyNotice.Text="";RenderScpiSelection();
         }
@@ -146,22 +147,28 @@ namespace PCManager {
             simTrafficTitle.Text=row==null?"Mesaj takibi: listeden bir sunucu seç.":"Mesaj takibi · "+row.Name;
             bool running=row?.Active!=null&&row.Busy==null;
             if(simProbe!=null)simProbe.IsEnabled=running&&!row.Testing;
-            if(simCopyEndpoint!=null)simCopyEndpoint.IsEnabled=row!=null;
+            bool hasEndpoint=row!=null&&(row.Active!=null||!row.Profile.Configuration.AutoPort)&&row.Busy==null;
+            if(simCopyEndpoint!=null)simCopyEndpoint.IsEnabled=hasEndpoint;
             if(simCopyIp!=null)simCopyIp.IsEnabled=row!=null;
-            if(simCopyVisa!=null)simCopyVisa.IsEnabled=row!=null;
+            if(simCopyVisa!=null)simCopyVisa.IsEnabled=hasEndpoint;
+            RenderDirectScpi();
             simLastTest.Text=row?.TestResult??"";
             if(row==null){
-                simSummary.Text=simRows.Count==0?"Henüz sunucu yok. Model, IP ve portu seçip Yeni sunucu’ya bas.":"";
+                simSummary.Text=simRows.Count==0?"Henüz sunucu yok. Bir model seç ve Sunucu ekle ve başlat’a bas.":"";
                 simNetworkHint.Text="";return;
             }
             var endpoint=row.Active??row.Profile.Configuration;
+            if(endpoint.AutoPort){
+                simSummary.Text="Seçili: "+row.Name+" · "+endpoint.Model.Id+" · "+row.State+
+                    (row.Error==null?"":"\n"+row.Error)+"\nBaşlatınca port ve kopyalanabilir adres burada görünür.";
+                simNetworkHint.Text="";return;
+            }
             var target=ScpiEndpoint(endpoint);
             simSummary.Text="Seçili sunucu: "+target+"  ·  "+endpoint.Model.Id+"  ·  "+row.State+
                 (row.Error==null?"":"\n"+row.Error)+"\nVISA: "+ScpiVisa(endpoint);
             simNetworkHint.Text=System.Net.IPAddress.IsLoopback(System.Net.IPAddress.Parse(endpoint.Host))
-                ?"Bu 127.x.x.x adresi yalnızca bu bilgisayarda çalışır. Bağlantı hedefi "+target+
-                  "; istemcinin kaynak adresi 127.0.0.1 olarak görünse bile hedef değişmez."
-                :"Ağdaki istemciler bağlantı hedefi olarak "+target+" adresini kullanır. Kaynak adres istemciye aittir.";
+                ?"Bu adres yalnızca bu bilgisayarda çalışır. Başka bir bilgisayardan bağlanmak için etkin ağ IP’sini seç."
+                :"Başka bir bilgisayarda IP:Port veya VISA adresini kullan; tek başına IP cihazı ayırt etmez.";
         }
         static string ScpiEndpoint(ScpiState value)=>value.Host+":"+value.Port.ToString(CultureInfo.InvariantCulture);
         static string ScpiVisa(ScpiState value)=>"TCPIP0::"+value.Host+"::"+value.Port.ToString(CultureInfo.InvariantCulture)+"::SOCKET";
@@ -169,6 +176,7 @@ namespace PCManager {
             var row=SimSelection;
             if(row==null)return;
             var endpoint=row.Active??row.Profile.Configuration;
+            if(format!=0&&endpoint.AutoPort)return;
             var address=format==2?ScpiVisa(endpoint):format==1?ScpiEndpoint(endpoint):endpoint.Host;
             for(int attempt=0;attempt<3;attempt++){
                 try{
@@ -222,19 +230,34 @@ namespace PCManager {
             }catch(Exception e){simNotification.Text="Sunucu listesi okunamadı: "+e.Message;}
             finally{simPolling=false;}
         }
+        string NewScpiName(string name,string model){
+            string root=string.IsNullOrWhiteSpace(name)?model:name.Trim();
+            var occupied=new HashSet<string>(simRows.Select(r=>r.Name),StringComparer.OrdinalIgnoreCase);
+            if(!occupied.Contains(root))return root;
+            for(int i=2;;i++){
+                var suffix=" ("+i.ToString(CultureInfo.InvariantCulture)+")";
+                var candidate=root.Substring(0,Math.Min(root.Length,64-suffix.Length)).TrimEnd()+suffix;
+                if(!occupied.Contains(candidate))return candidate;
+            }
+        }
         async Task SaveScpi(bool add){
             if(simSaving)return;
             if(!simLoaded){await LoadScpi();if(!simLoaded){simNotification.Text="Liste okunmadan sunucu kaydedilemez.";return;}}
+            if(simSaving)return;
             var row=add?null:SimSelection;
             if(!add&&(row==null||row.Busy!=null||row.Active!=null))return;
             ScpiProfile profile;
             try{
-                profile=ScpiPlatform.Profile(row?.Profile.Id??Guid.NewGuid(),simName.Text,simIp.Text,
-                    simFixedPort.IsChecked==true?ScpiIpClient.DefaultPort.ToString(CultureInfo.InvariantCulture):simPort.Text,(simModel.SelectedItem as ScpiModel)?.Id);
-                if(simRows.Any(x=>x!=row&&x.Profile.Configuration.Host==profile.Configuration.Host&&x.Profile.Configuration.Port==profile.Configuration.Port))
-                    throw new InvalidOperationException("Bu IPv4 ve TCP portu zaten listede. Aynı adres için başka bir port seç.");
+                var model=(simModel.SelectedItem as ScpiModel)?.Id;
+                var chosenName=add?NewScpiName(simName.Text,model??"Sunucu"):simName.Text;
+                profile=ScpiPlatform.Profile(row?.Profile.Id??Guid.NewGuid(),chosenName,simIp.Text,
+                    add||simAutoPort.IsChecked==true?"0":simPort.Text,model);
+                if(!profile.Configuration.AutoPort&&simRows.Any(x=>x!=row&&
+                    (x.Profile.Configuration.Host==profile.Configuration.Host&&x.Profile.Configuration.Port==profile.Configuration.Port||
+                     x.Active?.Host==profile.Configuration.Host&&x.Active.Port==profile.Configuration.Port)))
+                    throw new InvalidOperationException("Bu IP ve port zaten kullanımda. Portu otomatik seç’i aç.");
             }catch(Exception e){simNotification.Text=e.Message;return;}
-            simSaving=true;
+            simSaving=true;bool saved=false;
             if(row!=null){row.Revision++;row.Busy="Kaydediliyor…";row.Notify();}
             RenderScpiSelection();
             try{
@@ -247,9 +270,10 @@ namespace PCManager {
                 if(row==null){row=new ScpiRow(profile);simRows.Add(row);}
                 else row.Replace(profile);
                 row.Error=null;simList.SelectedItem=row;
-                simNotification.Text="Sunucu yapılandırması kaydedildi.";
+                simNotification.Text="Sunucu yapılandırması kaydedildi.";saved=true;
             }catch(Exception e){simNotification.Text="Kaydedilemedi: "+e.Message;}
             finally{if(row!=null){row.Busy=null;row.Notify();}simSaving=false;RenderScpiSelection();}
+            if(saved&&add&&!closing)await ChangeScpi(row,false);
         }
         async Task RemoveScpi(){
             var row=SimSelection;

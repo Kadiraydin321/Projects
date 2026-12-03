@@ -23,6 +23,7 @@ namespace PCManager {
     internal sealed class ScpiState {
         internal string Host {get;}
         internal int Port {get;}
+        internal bool AutoPort=>Port==0;
         internal ScpiModel Model {get;}
         internal ScpiState(string host,int port,ScpiModel model){Host=host;Port=port;Model=model;}
         internal string Serialize()=>Host+"\t"+Port.ToString(CultureInfo.InvariantCulture)+"\t"+Model.Id;
@@ -43,14 +44,14 @@ namespace PCManager {
             new[]{"N9000B","N9010B","N9020A","N9020B","N9030B","N9038A","N9320B"},
             new[]{"N5171B","N5172B","N5181B","N5182B","E8257D","33500B","N5166B"}
         }.SelectMany((group,i)=>group.Select(model=>new ScpiModel(model,(ScpiModel.Family)i))).ToArray());
-        internal static ScpiState Validate(string ip,string port,string model){
+        internal static ScpiState Validate(string ip,string port,string model,bool allowAuto=false){
             ip=(ip??"").Trim();port=(port??"").Trim();
             var octets=ip.Split('.');
             if(octets.Length!=4||octets.Any(o=>o.Length<1||o.Length>3||o.Any(c=>c<'0'||c>'9')||!byte.TryParse(o,NumberStyles.None,Invariant,out _)))
                 throw new ArgumentException("Dört parçalı bir IPv4 adresi gir (ör. 127.0.0.1).");
             var bytes=octets.Select(x=>byte.Parse(x,Invariant)).ToArray();
             if(bytes[0]==0||bytes[0]>=224)throw new ArgumentException("Bu bilgisayara ait belirli bir IPv4 adresi gir. Tüm arayüzlere yayın yapılmaz.");
-            if(!int.TryParse(port,NumberStyles.None,Invariant,out var n)||n<1||n>65535)throw new ArgumentException("TCP portu 1–65535 arasında olmalı.");
+            if(!int.TryParse(port,NumberStyles.None,Invariant,out var n)||n<(allowAuto?0:1)||n>65535)throw new ArgumentException("TCP portu 1–65535 arasında olmalı.");
             var instrument=Models.FirstOrDefault(x=>string.Equals(x.Id,model,StringComparison.OrdinalIgnoreCase));
             if(instrument==null)throw new ArgumentException("Listeden bir Keysight modeli seç.");
             return new ScpiState(new IPAddress(bytes).ToString(),n,instrument);
@@ -65,7 +66,7 @@ namespace PCManager {
         internal static ScpiProfile Profile(Guid id,string name,string ip,string port,string model){
             name=(name??"").Trim();
             if(name.Length>64||name.Any(char.IsControl))throw new ArgumentException("Sunucu adı en fazla 64 karakter olmalı ve kontrol karakteri içermemeli.");
-            var config=Validate(ip,port,model);
+            var config=Validate(ip,port,model,true);
             return new ScpiProfile(id,name.Length==0?config.Model.Id:name,config);
         }
         internal static IReadOnlyList<ScpiProfile> LoadProfiles(){
@@ -92,6 +93,7 @@ namespace PCManager {
             internal string Prefix {get;}
             internal string Folder {get;}
             internal string StateFile=>Path.Combine(Folder,Prefix.Substring(6)+"-status.txt");
+            internal string LastPortFile=>Path.Combine(Folder,Prefix.Substring(6)+"-port.txt");
             internal string LogFile=>Path.Combine(Folder,Prefix.Substring(6)+"-trafik.txt");
             internal string Handshake(Guid nonce)=>Path.Combine(Folder,Prefix.Substring(6)+"-"+nonce.ToString("N")+".tmp");
             internal Scope(Guid id){
@@ -140,6 +142,23 @@ namespace PCManager {
             if(string.IsNullOrWhiteSpace(exe)||!File.Exists(exe))throw new IOException("PC Manager çalıştırılabilir dosyası bulunamadı.");
             return exe;
         }
+        static int LastPort(Scope scope,string host){
+            try{
+                var parts=ReadSmall(scope.LastPortFile,90).Split('\t');
+                if(parts.Length==2&&parts[0]==host&&int.TryParse(parts[1],NumberStyles.None,Invariant,out int port)&&port>0&&port<=65535)
+                    return port;
+            }catch(IOException){}catch(UnauthorizedAccessException){}catch(DecoderFallbackException){}
+            return 0;
+        }
+        static IEnumerable<int> OtherProfilePorts(Guid own,string host){
+            IReadOnlyList<ScpiProfile> profiles;
+            try{profiles=LoadProfiles();}
+            catch(IOException){return Array.Empty<int>();}
+            catch(UnauthorizedAccessException){return Array.Empty<int>();}
+            catch(ArgumentException){return Array.Empty<int>();}
+            return profiles.Where(p=>p.Id!=own&&p.Configuration.Host==host)
+                .Select(p=>p.Configuration.AutoPort?LastPort(new Scope(p.Id),host):p.Configuration.Port).Where(p=>p>0);
+        }
         internal static ScpiState Start(Guid id,ScpiState state){
             var scope=new Scope(id);
             var running=Status(scope);
@@ -157,7 +176,8 @@ namespace PCManager {
                             var signal=ReadSmall(signalFile);
                             if(signal=="OK"){
                                 var current=Status(scope);
-                                if(current!=null && current.Serialize()==state.Serialize())return current;
+                                if(current!=null&&current.Host==state.Host&&current.Model.Id==state.Model.Id&&
+                                    (state.AutoPort?current.Port>0:current.Port==state.Port))return current;
                                 throw new IOException("Sunucu başladı ancak durum doğrulanamadı.");
                             }
                             throw new IOException(signal.StartsWith("ERR\n",StringComparison.Ordinal)?signal.Substring(4):"Sunucunun başlatma yanıtı okunamadı.");
@@ -193,7 +213,8 @@ namespace PCManager {
         static string StartError(Exception error,ScpiState state){
             var socket=error as SocketException;
             if(socket?.SocketErrorCode==SocketError.AddressAlreadyInUse||socket?.SocketErrorCode==SocketError.AccessDenied)
-                return "TCP portu "+state.Port+" kullanımda veya Windows tarafından ayrılmış. Başka bir port seç.";
+                return state.AutoPort?"Windows bu IP üzerinde otomatik bir port açamadı. Farklı bir yerel IP seç veya yöneticiye danış.":
+                    "TCP portu "+state.Port+" kullanımda veya Windows tarafından ayrılmış. Otomatik portu açıp yeniden dene.";
             if(socket?.SocketErrorCode==SocketError.AddressNotAvailable)
                 return "IP adresi bu bilgisayara ait değil veya ağ bağdaştırıcısı etkin değil: "+state.Host;
             return error.Message;
@@ -205,17 +226,24 @@ namespace PCManager {
             ScpiState state=null;bool announced=false;
             try{
                 Directory.CreateDirectory(scope.Folder);
-                state=Validate(args[0],args[1],args[2]);
+                state=Validate(args[0],args[1],args[2],true);
                 using(var gate=new Mutex(true,scope.Name("single"),out var owns)){
                     if(!owns)throw new InvalidOperationException("Bir SCPI sunucusu zaten çalışıyor veya başlıyor.");
                     try{
                         using(var stop=new EventWaitHandle(false,EventResetMode.ManualReset,scope.Name("stop")))
                         using(var ready=new EventWaitHandle(false,EventResetMode.ManualReset,scope.Name("ready"))){
                             stop.Reset();ready.Reset();
-                            var listener=new TcpListener(IPAddress.Parse(state.Host),state.Port);
+                            TcpListener listener=null;
                             try{
-                                listener.ExclusiveAddressUse=true;
-                                listener.Start(16);
+                                bool auto=state.AutoPort;
+                                var host=IPAddress.Parse(state.Host);
+                                listener=ScpiPortBinding.Start(host,state.Port,auto?LastPort(scope,state.Host):0,
+                                    auto?OtherProfilePorts(id,state.Host):null);
+                                if(auto){
+                                    state=new ScpiState(state.Host,((IPEndPoint)listener.LocalEndpoint).Port,state.Model);
+                                    try{WriteAtomic(scope.LastPortFile,state.Host+"\t"+state.Port.ToString(Invariant));}
+                                    catch(IOException){}catch(UnauthorizedAccessException){}
+                                }
                                 var instrument=new ScpiInstrument(state.Model);
                                 var log=new TrafficLog(scope.LogFile);
                                 log.Add("SUNUCU","Başladı: "+state.Model.Id+" · "+state.Host+":"+state.Port.ToString(Invariant));
@@ -224,7 +252,7 @@ namespace PCManager {
                                 WriteAtomic(handshake,"OK");announced=true;
                                 Serve(listener,instrument,stop,log.Add);
                                 log.Add("SUNUCU","Durduruldu.");
-                            }finally{ready.Reset();listener.Stop();TryDelete(scope.StateFile);}
+                            }finally{ready.Reset();listener?.Stop();TryDelete(scope.StateFile);}
                         }
                     }finally{gate.ReleaseMutex();}
                 }
@@ -269,7 +297,9 @@ namespace PCManager {
             }
         }
         internal static string Traffic(Guid id)=>TrafficLog.Tail(new Scope(id).LogFile);
-        internal static void DeleteSavedTraffic(Guid id)=>TryDelete(new Scope(id).LogFile);
+        internal static void DeleteSavedTraffic(Guid id){
+            var scope=new Scope(id);TryDelete(scope.LogFile);TryDelete(scope.LastPortFile);
+        }
         internal sealed class TrafficLog {
             const int Limit=131072, MaxLine=180;
             readonly string path;
