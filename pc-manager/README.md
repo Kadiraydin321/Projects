@@ -1,10 +1,10 @@
-# PC Manager v0.7.9
+# PC Manager v0.7.10
 
 Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.9-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.10-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
@@ -45,7 +45,7 @@ MAC adresleri cihaz doğrulamasında kalır. Windows Güvenlik Duvarı’nın st
 
 ## Arayüz
 
-Sağ üstte **Açık tema** ve **Koyu tema** var. Sol menü her ikisinde de aynı. Yüksek karşıtlık açıkken sistem renklerine öncelik verilir.
+Sağ üstteki **Tema** seçicisinde **Açık tema** ve **Koyu tema** var. Koyu temada sol menünün tüm yazı ve ikonları açık renktir. Uyarılar ve hatalar ilgili kutu veya işlemin altında kırmızı görünür; başarı ve ilerleme ayrı renktedir. Yüksek karşıtlık açıksa sistem renkleri ve “Uyarı/Hata” etiketleri kullanılır.
 
 ## Yönetici izni
 
@@ -59,7 +59,7 @@ Hız/dupleks değeri seçilen adaptörün kimliği doğrulandıktan sonra uygula
 
 Windows Güvenlik Duvarı düğmesi sadece **Özel ağ** profilini değiştirir. Genel ve etki alanı profillerine dokunmaz. Kapatmak ayrıca onay ister; Windows izni veya kurum politikası engellerse uyarı gösterilir. Ağ paylaşımı için güvenlik duvarını kapatmayın.
 
-**Yerel yönetici yap…** yalnızca doğrulanabilen standart oturum hesabı için etkinleşir. Hedef hesap gösterilir; onaydan sonra Windows gerekirse mevcut bir yönetici hesabıyla UAC onayı ister. Mevcut yönetici yetkisi olmadan işlem yapılamaz. Kurum bilgisayarlarında yalnızca BT izniyle kullan. Uygulama parola istemez veya saklamaz. Bu işlem hesabı yalnızca bu bilgisayarın yerel Yöneticiler grubuna ekler. Yetki, Windows oturumu kapatılıp tekrar açıldığında kullanılabilir; uygulama oturumu kendiliğinden kapatmaz.
+**Yerel yönetici yap…** yalnızca doğrulanabilen standart oturum hesabı için görünür. Hesap zaten yöneticiyse veya doğrulanamadıysa gizlenir. Hedef hesap gösterilir; onaydan sonra Windows gerekirse mevcut bir yönetici hesabıyla UAC onayı ister. Mevcut yönetici yetkisi olmadan işlem yapılamaz. Kurum bilgisayarlarında yalnızca BT izniyle kullan. Uygulama parola istemez veya saklamaz. Bu işlem hesabı yalnızca bu bilgisayarın yerel Yöneticiler grubuna ekler. Yetki, Windows oturumu kapatılıp tekrar açıldığında kullanılabilir; uygulama oturumu kendiliğinden kapatmaz.
 
 ## Karşılaştırma
 
@@ -93,3 +93,5 @@ Cihaz izleme ve kural planı testleri için `dotnet run --project tests/DevicePi
 5. Karşılaştırmada iki dosyayı birlikte bırak, iki bilgi kartını kontrol et. Klasör seçicide bir yerel yol ve varsa izninin olduğu bir UNC yolunu adres çubuğuna yapıştır.
 6. İki bilgisayarda özel ağ paylaşımını başlat ve küçük bir deneme dosyası gönder. İlk isteği reddet, ikinciyi kabul et. Aynı adlı dosyayı tekrar gönderdiğinde ilki korunmalı.
 7. Dashboard’u aç; CPU’nun ikinci ölçümle dolduğunu, aktif IP’lerin düzenlenemediğini ve RDP ifadesinin yerel durumu yansıttığını kontrol et.
+8. Cihaz İzleme’de şablon adı gir, desen olarak `192.168.y.y` yaz ve kaydetmeyi dene. Uyarı kırmızı ve desen kutusunun altında olmalı. `192.168.x.x` yazınca uyarı temizlenmeli. Koyu temada seçili olmayan sol menü yazı ve ikonları da görünür olmalı.
+9. Genel bakış’ta bir yönetici hesabı ile **Yerel yönetici yap…** görünmemeli. Doğrulanmış standart hesapta görünmeli. Sağ üstte uygulama zaten yönetici iznine sahipse pasif düğme yerine durum etiketi görünmeli.

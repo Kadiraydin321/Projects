@@ -18,7 +18,8 @@ namespace PCManager {
         readonly TextBox pingFilter=new TextBox{MinWidth=210};
         readonly TextBlock pingTotal=new TextBlock(),pingOnline=new TextBlock(),pingNoReply=new TextBlock(),pingPending=new TextBlock();
         readonly TextBlock pingVisibility=new TextBlock{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(10,0,0,0)};
-        readonly TextBlock pingMsg=new TextBlock {TextWrapping=TextWrapping.Wrap};
+        readonly InlineNotice pingMsg=new InlineNotice(), deviceAddNotice=new InlineNotice(),
+            deviceNameNotice=new InlineNotice(), deviceIpNotice=new InlineNotice(), deviceMacNotice=new InlineNotice();
         readonly TextBlock selectedDeviceCount=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,4,0,0)};
         readonly TextBlock pingRunLabel=new TextBlock{VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap};
         readonly DevicePingRun<Device> pingRun=new DevicePingRun<Device>();
@@ -39,12 +40,17 @@ namespace PCManager {
             var fields=new WrapPanel();
             foreach(var pair in new[]{Tuple.Create("Cihaz adı",name,174.0),Tuple.Create("IPv4",address,145.0),Tuple.Create("MAC (isteğe bağlı)",mac,162.0)}){
                 var x=new StackPanel {Width=pair.Item3,Margin=new Thickness(0,0,8,0)};
-                Field(x,pair.Item1,pair.Item2);fields.Children.Add(x);
+                Field(x,pair.Item1,pair.Item2);
+                var notice=pair.Item2==name?deviceNameNotice:pair.Item2==address?deviceIpNotice:deviceMacNotice;
+                x.Children.Add(notice);notice.ClearOnEdit(pair.Item2);fields.Children.Add(x);
+                pair.Item2.TextChanged+=(s,e)=>deviceAddNotice.Text="";
             }
             head.Children.Add(fields);
             head.Children.Add(BuildDevicePackagePanel());
+            var addDevice=Buttons();
+            Add(addDevice,"Ekle",(s,e)=>AddDevice());
+            head.Children.Add(addDevice);head.Children.Add(deviceAddNotice);
             var bp=Buttons();head.Children.Add(bp);
-            Add(bp,"Ekle",(s,e)=>AddDevice());
             var all=Add(bp,"Hepsini seç",(s,e)=>SelectDeviceRows(true));
             all.ToolTip="Filtreye bakmadan tüm kayıtlı cihazları işaretler.";
             Add(bp,"Seçimi kaldır",(s,e)=>SelectDeviceRows(false));
@@ -52,7 +58,7 @@ namespace PCManager {
             pingSelected.Tag="primary";
             pingSelected.ToolTip="Sürekli izlemeyi açmadan işaretli cihazlara tek seferde 4 ping gönderir.";
             deviceRemove=Add(bp,"İşaretlileri sil",(s,e)=>RemoveCheckedDevices());
-            head.Children.Add(selectedDeviceCount);
+            head.Children.Add(selectedDeviceCount);head.Children.Add(pingMsg);
             var monitor=Buttons();
             pingToggle=Add(monitor,"Ping’i başlat",(s,e)=>ToggleDevicePing());
             monitor.Children.Add(pingRunLabel);
@@ -68,7 +74,10 @@ namespace PCManager {
             pingFilter.TextChanged+=(s,e)=>RefreshPingView();
             head.Children.Add(searchBar);
             head.Children.Add(Note("İşaretli cihazlara, sürekli izleme duruyorken de tek seferlik 4 ping gönderebilirsin."));
-            head.Children.Add(pingMsg);DockPanel.SetDock(head,Dock.Top);panel.Children.Add(head);panel.Children.Add(devices);
+            var form=new ScrollViewer{Content=head,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,MaxHeight=490};
+            panel.SizeChanged+=(s,e)=>form.MaxHeight=Math.Max(145,panel.ActualHeight-138);
+            DockPanel.SetDock(form,Dock.Top);panel.Children.Add(form);panel.Children.Add(devices);
             var template=new DataTemplate(typeof(Device));
             var checkbox=new FrameworkElementFactory(typeof(CheckBox));
             checkbox.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center);
@@ -146,20 +155,30 @@ namespace PCManager {
             var list=cfg.Devices.Where(d=>d.IsChecked).ToList();if(list.Count==0)return;
             if(MessageBox.Show(this,list.Count+" işaretli cihaz listeden silinsin mi?",Title,
                 MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            foreach(var d in list){d.PropertyChanged-=DeviceChanged;cfg.Devices.Remove(d);}RefreshDevices();SaveConfig(pingMsg);
+            foreach(var d in list){d.PropertyChanged-=DeviceChanged;cfg.Devices.Remove(d);}RefreshDevices();
+            pingMsg.Success(list.Count+" cihaz silindi.");SaveConfig(pingMsg);
         }
         void AddDevice(){
+            deviceAddNotice.Text=deviceNameNotice.Text=deviceIpNotice.Text=deviceMacNotice.Text="";
             string raw=address.Text;
             if(CurrentDeviceTemplate!=null&&!TryTemplateAddress(out raw)){
-                pingMsg.Text="Şablondaki x kutularına 0–255 arasında değer gir.";return;
+                ShowMissingTemplateOctet();return;
             }
-            if(!DevicePackage.TryDevice(name.Text,raw,mac.Text,out var d,out string error)){pingMsg.Text=error;return;}
-            if(cfg.Devices.Count>=DevicePackage.MaxDevices){pingMsg.Text="En fazla "+DevicePackage.MaxDevices+" cihaz eklenebilir.";return;}
+            if(!DevicePackage.TryAddress(raw,out _)){deviceIpNotice.FieldError(address,"Geçerli bir IPv4 adresi yaz. Örnek: 192.168.1.25.");return;}
+            if(!DevicePackage.TryDevice(name.Text,raw,"",out _,out string nameError)){
+                deviceNameNotice.FieldError(name,nameError);return;
+            }
+            if(!DevicePackage.TryDevice(name.Text,raw,mac.Text,out var d,out string error)){
+                deviceMacNotice.FieldError(mac,error);return;
+            }
+            if(cfg.Devices.Count>=DevicePackage.MaxDevices){deviceAddNotice.Warn("En fazla "+DevicePackage.MaxDevices+" cihaz eklenebilir.");return;}
             if(cfg.Devices.Any(x=>DevicePackage.TryAddress(x.Address,out var prior)&&prior==d.Address)){
-                pingMsg.Text="Bu IPv4 listede var.";return;
+                deviceIpNotice.Error("Bu IPv4 zaten listede.");
+                if(!address.IsReadOnly)address.Focus();
+                deviceIpNotice.BringIntoView();return;
             }
             // Manual adds keep the existing checkbox behavior; imports never check rows.
-            d.IsChecked=true;d.PropertyChanged+=DeviceChanged;cfg.Devices.Add(d);RefreshDevices();pingMsg.Text="";SaveConfig(pingMsg);
+            d.IsChecked=true;d.PropertyChanged+=DeviceChanged;cfg.Devices.Add(d);RefreshDevices();deviceAddNotice.Success("Cihaz eklendi: "+d.Name);SaveConfig(deviceAddNotice);
             QueueNewPingDevices(new[]{d});
         }
         void RefreshDevices(){
@@ -221,7 +240,7 @@ namespace PCManager {
             if(closing||manualPing.Active)return;
             var selected=new Queue<Device>(manualPing.Begin(cfg.Devices.Where(d=>d.IsChecked)));
             int total=selected.Count;
-            if(total==0){pingMsg.Text="İşaretli cihaz yok.";return;}
+            if(total==0){pingMsg.Warn("Ping göndermek için en az bir cihazı işaretle.");return;}
             int ok=0,sent=0,errors=0;
             UpdateDeviceSelection();pingMsg.Text=total+" cihaz için tek seferlik 4 ping gönderiliyor…";
             Func<Task> worker=async()=>{
@@ -241,9 +260,12 @@ namespace PCManager {
             try{await Task.WhenAll(Enumerable.Range(0,Math.Min(4,total)).Select(_=>worker()));}
             finally{
                 manualPing.End();UpdateDeviceSelection();
-                if(!closing)
-                    pingMsg.Text=sent==0&&errors==0?"Ölçülecek cihaz kalmadı.":"Tek seferlik ping: "+ok+"/"+sent+" yanıt"+
-                        (errors>0?" · "+errors+" cihaz ölçülemedi.":".");
+                if(!closing){
+                    string result="Tek seferlik ping: "+ok+"/"+sent+" yanıt";
+                    if(errors>0)pingMsg.Warn(result+" · "+errors+" cihaz ölçülemedi.");
+                    else if(sent==0)pingMsg.Warn("Ölçülecek cihaz kalmadı.");
+                    else pingMsg.Text=result+".";
+                }
             }
         }
         async Task<PingCheck> ProbeDevice(Device d,int count,Func<bool> allow){

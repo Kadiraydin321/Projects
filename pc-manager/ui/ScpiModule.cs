@@ -37,14 +37,15 @@ namespace PCManager {
         readonly TextBox simTraffic=new TextBox{FontFamily=new FontFamily("Consolas"),IsReadOnly=true,AcceptsReturn=true,
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,Height=155};
         readonly CheckBox simFollow=new CheckBox{Content="Sona otomatik kaydır",IsChecked=true,Margin=new Thickness(0,0,0,6)};
-        readonly TextBlock simSummary=Note(""),simNotification=Note(""),simTrafficTitle=Note(""),simLastTest=Note(""),
+        readonly TextBlock simTrafficTitle=Note(""),
             simCount=Note(""),simPageStatus=Note("");
         readonly DispatcherTimer simLogTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(600)};
         DataGrid simList;
         Button simAdd,simRemove,simProbe,simCopyVisa,simPrevious,simNext;
         WrapPanel simPagination;
         Expander simDiagnostics;
-        readonly TextBlock simCopyNotice=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5,0,0,0),VerticalAlignment=VerticalAlignment.Center};
+        readonly InlineNotice simSummary=new InlineNotice(),simNotification=new InlineNotice(),simManagement=new InlineNotice(),
+            simCopyNotice=new InlineNotice(),simLastTest=new InlineNotice();
         bool simLoaded,simPolling,simSaving,simReadingTraffic;
         int simPage;
         ScpiRow SimSelection=>simList?.SelectedItem as ScpiRow;
@@ -83,11 +84,12 @@ namespace PCManager {
             FieldInto(copy,"Seçili cihazın VISA adresi",simVisaAddress);
             simCopyVisa=Add(copy,"VISA adresini kopyala",async(s,e)=>await CopyScpiVisa());
             simCopyVisa.Tag="primary";
-            copy.Children.Add(simCopyNotice);
+            panel.Children.Add(simCopyNotice);
             panel.Children.Add(simSummary);
             var manage=Buttons();panel.Children.Add(manage);
             simRemove=Add(manage,"Seçili cihazı kaldır",async(s,e)=>await RemoveScpi());
             Add(manage,"Listeyi yenile",async(s,e)=>await LoadScpi(true));
+            panel.Children.Add(simManagement);
 
             var diagnostics=new StackPanel{Margin=new Thickness(0,6,0,0)};
             var diagnosticActions=Buttons();diagnostics.Children.Add(diagnosticActions);
@@ -116,6 +118,8 @@ namespace PCManager {
             var list=ScpiPlatform.Models.Where(m=>query.Length==0||
                 m.ToString().IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
             simModel.ItemsSource=list;
+            if(list.Length==0)simNotification.Warn("Bu kodla eşleşen model yok. Örnek: N5222B.");
+            else simNotification.Text="";
             if(selected!=null&&list.Contains(selected))simModel.SelectedItem=selected;
             else if(list.Length>0)simModel.SelectedIndex=0;
             RenderScpiSelection();
@@ -165,11 +169,16 @@ namespace PCManager {
             simProbe.IsEnabled=active!=null&&row.Busy==null&&!row.Testing;
             var visa=active==null?"":ScpiVisa(active);
             if(simVisaAddress.Text!=visa){simVisaAddress.Text=visa;simCopyNotice.Text="";}
-            simSummary.Text=row==null?"":row.Error??(active==null?"VISA adresini görmek için cihazı başlat.":
-                active.Host==ScpiPlatform.LocalHost?"VISA adresi hazır. Aynı bilgisayardaki istemciye yapıştır.":
-                "Bu cihaz önceki ağ ayarıyla çalışıyor. Durdurup başlatınca yerelde açılır.");
+            if(row?.Error!=null)simSummary.Error(row.Name+": "+row.Error);
+            else if(active!=null&&active.Host!=ScpiPlatform.LocalHost)
+                simSummary.Warn("Bu cihaz önceki ağ ayarıyla çalışıyor. Durdurup başlatınca yerelde açılır.");
+            else simSummary.Text=row==null?"":active==null?"VISA adresini görmek için cihazı başlat.":
+                "VISA adresi hazır. Aynı bilgisayardaki istemciye yapıştır.";
             simTrafficTitle.Text=row==null?"Mesaj takibi: Bir cihaz seç.":"Mesaj takibi · "+row.Name;
-            simLastTest.Text=row?.TestResult??"";
+            var test=row?.TestResult??"";
+            if(test.StartsWith("Bağlantı testi başarısız:",StringComparison.Ordinal)||
+               test.StartsWith("Model uyuşmuyor:",StringComparison.Ordinal))simLastTest.Error(test);
+            else simLastTest.Text=test;
             RenderDirectScpi();
         }
         static string ScpiEndpoint(ScpiState value)=>value.Host+":"+value.Port.ToString(CultureInfo.InvariantCulture);
@@ -180,10 +189,10 @@ namespace PCManager {
             var address=ScpiVisa(endpoint);
             for(int attempt=0;attempt<3;attempt++){
                 if(closing||row!=SimSelection||row.Active?.Serialize()!=endpoint.Serialize())return;
-                try{Clipboard.SetDataObject(address,true);simCopyNotice.Text="VISA adresi kopyalandı.";return;}
+                try{Clipboard.SetDataObject(address,true);simCopyNotice.Success("VISA adresi kopyalandı.");return;}
                 catch(System.Runtime.InteropServices.ExternalException){if(attempt<2)await Task.Delay(65);}
             }
-            simCopyNotice.Text="Pano meşgul. Yeniden dene.";
+            simCopyNotice.Warn("Pano meşgul. Yeniden dene.");
         }
         async Task RefreshSelectedScpiTraffic(){
             var row=SimSelection;
@@ -214,7 +223,7 @@ namespace PCManager {
         Task LoadScpi()=>LoadScpi(false);
         async Task LoadScpi(bool reload){
             if(closing||simList==null||simPolling||simSaving)return;
-            simPolling=true;
+            simPolling=true;if(reload)simManagement.Text="Liste yenileniyor…";
             try{
                 if(!simLoaded||reload){
                     var profiles=await Task.Run(()=>ScpiPlatform.LoadProfiles());
@@ -237,8 +246,8 @@ namespace PCManager {
                     else if(result.Row.Error==null)result.Row.Error="Durum okunamadı: "+result.Error;
                     result.Row.Notify();
                 }
-                RenderScpiSelection();
-            }catch(Exception e){if(!closing)simNotification.Text="Cihaz listesi okunamadı: "+e.Message;}
+                RenderScpiSelection();if(reload)simManagement.Success("Cihaz listesi yenilendi.");
+            }catch(Exception e){if(!closing)simManagement.Error("Cihaz listesi okunamadı: "+e.Message);}
             finally{simPolling=false;}
         }
         async Task AddScpi(){
@@ -254,7 +263,7 @@ namespace PCManager {
                 if(closing)return;
                 row=new ScpiRow(profile);simRows.Add(row);simPage=0;
                 simNotification.Text="";RefreshVisibleScpi(row);
-            }catch(Exception e){if(!closing)simNotification.Text="Cihaz eklenemedi: "+e.Message;}
+            }catch(Exception e){if(!closing)simNotification.Error("Cihaz eklenemedi: "+e.Message);}
             finally{simSaving=false;if(!closing)RenderScpiSelection();}
             if(row!=null&&!closing)await ChangeScpi(row,false);
         }
@@ -266,8 +275,8 @@ namespace PCManager {
             row.Busy="Kaldırılıyor…";row.Revision++;row.Notify();simSaving=true;RenderScpiSelection();
             try{
                 await Task.Run(()=>{ScpiPlatform.RemoveProfile(row.Profile.Id);ScpiPlatform.DeleteSavedTraffic(row.Profile.Id);});
-                simRows.Remove(row);simNotification.Text="Cihaz kaldırıldı.";RefreshVisibleScpi();
-            }catch(Exception e){if(!closing)simNotification.Text="Cihaz kaldırılamadı: "+e.Message;}
+                simRows.Remove(row);simManagement.Success(row.Name+" kaldırıldı.");RefreshVisibleScpi();
+            }catch(Exception e){if(!closing)simManagement.Error(row.Name+" kaldırılamadı: "+e.Message);}
             finally{row.Busy=null;row.Notify();simSaving=false;if(!closing)RenderScpiSelection();}
         }
         async Task ChangeScpi(ScpiRow row,bool stop){

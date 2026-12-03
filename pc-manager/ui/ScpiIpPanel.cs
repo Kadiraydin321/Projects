@@ -12,7 +12,7 @@ namespace PCManager {
         readonly TextBox directScpiQuery=new TextBox{Text="*IDN?",MaxLength=4096,MinWidth=155,Width=225};
         readonly TextBox directScpiReply=new TextBox{IsReadOnly=true,AcceptsReturn=true,FontFamily=new FontFamily("Consolas"),
             TextWrapping=TextWrapping.Wrap,MinHeight=52,MaxHeight=148,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-        readonly TextBlock directScpiStatus=Note("Bağlı değil.");
+        readonly InlineNotice directScpiStatus=new InlineNotice("Bağlı değil."), directQueryNotice=new InlineNotice();
         Button directScpiSelected,directScpiStop,directScpiSend;
         Expander directScpiPanel;
         ScpiIpClient directClient;
@@ -25,7 +25,8 @@ namespace PCManager {
             FieldInto(queries,"SCPI sorgusu",directScpiQuery);
             directScpiSend=Add(queries,"Sorgula",async(s,e)=>await QueryDirectScpi());
             directScpiStop=Add(queries,"Bağlantıyı kapat",(s,e)=>DisconnectDirectScpi("Bağlantı kapatıldı."));
-            body.Children.Add(queries);body.Children.Add(directScpiReply);
+            body.Children.Add(queries);body.Children.Add(directQueryNotice);body.Children.Add(directScpiReply);
+            directQueryNotice.ClearOnEdit(directScpiQuery);
             directScpiQuery.KeyDown+=async(s,e)=>{if(e.Key==Key.Enter&&directScpiSend.IsEnabled){e.Handled=true;await QueryDirectScpi();}};
             Closed+=(s,e)=>directClient?.Dispose();
             directScpiPanel=new Expander{Header="SCPI sorgusu gönder",Content=body,Margin=new Thickness(0,9,0,7)};
@@ -42,7 +43,7 @@ namespace PCManager {
             if(directClient!=null)DisconnectDirectScpi("");
             directScpiPanel.IsExpanded=true;
             directBusy=true;directScpiStatus.Text="Bağlanılıyor: "+row.Name;
-            directScpiReply.Text="";RenderDirectScpi();
+            directScpiReply.Text="";directQueryNotice.Text="";RenderDirectScpi();
             try{
                 var connection=await Task.Run(()=>ScpiIpClient.Open(ScpiEndpoint(state),state.Model.Id));
                 if(closing){connection.Dispose();return;}
@@ -50,7 +51,7 @@ namespace PCManager {
                 directScpiStatus.Text="Bağlı: "+row.Name+" · "+ScpiEndpoint(state);
                 directScpiReply.Text=connection.Identity;
             }catch(Exception e)when(e is ArgumentException||e is InvalidDataException||e is IOException||e is SocketException||e is TimeoutException){
-                if(!closing)directScpiStatus.Text="Bağlanamadı: "+e.Message;
+                if(!closing)directScpiStatus.Error("Bağlanamadı: "+e.Message);
             }finally{directBusy=false;RenderDirectScpi();}
         }
         void RenderDirectScpi(){
@@ -69,7 +70,8 @@ namespace PCManager {
             var session=directClient;if(session==null||directBusy)return;
             string query;
             try{query=ScpiIpClient.ValidateQuery(directScpiQuery.Text);}
-            catch(ArgumentException e){directScpiStatus.Text=e.Message;return;}
+            catch(ArgumentException e){directQueryNotice.FieldError(directScpiQuery,e.Message);return;}
+            directQueryNotice.Text="";
             directBusy=true;RenderDirectScpi();
             try{
                 var reply=await Task.Run(()=>session.Query(query));
@@ -78,7 +80,7 @@ namespace PCManager {
                     directScpiReply.Text=reply.Length==0?"(Boş yanıt)":reply;
                 }
             }catch(Exception e)when(e is InvalidDataException||e is IOException||e is SocketException||e is TimeoutException||e is ObjectDisposedException){
-                if(!closing&&directClient==session)DisconnectDirectScpi("Bağlantı kapandı: "+e.Message);
+                if(!closing&&directClient==session){DisconnectDirectScpi("Bağlı değil.");directQueryNotice.Error("Sorgu tamamlanamadı, bağlantı kapandı: "+e.Message);}
             }finally{directBusy=false;RenderDirectScpi();}
         }
     }

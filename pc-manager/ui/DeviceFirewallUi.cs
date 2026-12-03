@@ -9,7 +9,7 @@ using System.Windows.Controls;
 namespace PCManager {
     sealed partial class Screen {
         Button deviceFirewallApply,deviceFirewallClear;
-        readonly TextBlock deviceFirewallMessage=new TextBlock{TextWrapping=TextWrapping.Wrap};
+        readonly InlineNotice deviceFirewallMessage=new InlineNotice();
         bool deviceFirewallBusy;
 
         UIElement BuildDeviceFirewallPanel(){
@@ -38,8 +38,8 @@ namespace PCManager {
             // Snapshot the actual device list, not the visible or checked rows.
             var addresses=DeviceFirewallPlan.Normalize(cfg.Devices.Select(d=>d.Address),out int skipped);
             if(!clear&&(addresses.Length==0||addresses.Length>DeviceFirewallPlan.Limit)){
-                deviceFirewallMessage.Text=addresses.Length==0?"Listede kurala eklenebilecek IPv4 adresi yok.":
-                    "Tek işlemde en fazla "+DeviceFirewallPlan.Limit+" farklı IPv4 eklenebilir.";
+                deviceFirewallMessage.Warn(addresses.Length==0?"Listede kurala eklenebilecek IPv4 adresi yok.":
+                    "Tek işlemde en fazla "+DeviceFirewallPlan.Limit+" farklı IPv4 eklenebilir.");
                 return;
             }
             int withMac=cfg.Devices.Count(d=>!string.IsNullOrWhiteSpace(d.Mac));
@@ -70,26 +70,26 @@ namespace PCManager {
                 });
                 switch(code){
                     case DeviceFirewall.Done:
-                        deviceFirewallMessage.Text=clear?"Cihaz İzleme izinleri kaldırıldı.":
+                        deviceFirewallMessage.Success(clear?"Cihaz İzleme izinleri kaldırıldı.":
                             addresses.Length+" IPv4 için Özel ağ izinleri kaydedildi. MAC adresleri eklenmedi."+
-                            (skipped>0?" "+skipped+" kayıt atlandı.":"");break;
+                            (skipped>0?" "+skipped+" kayıt atlandı.":""));break;
                     case DeviceFirewall.NoAdmin:
-                        deviceFirewallMessage.Text="Değişiklik yapılamadı. Windows yönetici izni gerekiyor.";break;
+                        deviceFirewallMessage.Error("Değişiklik yapılamadı. Windows yönetici izni gerekiyor.");break;
                     case DeviceFirewall.Managed:
-                        deviceFirewallMessage.Text="Değişiklik yapılamadı. Windows izinleri veya kurumun güvenlik duvarı ilkesi engelliyor.";break;
+                        deviceFirewallMessage.Error("Değişiklik yapılamadı. Windows izinleri veya kurumun güvenlik duvarı ilkesi engelliyor.");break;
                     case DeviceFirewall.Partial:
-                        deviceFirewallMessage.Text="İşlem tamamlanmadı ve önceki durum doğrulanamadı. Windows Güvenlik Duvarı’ndaki PC Manager Cihaz İzleme kurallarını kontrol et.";break;
+                        deviceFirewallMessage.Error("İşlem tamamlanmadı ve önceki durum doğrulanamadı. Windows Güvenlik Duvarı’ndaki PC Manager Cihaz İzleme kurallarını kontrol et.");break;
                     case DeviceFirewall.Conflict:
-                        deviceFirewallMessage.Text="Aynı adlı bir kural değiştirilmiş veya başka bir kurala ait. Güvenlik duvarını kontrol et.";break;
+                        deviceFirewallMessage.Error("Aynı adlı bir kural değiştirilmiş veya başka bir kurala ait. Güvenlik duvarını kontrol et.");break;
                     case DeviceFirewall.Busy:
-                        deviceFirewallMessage.Text="Başka bir kural işlemi çalışıyor. Tamamlanınca tekrar dene.";break;
+                        deviceFirewallMessage.Warn("Başka bir kural işlemi çalışıyor. Tamamlanınca tekrar dene.");break;
                     default:
-                        deviceFirewallMessage.Text="İşlem tamamlanmadı. Windows Güvenlik Duvarı hizmetini ve ayarlarını kontrol et.";break;
+                        deviceFirewallMessage.Error("İşlem tamamlanmadı. Windows Güvenlik Duvarı hizmetini ve ayarlarını kontrol et.");break;
                 }
             }catch(Win32Exception ex) when(ex.NativeErrorCode==1223){
                 deviceFirewallMessage.Text="Yönetici onayı iptal edildi. Kurallar değişmedi.";
             }catch(Exception){
-                deviceFirewallMessage.Text="Windows güvenlik duvarı işlemi başlatılamadı.";
+                deviceFirewallMessage.Error("Windows güvenlik duvarı işlemi başlatılamadı.");
             }finally{deviceFirewallBusy=false;RefreshDeviceFirewallControls();}
         }
     }

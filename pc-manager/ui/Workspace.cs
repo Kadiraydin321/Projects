@@ -30,12 +30,13 @@ namespace PCManager {
         WorkspaceModule ActiveModule=>(tabs.SelectedItem as TabItem)?.Tag as WorkspaceModule;
         void RegisterModule(WorkspaceModule module){
             if(modules.Any(m=>m.Id==module.Id))throw new InvalidOperationException("Yinelenen modül kimliği: "+module.Id);
-            var tab=new TabItem{Header=WorkspaceHeader(module),Content=module.BuildView(),Tag=module};
+            var tab=new TabItem{Content=module.BuildView(),Tag=module};
+            tab.Header=WorkspaceHeader(module,tab);
             System.Windows.Automation.AutomationProperties.SetName(tab,module.Title);
             tab.ToolTip=module.Summary;
             modules.Add(module);tabs.Items.Add(tab);
         }
-        static UIElement WorkspaceHeader(WorkspaceModule module){
+        static UIElement WorkspaceHeader(WorkspaceModule module,TabItem tab){
             string icon;
             switch(module.Id){
                 case "dashboard":icon="\uE80F";break;
@@ -52,11 +53,12 @@ namespace PCManager {
             var glyph=new TextBlock{Text=icon,FontFamily=new FontFamily("Segoe MDL2 Assets"),
                 FontSize=15,Width=19,TextAlignment=TextAlignment.Center,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center};
             var caption=new TextBlock{Text=module.Title,VerticalAlignment=VerticalAlignment.Center};
-            foreach(var label in new[]{glyph,caption}){
-                label.SetBinding(TextBlock.ForegroundProperty,new Binding(nameof(Control.Foreground)){
-                    RelativeSource=new RelativeSource(RelativeSourceMode.FindAncestor,typeof(TabItem),1)});
-                panel.Children.Add(label);
-            }
+            var ink=new Style(typeof(TextBlock));
+            ink.Setters.Add(new Setter(TextBlock.ForegroundProperty,new DynamicResourceExtension("NavText")));
+            var chosen=new DataTrigger{Binding=new Binding(nameof(TabItem.IsSelected)){Source=tab},Value=true};
+            chosen.Setters.Add(new Setter(TextBlock.ForegroundProperty,new DynamicResourceExtension("NavSelectedText")));
+            ink.Triggers.Add(chosen);
+            foreach(var label in new[]{glyph,caption}){label.Style=ink;panel.Children.Add(label);}
             return panel;
         }
         void OpenWorkspace(string id){
@@ -93,7 +95,7 @@ namespace PCManager {
         }
         async Task InvokeModule(WorkspaceModule m,Func<Task> action){
             try{await action();}
-            catch(Exception e){if(!closing)workspaceNotice.Text=m.Title+": "+e.Message;}
+            catch(Exception e){if(!closing&&ActiveModule==m)workspaceNotice.Error(m.Title+" yenilenemedi: "+e.Message);}
         }
     }
 }

@@ -12,7 +12,7 @@ namespace PCManager {
         ResourceDictionary modernResources=new ResourceDictionary();
         readonly TextBlock workTitle=new TextBlock {FontSize=23,FontWeight=FontWeights.SemiBold};
         readonly TextBlock workSubtitle=new TextBlock {FontSize=13,TextWrapping=TextWrapping.Wrap};
-        readonly TextBlock workspaceNotice=new TextBlock {FontSize=12,TextWrapping=TextWrapping.Wrap};
+        readonly InlineNotice workspaceNotice=new InlineNotice{FontSize=12}, adminNotice=new InlineNotice{FontSize=12}, themeNotice=new InlineNotice{FontSize=12};
         Border moduleBar, appBar, brandMark, sectionMarker;
         TextBlock brandName, brandCaption, brandGlyph;
         string renderedPalette;
@@ -36,12 +36,26 @@ namespace PCManager {
         void BuildChrome(){
             var app=new DockPanel {LastChildFill=true};
             theme.SelectedIndex=cfg.Appearance=="dark"?1:0;
-            theme.Margin=new Thickness(12,0,0,0);
+            theme.Margin=new Thickness(0);theme.MinWidth=112;
             theme.VerticalAlignment=VerticalAlignment.Center;
             System.Windows.Automation.AutomationProperties.SetName(theme,"Uygulama teması");
             var controls=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
             SetupAdminButton();
-            controls.Children.Add(adminButton);controls.Children.Add(theme);
+            var access=new Grid{VerticalAlignment=VerticalAlignment.Center};
+            access.Children.Add(adminButton);access.Children.Add(adminStateChip);
+            var accessGroup=new StackPanel{MaxWidth=205};
+            accessGroup.Children.Add(access);accessGroup.Children.Add(adminNotice);
+            controls.Children.Add(accessGroup);
+            var separator=new Border{Width=1,Height=25,Margin=new Thickness(13,0,13,0),VerticalAlignment=VerticalAlignment.Center};
+            separator.SetResourceReference(Border.BackgroundProperty,"PingEdge");controls.Children.Add(separator);
+            var themeLabel=new TextBlock{Text="Tema",VerticalAlignment=VerticalAlignment.Center,FontSize=12,
+                FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,0,8,0)};
+            themeLabel.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
+            var themeRow=new StackPanel{Orientation=Orientation.Horizontal};
+            themeRow.Children.Add(themeLabel);themeRow.Children.Add(theme);
+            var themeGroup=new StackPanel{MaxWidth=185};
+            themeGroup.Children.Add(themeRow);themeGroup.Children.Add(themeNotice);
+            controls.Children.Add(themeGroup);
             DockPanel.SetDock(controls,Dock.Right);app.Children.Add(controls);
 
             var brand=new StackPanel {Orientation=Orientation.Horizontal};
@@ -57,10 +71,6 @@ namespace PCManager {
 
             var page=new StackPanel();page.Children.Add(workTitle);
             workSubtitle.Margin=new Thickness(0,4,0,0);page.Children.Add(workSubtitle);
-            var noticeStyle=new Style(typeof(TextBlock));
-            var emptyNotice=new Trigger{Property=TextBlock.TextProperty,Value=""};
-            emptyNotice.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Collapsed));
-            noticeStyle.Triggers.Add(emptyNotice);workspaceNotice.Style=noticeStyle;
             page.Children.Add(workspaceNotice);
             var hero=new DockPanel();
             sectionMarker=new Border{Width=4,CornerRadius=new CornerRadius(2),Margin=new Thickness(0,2,12,2)};
@@ -344,6 +354,8 @@ namespace PCManager {
             var listbox=new Style(typeof(ListBox));Set(listbox,Control.BackgroundProperty,Surface);
             Set(listbox,Control.ForegroundProperty,Ink);Set(listbox,Control.BorderBrushProperty,Edge);modernResources.Add(typeof(ListBox),listbox);
             modernResources.Add("PingInk",Ink);
+            modernResources.Add("NavText",BrushOf(Palette.Id=="dark"?"#F3F7FF":"#172741"));
+            modernResources.Add("NavSelectedText",BrushOf(Palette.Id=="dark"?"#F3F7FF":"#173E9D"));
             modernResources.Add("LanSoft",BrushOf(Palette.Id=="dark"?"#163C38":"#E3F6EF"));
             modernResources.Add("LanInk",BrushOf(Palette.Id=="dark"?"#A5F3D7":"#086657"));
             modernResources.Add("PingAccent",Accent);modernResources.Add("PingSoft",PaleBlue);
@@ -382,15 +394,20 @@ namespace PCManager {
             brandMark.Background=modern?BrushOf(Palette.Primary):SystemColors.HighlightBrush;
             brandGlyph.Foreground=modern?BrushOf(Palette.PrimaryText):SystemColors.HighlightTextBrush;
             workSubtitle.Foreground=brandCaption.Foreground=modern?SecondaryInk:SystemColors.ControlTextBrush;
-            workspaceNotice.Foreground=modern?BrushOf(Palette.Bad):SystemColors.ControlTextBrush;
             sectionMarker.Background=modern?Accent:SystemColors.HighlightBrush;
             theme.IsEnabled=modern;
-            foreach(string key in new[]{"PingInk","PingGood","CompareNew","PingBad","CompareOld","PingAccent","PingMuted","PingSoft","PingEdge","LanSoft","LanInk"}){
+            foreach(string key in new[]{"PingInk","PingGood","CompareNew","PingBad","CompareOld","PingAccent","PingMuted","PingSoft","PingEdge","LanSoft","LanInk","NavText","NavSelectedText"}){
                 if(modern)Resources.Remove(key);else Resources[key]=(key=="PingSoft"||key=="LanSoft")?SystemColors.WindowBrush:key=="PingEdge"?SystemColors.ActiveBorderBrush:SystemColors.WindowTextBrush;
             }
             tabs.TabStripPlacement=Dock.Left;
-            if(modern){tabs.Template=NavLayout();tabs.ItemContainerStyle=NavItem();}
-            else{tabs.ClearValue(Control.TemplateProperty);tabs.ClearValue(ItemsControl.ItemContainerStyleProperty);}
+            if(modern){
+                tabs.Template=NavLayout();
+                var navStyle=NavItem();
+                foreach(TabItem tab in tabs.Items)tab.Style=navStyle;
+            }else{
+                tabs.ClearValue(Control.TemplateProperty);
+                foreach(TabItem tab in tabs.Items)tab.ClearValue(FrameworkElement.StyleProperty);
+            }
             tabs.Background=modern?Brushes.Transparent:SystemColors.WindowBrush;
             tabs.BorderBrush=modern?Edge:SystemColors.ActiveBorderBrush;
         }

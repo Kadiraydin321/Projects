@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -59,7 +58,7 @@ namespace PCManager {
             RegisterBuiltInModules();
             tabs.SelectedIndex=0;
             Content=root; SetSectionCopy(); PaintTheme();
-            theme.SelectionChanged+=(s,e)=>{cfg.Appearance=theme.SelectedIndex==1?"dark":"light";PaintTheme();SaveConfig(workspaceNotice);};
+            theme.SelectionChanged+=(s,e)=>{cfg.Appearance=theme.SelectedIndex==1?"dark":"light";PaintTheme();themeNotice.Text="";SaveConfig(themeNotice);};
             timer.Tick+=async (s,e)=>{UpdateAdminButton();await RefreshModules();};
             tabs.SelectionChanged+=async (s,e)=>{if(e.Source==tabs)await ActivateModule();};
             Loaded+=async (s,e)=>{workspaceLoaded=true;timer.Start();await ActivateModule();};
@@ -104,15 +103,14 @@ namespace PCManager {
             }
             return s.Append('\\',slash*2).Append('"').ToString();
         }
-        Task<bool> Elevated(string[] a){
+        Task<bool> Elevated(string[] args){
             var active=sessionAdmin;
             return Task.Run(()=>{
-            if(appIsAdmin){AdminSession.Execute(a);return true;}
-            if(active?.Alive==true){active.Send(a);return true;}
-            var si=new ProcessStartInfo(typeof(Screen).Assembly.Location,"--elevated "+string.Join(" ",a.Select(Quote))) {
-                UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden,WorkingDirectory=folder};
-            try {using(var p=Process.Start(si)){p.WaitForExit();return p.ExitCode==0;}}
-            catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223){throw new InvalidOperationException("Yönetici izni iptal edildi.");}
+                if(appIsAdmin){AdminSession.Execute(args);return true;}
+                if(active?.Alive==true){active.Send(args);return true;}
+                // Use the same authenticated helper for a single action. Errors
+                // come back to its control rather than a separate process popup.
+                using(var once=AdminSession.Open()){once.Send(args);return true;}
             });
         }
         Config ReadConfig(){
@@ -133,19 +131,16 @@ namespace PCManager {
                 string p=Path.Combine(dataFolder,"ayarlar.json"),t=p+".tmp";
                 File.WriteAllText(t,serializer.Serialize(save),new UTF8Encoding(false));
                 if(File.Exists(p))File.Replace(t,p,null);else File.Move(t,p);
-            }catch(Exception e){msg.Text="Ayarlar kaydedilemedi: "+e.Message;}
+            }catch(Exception e){
+                if(msg is InlineNotice notice)notice.Error("Ayarlar kaydedilemedi: "+e.Message);
+                else msg.Text="Ayarlar kaydedilemedi: "+e.Message;
+            }
         }
     }
     static class Entry {
         [STAThread] public static int Main(string[] args){
             if(args.Length>0&&args[0]=="--admin-session")return AdminSession.Run(args);
             if(args.Length>0&&args[0]=="--scpi-worker")return ScpiPlatform.RunWorker(args.Skip(1).ToArray());
-            if(args.Length>1&&args[0]=="--elevated"){
-                try{
-                    AdminSession.Execute(args.Skip(1).ToArray());
-                    return 0;
-                }catch(Exception e){MessageBox.Show(e.Message,"PC Manager",MessageBoxButton.OK,MessageBoxImage.Error);return 1;}
-            }
             if(args.Length>0&&args[0]==DeviceFirewall.Command)return DeviceFirewall.Run(args);
             if(args.Length>0&&args[0]==DashboardAdminGrant.Command)return DashboardAdminGrant.Run(args);
             if(args.Length>0&&args[0]=="--dashboard-firewall-private")return DashboardPlatform.RunFirewall(args);

@@ -37,14 +37,16 @@ namespace PCManager {
             int[] versions=targets.Select(MarkDrop).ToArray();
             string[] before=targets.Select(box=>box.Text).ToArray();
             // The Shell's CF_HDROP order is used unchanged; it is not necessarily click order.
-            if(!await Task.Run(()=>paths.All(p=>IsDropPath(p,directory)))){
-                if(!closing)(directory?foldersMsg:filesMsg).Text=directory?
-                    "Erişilebilir klasörler bırak.":"Erişilebilir normal dosyalar bırak.";
-                return;
-            }
+            var valid=await Task.Run(()=>paths.Select(p=>IsDropPath(p,directory)).ToArray());
             if(closing||compareCancel!=null)return;
             for(int i=0;i<targets.Length;i++)
                 if(dropVersions[targets[i]]!=versions[i]||targets[i].Text!=before[i])return;
+            if(valid.Any(x=>!x)){
+                for(int i=0;i<targets.Length;i++)
+                    if(!valid[i])PathNotice(targets[i]).Error(directory?
+                        "Bırakılan öğe erişilebilir bir klasör değil.":"Bırakılan öğe erişilebilir bir dosya değil.");
+                return;
+            }
             if(paths.Length==2){
                 updatingDroppedPair=true;
                 try{targets[0].Text=paths[0];targets[1].Text=paths[1];}
@@ -67,7 +69,7 @@ namespace PCManager {
                 var paths=ExplorerDrop(e.Data);bool valid=CanInspectDrop(paths,2,2);
                 e.Effects=valid?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;
                 if(valid)await ApplyExplorerDrop(paths,null,false);
-                else if(compareCancel==null)filesMsg.Text="Bu alana iki dosya bırak; tek dosya için A veya B alanını kullan.";
+                else if(compareCancel==null)pairDropNotice.Warn("Bu alana iki dosya bırak; tek dosya için A veya B alanını kullan.");
             };
             return zone;
         }
@@ -110,7 +112,8 @@ namespace PCManager {
                 card.Body.Children.Add(MetaLine("Tam yol: "+info.FullPath));
             }catch(Exception ex){
                 if(closing||id!=card.Version)return;
-                card.Body.Children.Clear();card.Body.Children.Add(MetaLine("Bilgiler okunamadı: "+ex.Message));
+                card.Body.Children.Clear();var notice=new InlineNotice();
+                card.Body.Children.Add(notice);notice.Error("Dosya bilgileri okunamadı: "+ex.Message);
             }
         }
     }

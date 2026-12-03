@@ -176,10 +176,23 @@ namespace PCManager {
         AdminSession sessionAdmin;
         bool openingAdmin;
         readonly Button adminButton=new Button{Content="Yönetici izni iste",VerticalAlignment=VerticalAlignment.Center};
+        readonly TextBlock adminStateText=new TextBlock{VerticalAlignment=VerticalAlignment.Center,FontWeight=FontWeights.SemiBold,Text="Yönetici izni etkin"};
+        readonly Border adminStateChip=new Border{VerticalAlignment=VerticalAlignment.Center,Padding=new Thickness(9,5,9,5),
+            CornerRadius=new CornerRadius(12),BorderThickness=new Thickness(1)};
         readonly bool appIsAdmin=AdminSession.IsAdministrator();
         void SetupAdminButton(){
+            System.Windows.Automation.AutomationProperties.SetName(adminButton,"Yönetici izni iste");
             adminButton.ToolTip="Ethernet ve USB yönetim işlemleri için bu pencere kapanana kadar Windows onayı alır.";
             System.Windows.Automation.AutomationProperties.SetHelpText(adminButton,"Windows yönetici onayı yalnızca bu PC Manager oturumu için.");
+            var state=new StackPanel{Orientation=Orientation.Horizontal};
+            var mark=new TextBlock{Text="✓",Margin=new Thickness(0,0,6,0),VerticalAlignment=VerticalAlignment.Center,
+                FontWeight=FontWeights.Bold};
+            mark.SetResourceReference(TextBlock.ForegroundProperty,"PingGood");
+            adminStateText.SetResourceReference(TextBlock.ForegroundProperty,"PingGood");
+            state.Children.Add(mark);state.Children.Add(adminStateText);adminStateChip.Child=state;
+            adminStateChip.SetResourceReference(Border.BackgroundProperty,"PingSoft");
+            adminStateChip.SetResourceReference(Border.BorderBrushProperty,"PingEdge");
+            adminStateChip.ToolTip="Ethernet ve USB için uygulama yönetici izni etkin. Windows hesabının üyeliği Genel bakış’ta gösterilir.";
             adminButton.Click+=async(s,e)=>await RequestAdminSession();
             Closed+=(s,e)=>sessionAdmin?.Dispose();
             UpdateAdminButton();
@@ -187,18 +200,21 @@ namespace PCManager {
         void UpdateAdminButton(){
             if(closing)return;
             bool active=appIsAdmin||sessionAdmin?.Alive==true;
-            adminButton.Content=openingAdmin?"Windows onayı bekleniyor…":active?"Yönetici izni etkin":"Yönetici izni iste";
+            adminButton.Content=openingAdmin?"Onay bekleniyor…":"Yönetici izni iste";
             adminButton.IsEnabled=!openingAdmin&&!active;
+            adminButton.Visibility=active?Visibility.Collapsed:Visibility.Visible;
+            adminStateChip.Visibility=active?Visibility.Visible:Visibility.Collapsed;
         }
         async Task RequestAdminSession(){
             if(openingAdmin||appIsAdmin||sessionAdmin?.Alive==true)return;
-            openingAdmin=true;UpdateAdminButton();
+            openingAdmin=true;adminNotice.Text="";UpdateAdminButton();
             try{
                 var replacement=await Task.Run(AdminSession.Open);
                 if(closing){replacement.Dispose();return;}
                 sessionAdmin?.Dispose();sessionAdmin=replacement;
-                workspaceNotice.Text="Bu oturumda Ethernet ve USB yönetim işlemleri için tekrar Windows onayı istenmez.";
-            }catch(Exception e){if(!closing)workspaceNotice.Text=e.Message;}
+                adminNotice.Text="";
+            }catch(OperationCanceledException){if(!closing)adminNotice.Text="Windows yönetici onayı iptal edildi.";}
+            catch(Exception e){if(!closing)adminNotice.Error(e.Message);}
             finally{openingAdmin=false;UpdateAdminButton();}
         }
         static bool NeedsAdminButton(string name){

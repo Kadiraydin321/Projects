@@ -13,7 +13,7 @@ using System.Windows.Threading;
 namespace PCManager {
     sealed partial class Screen {
         readonly DataGrid usbGrid=Table(new[]{"Hub - Port|Placement","Aygıt|Product","VID:PID|Id","Durum|Status"});
-        readonly TextBlock usbReadStatus=Note("Bağlı USB aygıtları aranıyor…"), usbActionStatus=Note("");
+        readonly InlineNotice usbReadStatus=new InlineNotice("Bağlı USB aygıtları aranıyor…"), usbActionStatus=new InlineNotice();
         readonly TextBox usbQuery=new TextBox{MinWidth=210,Margin=new Thickness(6,0,0,6),ToolTip="Aygıt adı, Hub - Port veya VID:PID ile ara"};
         PortsPlatform.UsbScan lastUsbSnapshot;
         Button usbResetButton,usbEnableButton,usbDisableButton;
@@ -32,12 +32,12 @@ namespace PCManager {
             usbGrid.Columns[0].Width=new DataGridLength(94);
             usbGrid.Columns[2].Width=new DataGridLength(100);
             usbGrid.Columns[3].Width=new DataGridLength(112);
-            top.Children.Add(actions);
+            top.Children.Add(actions);top.Children.Add(usbActionStatus);
             var search=new StackPanel{Orientation=Orientation.Horizontal};
             search.Children.Add(new TextBlock{Text="USB’de ara",VerticalAlignment=VerticalAlignment.Center});
             search.Children.Add(usbQuery);top.Children.Add(search);
             usbQuery.TextChanged+=(s,e)=>ApplyUsbFilter();
-            top.Children.Add(usbReadStatus);top.Children.Add(usbActionStatus);
+            top.Children.Add(usbReadStatus);
             top.Children.Add(Note("Etkinleştirme ve devre dışı bırakma Windows’taki aygıtı değiştirir; port gücünü kesmez. Yalnız doğrulanmış görüntüleme/yazıcı aygıtları yönetilebilir."));
             top.Children.Add(Note("Fiziksel sıfırlama yalnız güvenli olarak tanımlanabilen USB video aygıtları için sunulur."));
             usbGrid.SelectionChanged+=(s,e)=>SyncUsbReset();
@@ -63,8 +63,8 @@ namespace PCManager {
             usbGrid.SelectedItem=filtered.FirstOrDefault(r=>r.Key==selected);
             int total=lastUsbSnapshot.Entries.Count;
             usbReadStatus.Text=total==0?"Bağlı USB aygıtı bulunamadı.":term.Length==0?total+" bağlı port":filtered.Count+" eşleşme / "+total+" bağlı port";
-            if(lastUsbSnapshot.UnreadableHubs!=0)usbReadStatus.Text+=" · "+lastUsbSnapshot.UnreadableHubs+" hub okunamadı.";
-            if(usbScanError!=null)usbReadStatus.Text+=" · Son yenileme başarısız: "+usbScanError;
+            if(lastUsbSnapshot.UnreadableHubs!=0)usbReadStatus.Warn(usbReadStatus.Text+" · "+lastUsbSnapshot.UnreadableHubs+" hub okunamadı.");
+            if(usbScanError!=null)usbReadStatus.Warn(usbReadStatus.Text+" · Son yenileme başarısız: "+usbScanError);
         }
         async Task LoadUsb(){
             if(usbResetButton==null||usbScanning||usbResetting||closing)return;
@@ -79,7 +79,7 @@ namespace PCManager {
             }catch(Exception e){
                 if(!closing){
                     usbScanError=e.Message;
-                    if(lastUsbSnapshot==null)usbReadStatus.Text="USB listesi okunamadı: "+e.Message;
+                    if(lastUsbSnapshot==null)usbReadStatus.Error("USB listesi okunamadı: "+e.Message);
                     else ApplyUsbFilter();
                 }
             }finally{usbScanning=false;SyncUsbReset();}
@@ -99,9 +99,10 @@ namespace PCManager {
                 var args=new List<string>{operation,item.Path,item.Port.ToString(CultureInfo.InvariantCulture),item.Id};
                 if(!reset)args.Add(item.InstanceId);
                 bool ok=await Elevated(args.ToArray());
-                usbActionStatus.Text=ok?(reset?"Sürücü sıfırlama isteğini kabul etti.":"Windows aygıt durumu isteğini kabul etti.")
-                    :"USB işlemi tamamlanmadı.";
-            }catch(Exception e){usbActionStatus.Text=e.Message;}
+                if(ok)usbActionStatus.Success(item.Product+": "+(reset?"Sıfırlama isteği kabul edildi.":"Durum değiştirme isteği kabul edildi."));
+                else usbActionStatus.Error(item.Product+": USB işlemi tamamlanmadı.");
+            }catch(OperationCanceledException){usbActionStatus.Text="Windows yönetici onayı iptal edildi.";}
+            catch(Exception e){usbActionStatus.Error(item.Product+": "+e.Message);}
             finally{usbResetting=false;SyncUsbReset();}
             await LoadUsb();
         }
@@ -122,9 +123,9 @@ namespace PCManager {
         }
         readonly DataGrid activeComGrid=Table(new[]{"Port|Port","Aygıt / sürücü adı|Product","Üretici|Vendor","NPort IP|Address","IP kaynağı|Source","Durum|State"});
         readonly DataGrid comEventGrid=Table(new[]{"Saat|Clock","Olay|Action","Port|Port","Aygıt / sürücü adı|Product"});
-        readonly TextBlock comReadStatus=Note("COM portları aranıyor…");
-        readonly TextBlock nportStatus=Note("NPort Administrator yerel INI ayarları aranacak…");
-        readonly TextBlock nportImportStatus=Note("");
+        readonly InlineNotice comReadStatus=new InlineNotice("COM portları aranıyor…");
+        readonly InlineNotice nportStatus=new InlineNotice("NPort Administrator yerel INI ayarları aranacak…");
+        readonly InlineNotice nportImportStatus=new InlineNotice();
         NPortMapping.Result nportImport;
         NPortMapping.Discovery nportDiscovery;
         bool nportDiscoveryStarted,nportDiscoveryBusy;
@@ -142,13 +143,15 @@ namespace PCManager {
             var actions=Buttons();
             Add(actions,"Yenile",async(s,e)=>await LoadCom());
             Add(actions,"Olayları temizle",(s,e)=>comEvents.Clear());
-            Add(actions,"NPort INI’lerini yeniden ara",async(s,e)=>await DiscoverNPort());
-            Add(actions,"NPort eşlemesini aç…",async(s,e)=>await OpenNPortMapping());
-            Add(actions,"Açılan eşlemeyi temizle",(s,e)=>{
+            top.Children.Add(actions);top.Children.Add(comReadStatus);
+            var mapping=Buttons();
+            Add(mapping,"NPort INI’lerini yeniden ara",async(s,e)=>await DiscoverNPort());
+            Add(mapping,"NPort eşlemesini aç…",async(s,e)=>await OpenNPortMapping());
+            Add(mapping,"Açılan eşlemeyi temizle",(s,e)=>{
                 nportImport=null;RenderComDevices();
                 nportImportStatus.Text="Elle açılan eşleme temizlendi. Windows ve MOXA ayarları değiştirilmedi.";
             });
-            top.Children.Add(actions);top.Children.Add(comReadStatus);top.Children.Add(nportStatus);top.Children.Add(nportImportStatus);
+            top.Children.Add(mapping);top.Children.Add(nportStatus);top.Children.Add(nportImportStatus);
             DockPanel.SetDock(top,Dock.Top);panel.Children.Add(top);
             var groups=new Grid();
             groups.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
@@ -178,8 +181,9 @@ namespace PCManager {
                     ?n+" açık COM/IP çifti yerel INI’den okundu; canlı ağ bağlantısı doğrulanmadı."
                     :(discovery.FilesRead==0?"Okunabilir bir NPort eşleme INI’si bulunamadı.":"Yerel INI’lerde tanınan açık COM/IP çifti yok.")
                         +" NPort Administrator’dan COM Mapping dışa aktarımını açabilirsin.";
-                if(discovery.Mapping.Ambiguous.Count>0)nportStatus.Text+=" "+discovery.Mapping.Ambiguous.Count+" çelişkili port atlandı.";
-            }catch(Exception e){if(!closing)nportStatus.Text="Yerel INI araması tamamlanamadı: "+e.Message;}
+                if(discovery.Mapping.Ambiguous.Count>0)nportStatus.Warn(nportStatus.Text+" "+discovery.Mapping.Ambiguous.Count+" çelişkili port atlandı.");
+                else if(n==0)nportStatus.Warn(nportStatus.Text);
+            }catch(Exception e){if(!closing)nportStatus.Error("Yerel INI araması tamamlanamadı: "+e.Message);}
             finally{nportDiscoveryBusy=false;}
         }
         async Task OpenNPortMapping(){
@@ -196,8 +200,9 @@ namespace PCManager {
                 nportImportStatus.Text=imported.Addresses.Count==0
                     ?"Kesin COM/IP çifti bulunamadı. Başlıklı COM/IP tablosu veya her satırda COM12 192.168.1.20 biçimi beklenir."
                     :imported.Addresses.Count+" COM/IP çifti dosyadan okundu. Adresler sürücü üzerinden doğrulanmadı.";
-                if(imported.Ambiguous.Count!=0)nportImportStatus.Text+=" "+imported.Ambiguous.Count+" çelişkili port atlandı.";
-            }catch(Exception e){if(!closing)nportImportStatus.Text="NPort eşlemesi okunamadı: "+e.Message;}
+                if(imported.Ambiguous.Count!=0)nportImportStatus.Warn(nportImportStatus.Text+" "+imported.Ambiguous.Count+" çelişkili port atlandı.");
+                else if(imported.Addresses.Count==0)nportImportStatus.Warn(nportImportStatus.Text);
+            }catch(Exception e){if(!closing)nportImportStatus.Error("NPort eşlemesi okunamadı: "+e.Message);}
         }
         static bool LooksLikeNPort(PortsPlatform.ComEntry p){
             var text=string.Join(" ",p.Product,p.Vendor,p.Identity);
@@ -311,7 +316,7 @@ namespace PCManager {
                     comReadStatus.Text=list.Count==0?"Etkin COM portu bulunamadı. Takıp çıkarmalar aşağıda görünecek.":list.Count+" etkin COM portu · canlı izleme açık";
                 }while(comRescan&&!closing);
             }catch(Exception e){
-                if(!closing)comReadStatus.Text="COM listesi okunamadı: "+e.Message;
+                if(!closing)comReadStatus.Error("COM listesi okunamadı: "+e.Message);
             }finally{comScanning=false;}
         }
     }

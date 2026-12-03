@@ -15,9 +15,9 @@ namespace PCManager {
         readonly DashboardPlatform dashboardPlatform=new DashboardPlatform();
         readonly TextBlock dashUser=DashText("Oturum okunuyor…",14),dashAdmin=DashText("Kontrol ediliyor…",17),
             dashAdminDetail=DashText("",12),dashRdp=DashText("Durum okunuyor…",14),
-            dashFirewall=DashText("Durum okunuyor…",14),dashNotice=DashText("",12),dashUpdated=DashText("Ölçüm bekleniyor",12),
-            dashCpuValue=DashText("—",26),dashRamValue=DashText("—",26),dashCpuDetails=DashText("Ölçüm bekleniyor",12),dashRamDetails=DashText("Ölçüm bekleniyor",12),
-            dashIpFeedback=DashText("",12),dashGrantNotice=DashText("",12);
+            dashFirewall=DashText("Durum okunuyor…",14),dashUpdated=DashText("Ölçüm bekleniyor",12),
+            dashCpuValue=DashText("—",26),dashRamValue=DashText("—",26),dashCpuDetails=DashText("Ölçüm bekleniyor",12),dashRamDetails=DashText("Ölçüm bekleniyor",12);
+        readonly InlineNotice dashIpFeedback=new InlineNotice(),dashGrantNotice=new InlineNotice(),dashNotice=new InlineNotice();
         readonly TextBox dashIp=new TextBox {IsReadOnly=true,TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto,MaxHeight=108,MinHeight=40};
         readonly StackPanel dashDisks=new StackPanel();
@@ -50,7 +50,7 @@ namespace PCManager {
             session.Children.Add(dashAdminDetail);
             var grantActions=Buttons();session.Children.Add(grantActions);
             dashGrant=Add(grantActions,"Yerel yönetici yap…",async(s,e)=>await GrantDashboardAdmin());
-            dashGrant.IsEnabled=false;
+            dashGrant.IsEnabled=false;dashGrant.Visibility=Visibility.Collapsed;
             dashGrant.ToolTip="Windows’ta oturum açan hesabı bu bilgisayarın Yöneticiler grubuna ekler. Yetkili yönetici onayı gerekir.";
             session.Children.Add(dashGrantNotice);
             Grid.SetColumn(session,1);hero.Children.Add(session);
@@ -209,8 +209,8 @@ namespace PCManager {
         string DashboardPercent(double? percent)=>percent.HasValue?"%"+percent.Value.ToString("0.0",dashboardCulture):"—";
         void CopyDashboardIps(){
             if(dashLast?.HasIp!=true)return;
-            try{Clipboard.SetDataObject(dashIp.Text,true);dashIpFeedback.Text="IP adresleri kopyalandı.";}
-            catch(System.Runtime.InteropServices.ExternalException){dashIpFeedback.Text="Pano meşgul. Tekrar dene.";}
+            try{Clipboard.SetDataObject(dashIp.Text,true);dashIpFeedback.Success("IP adresleri kopyalandı.");}
+            catch(System.Runtime.InteropServices.ExternalException){dashIpFeedback.Warn("Pano meşgul. Tekrar dene.");}
         }
         async Task RefreshDashboardSession(){
             var now=DateTime.UtcNow;
@@ -232,7 +232,10 @@ namespace PCManager {
             }finally{dashReadingSession=false;}
         }
         void UpdateDashGrant(){
-            if(dashGrant!=null)dashGrant.IsEnabled=!closing&&!dashGrantBusy&&!dashGrantApplied&&dashSession?.IsAdministrator==false;
+            if(dashGrant==null)return;
+            bool visible=!closing&&!dashGrantApplied&&dashSession?.IsAdministrator==false;
+            dashGrant.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+            dashGrant.IsEnabled=visible&&!dashGrantBusy;
         }
         async Task GrantDashboardAdmin(){
             if(closing||dashGrantBusy||dashGrantApplied||dashSession?.IsAdministrator!=false)return;
@@ -242,7 +245,7 @@ namespace PCManager {
                 var target=await Task.Run(DashboardSession.ReadGrantTarget);
                 if(closing)return;
                 if(target==null||!string.Equals(shown,target.Account,StringComparison.OrdinalIgnoreCase)){
-                    dashGrantNotice.Text="Oturum hesabı kesin doğrulanamadı. Yetki değiştirilmedi.";return;
+                    dashGrantNotice.Error("Oturum hesabı kesin doğrulanamadı. Yetki değiştirilmedi.");return;
                 }
                 var answer=MessageBox.Show(this,
                     target.Account+" hesabı yalnızca bu bilgisayarda yerel yönetici olacak. Bu kalıcı yetki ayarları, yazılımı ve dosya erişimini değiştirmeye izin verir.\n\nKurum bilgisayarında yalnızca BT onayıyla devam et. Windows gerektiğinde mevcut yönetici kimliğini isteyecek.\n\nYetki verilsin mi?",
@@ -263,18 +266,18 @@ namespace PCManager {
                 switch(status){
                     case DashboardAdminGrant.Done:
                     case DashboardAdminGrant.Already:
-                        dashGrantNotice.Text="Hesap yerel Yöneticiler grubunda. Yeni yetkinin geçerli olması için oturumu kapatıp yeniden aç.";break;
+                        dashGrantNotice.Success("Hesap yerel Yöneticiler grubunda. Yeni yetkinin geçerli olması için oturumu kapatıp yeniden aç.");break;
                     case DashboardAdminGrant.Denied:
-                        dashGrantNotice.Text="Windows izin vermedi. Mevcut bir yönetici hesabı veya BT onayı gerekiyor.";break;
+                        dashGrantNotice.Error("Windows izin vermedi. Mevcut bir yönetici hesabı veya BT onayı gerekiyor.");break;
                     case DashboardAdminGrant.ChangedSession:
-                        dashGrantNotice.Text="Oturum hesabı değişti veya doğrulanamadı. Yetki değiştirilmedi.";break;
+                        dashGrantNotice.Error("Oturum hesabı değişti veya doğrulanamadı. Yetki değiştirilmedi.");break;
                     default:
-                        dashGrantNotice.Text="Yetki verilemedi. Windows veya kurum ilkesi işlemi engelliyor olabilir.";break;
+                        dashGrantNotice.Error("Yetki verilemedi. Windows veya kurum ilkesi işlemi engelliyor olabilir.");break;
                 }
             }catch(Win32Exception ex)when(ex.NativeErrorCode==1223){
                 if(!closing)dashGrantNotice.Text="Windows onayı iptal edildi. Yetki değiştirilmedi.";
             }catch(SystemException){
-                if(!closing)dashGrantNotice.Text="Windows yönetici işlemi başlatılamadı.";
+                if(!closing)dashGrantNotice.Error("Windows yönetici işlemi başlatılamadı.");
             }finally{
                 dashGrantBusy=false;UpdateDashGrant();
             }
@@ -317,7 +320,7 @@ namespace PCManager {
         }
         void OpenDashSecurity(object sender,RoutedEventArgs e){
             try { Process.Start(new ProcessStartInfo("windowsdefender://network"){UseShellExecute=true})?.Dispose(); }
-            catch{dashNotice.Text="Windows Güvenliği açılamadı. Başlat menüsünden Güvenlik Duvarı ve Ağ Koruması’nı aç.";}
+            catch{dashNotice.Error("Windows Güvenliği açılamadı. Başlat menüsünden Güvenlik Duvarı ve Ağ Koruması’nı aç.");}
         }
         async Task ChangeDashFirewall(){
             if(dashChanging||dashLast?.PrivateFirewall.HasValue!=true||!dashLast.FirewallEditable)return;
@@ -333,11 +336,11 @@ namespace PCManager {
                         UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden,WorkingDirectory=folder};
                     using(var p=Process.Start(start)){if(p==null||!p.WaitForExit(20000))return -1;return p.ExitCode;}
                 });
-                dashNotice.Text=code==0?"Özel ağ profili güncellendi.":code==-1?
-                    "Windows zamanında yanıt vermedi. Güncel durumu kontrol et.":
-                    "Değişiklik uygulanmadı. Windows yönetici izni, güvenlik hizmeti veya kurum ilkesi engelliyor olabilir.";
+                if(code==0)dashNotice.Success("Özel ağ profili güncellendi.");
+                else if(code==-1)dashNotice.Warn("Windows zamanında yanıt vermedi. Güncel durumu kontrol et.");
+                else dashNotice.Error("Değişiklik uygulanmadı. Windows yönetici izni, güvenlik hizmeti veya kurum ilkesi engelliyor olabilir.");
             }catch(Win32Exception ex) when(ex.NativeErrorCode==1223){dashNotice.Text="Yönetici onayı iptal edildi. Ayar değiştirilmedi.";}
-            catch(Exception){dashNotice.Text="Değişiklik yapılamadı. Windows Güvenliği’nden durumu kontrol et.";}
+            catch(Exception){dashNotice.Error("Değişiklik yapılamadı. Windows Güvenliği’nden durumu kontrol et.");}
             finally{dashChanging=false;UpdateDashFirewallButton();await RefreshDashboard();}
         }
     }
