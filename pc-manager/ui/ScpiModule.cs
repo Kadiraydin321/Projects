@@ -42,7 +42,7 @@ namespace PCManager {
         readonly TextBlock simSummary=Note(""),simNotification=Note(""),simTrafficTitle=Note(""),simNetworkHint=Note(""),simLastTest=Note("");
         readonly DispatcherTimer simLogTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(600)};
         DataGrid simList;
-        Button simSave,simRemove,simProbe,simCopyEndpoint,simCopyVisa;
+        Button simSave,simRemove,simProbe,simCopyEndpoint,simCopyIp,simCopyVisa;
         readonly TextBlock simCopyNotice=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5,0,0,0),VerticalAlignment=VerticalAlignment.Center};
         bool simLoaded,simPolling,simSaving,simReadingTraffic;
         ScpiRow SimSelection=>simList?.SelectedItem as ScpiRow;
@@ -57,12 +57,12 @@ namespace PCManager {
             AddScpiField(fields,"Keysight modeli",simModel,190);
             AddScpiField(fields,"Yerel IPv4",simIp,115);
             AddScpiField(fields,"TCP portu",simPort,75);
-            panel.Children.Add(fields);
+            AddServerIpOptions(fields,panel);
             var actions=Buttons();panel.Children.Add(actions);
             Add(actions,"Yeni sunucu",async (s,e)=>await SaveScpi(true));
             simSave=Add(actions,"Seçiliyi kaydet",async (s,e)=>await SaveScpi(false));
             simRemove=Add(actions,"Seçiliyi sil",async (s,e)=>await RemoveScpi());
-            Add(actions,"Listeyi yenile",async (s,e)=>await LoadScpi());
+            Add(actions,"Listeyi yenile",async (s,e)=>{await RefreshServerIpOptions();await LoadScpi();});
             panel.Children.Add(simNotification);
             simList=Table(new[]{"Sunucu|Name","Model|Model","IPv4:port|Endpoint","Durum|State"});
             simList.MinHeight=115;simList.MaxHeight=240;
@@ -73,8 +73,9 @@ namespace PCManager {
             ScpiAutomationName(simList,"Keysight sunucuları");
             panel.Children.Add(simList);
             var copyActions=Buttons();panel.Children.Add(copyActions);
-            simCopyEndpoint=Add(copyActions,"IP:Port kopyala",async(s,e)=>await CopyScpiAddress(false));
-            simCopyVisa=Add(copyActions,"VISA adresini kopyala",async(s,e)=>await CopyScpiAddress(true));
+            simCopyIp=Add(copyActions,"IP kopyala",async(s,e)=>await CopyScpiAddress(0));
+            simCopyEndpoint=Add(copyActions,"IP:Port kopyala",async(s,e)=>await CopyScpiAddress(1));
+            simCopyVisa=Add(copyActions,"VISA adresini kopyala",async(s,e)=>await CopyScpiAddress(2));
             simCopyEndpoint.ToolTip="Örnek: 127.0.0.3:5025";
             simCopyVisa.ToolTip="Örnek: TCPIP0::127.0.0.3::5025::SOCKET";
             copyActions.Children.Add(simCopyNotice);
@@ -83,6 +84,7 @@ namespace PCManager {
             var diagnostics=Buttons();panel.Children.Add(diagnostics);
             simProbe=Add(diagnostics,"Bağlantıyı test et (*IDN?)",async (s,e)=>await ProbeSelectedScpi());
             panel.Children.Add(simLastTest);
+            panel.Children.Add(BuildDirectScpi());
             panel.Children.Add(simTrafficTitle);
             panel.Children.Add(simFollow);
             simFollow.Checked+=(s,e)=>{simTraffic.ScrollToEnd();};
@@ -91,7 +93,7 @@ namespace PCManager {
             RenderScpiSelection();
             var view=new ScrollViewer {Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
             simLogTimer.Tick+=async(s,e)=>await RefreshSelectedScpiTraffic();
-            view.IsVisibleChanged+=(s,e)=>{if(view.IsVisible)simLogTimer.Start();else simLogTimer.Stop();};
+            view.IsVisibleChanged+=(s,e)=>{if(view.IsVisible){simLogTimer.Start();_ = RefreshServerIpOptions();}else simLogTimer.Stop();};
             return view;
         }
         async Task RefreshSelectedScpiTraffic(){
@@ -131,7 +133,9 @@ namespace PCManager {
             if(row!=null){
                 var value=row.Profile.Configuration;
                 simName.Text=row.Profile.Name;simModel.SelectedItem=value.Model;
-                simIp.Text=value.Host;simPort.Text=value.Port.ToString(CultureInfo.InvariantCulture);
+                simIp.Text=value.Host;simFixedPort.IsChecked=value.Port==ScpiIpClient.DefaultPort;
+                simPort.Text=value.Port.ToString(CultureInfo.InvariantCulture);
+                if(directClient==null&&!directBusy&&value.Port==ScpiIpClient.DefaultPort)directScpiHost.Text=value.Host;
             }
             simTraffic.Text="";simCopyNotice.Text="";RenderScpiSelection();
         }
@@ -143,6 +147,7 @@ namespace PCManager {
             bool running=row?.Active!=null&&row.Busy==null;
             if(simProbe!=null)simProbe.IsEnabled=running&&!row.Testing;
             if(simCopyEndpoint!=null)simCopyEndpoint.IsEnabled=row!=null;
+            if(simCopyIp!=null)simCopyIp.IsEnabled=row!=null;
             if(simCopyVisa!=null)simCopyVisa.IsEnabled=row!=null;
             simLastTest.Text=row?.TestResult??"";
             if(row==null){
@@ -160,11 +165,11 @@ namespace PCManager {
         }
         static string ScpiEndpoint(ScpiState value)=>value.Host+":"+value.Port.ToString(CultureInfo.InvariantCulture);
         static string ScpiVisa(ScpiState value)=>"TCPIP0::"+value.Host+"::"+value.Port.ToString(CultureInfo.InvariantCulture)+"::SOCKET";
-        async Task CopyScpiAddress(bool visa){
+        async Task CopyScpiAddress(int format){
             var row=SimSelection;
             if(row==null)return;
             var endpoint=row.Active??row.Profile.Configuration;
-            var address=visa?ScpiVisa(endpoint):ScpiEndpoint(endpoint);
+            var address=format==2?ScpiVisa(endpoint):format==1?ScpiEndpoint(endpoint):endpoint.Host;
             for(int attempt=0;attempt<3;attempt++){
                 try{
                     Clipboard.SetDataObject(address,true);
@@ -224,7 +229,8 @@ namespace PCManager {
             if(!add&&(row==null||row.Busy!=null||row.Active!=null))return;
             ScpiProfile profile;
             try{
-                profile=ScpiPlatform.Profile(row?.Profile.Id??Guid.NewGuid(),simName.Text,simIp.Text,simPort.Text,(simModel.SelectedItem as ScpiModel)?.Id);
+                profile=ScpiPlatform.Profile(row?.Profile.Id??Guid.NewGuid(),simName.Text,simIp.Text,
+                    simFixedPort.IsChecked==true?ScpiIpClient.DefaultPort.ToString(CultureInfo.InvariantCulture):simPort.Text,(simModel.SelectedItem as ScpiModel)?.Id);
                 if(simRows.Any(x=>x!=row&&x.Profile.Configuration.Host==profile.Configuration.Host&&x.Profile.Configuration.Port==profile.Configuration.Port))
                     throw new InvalidOperationException("Bu IPv4 ve TCP portu zaten listede. Aynı adres için başka bir port seç.");
             }catch(Exception e){simNotification.Text=e.Message;return;}

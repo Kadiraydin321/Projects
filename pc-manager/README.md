@@ -1,10 +1,10 @@
-# PC Manager v0.6.2
+# PC Manager v0.6.3
 
 Altı modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.6.2-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.6.3-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
@@ -34,6 +34,14 @@ Klasörlerde göreli yol ve değişiklik tarihi karşılaştırılır; eşit tar
 ## Keysight SCPI
 
 **Yeni sunucu** ile model/IP/port kaydet, ardından satırdaki **Başlat** düğmesini kullan. Aynı IP’de birden fazla model için her profile farklı TCP portu ver (ör. 5025 ve 5026). Varsayılan adres **127.0.0.1:5025** (yalnızca bu bilgisayar). Örneğin 127.0.0.3:5025 dinleyen simülatöre yerel bir istemci 127.0.0.1 ile bağlanabilir. Bu beklenen davranış; komutun doğru modele ulaştığını hedef IP/port ve *IDN? yanıtı doğrular. Listeden bir sunucu seçip **IP:Port kopyala** veya **VISA adresini kopyala** düğmesine bas. Sunucu duruyorsa kayıtlı adres kopyalanır. Başka bir bilgisayardan bağlanmak için sunucunun LAN IPv4 adresini kullan; 127 ile başlayan adresler yereldir. Gerçek cihaz veya RF çıkışı kontrol edilmez. ASCII SCPI komutlarını LF/CRLF ile gönder: *IDN?, *OPC?, SYST:ERR?; ağ analizöründe CALC:DATA? SDATA, spektrumda TRAC:DATA? TRACE1, jeneratörde FREQ, POW ve OUTP. Ham TCP oturumu şifrelemeli değildir; sunucuyu internete açma. Uygulama güvenlik duvarını değiştirmez. Mesaj görünümü seçili profilin yerel ve sınırlı yakın geçmişidir; çok uzun yanıtlar kısaltılır.
+
+### Sadece IP ile bağlantı
+
+1. Sunucu profilinde **Aktif yerel IP seç** listesinden PC’ye atanmış bir adresi seç (aynı PC için 127.0.0.1 kullanılabilir). Varsayılan port seçeneğini açık bırak ve sunucuyu başlat.
+2. **IP ile doğrudan bağlantı** bölümüne yalnız IP’yi gir. PC Manager TCP 5025’e bağlanır, *IDN? ile PC Manager simülatörünü tanır ve yanıt veren modeli gösterir. Dilersen aynı oturumdan başka bir SCPI sorgusu gönder.
+3. Birden fazla modeli yalnız IP ile ayırmak için her sunucuya farklı aktif IPv4 adresi ver; her biri aynı 5025 portunu kullanabilir. Aynı IP üzerinde birden fazla sunucu gerekiyorsa farklı port ve IP:Port/VISA adresi gerekir.
+
+Paneldeki bağlantı ham TCP’dir; VISA Socket adresleri de aynı şekilde çalışır. Connection Expert gibi harici istemcilerde protokol otomatik olarak VXI-11 seçilirse **Socket** olarak değiştir. Uygulama IP atamaz ve güvenlik duvarını değiştirmez. 127.x.x.x yalnızca sunucunun kendi bilgisayarında çalışır.
 
 ## Derleme
 
