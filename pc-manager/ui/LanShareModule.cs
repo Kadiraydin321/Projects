@@ -18,7 +18,7 @@ namespace PCManager {
         string lanFolder=Environment.GetFolderPath(Environment.SpecialFolder.Personal);
         readonly TextBox lanAlias=new TextBox{MaxLength=60,Text=Environment.MachineName};
         readonly TextBox lanAddress=new TextBox{MaxLength=15};
-        readonly TextBox lanInvitation=new TextBox{MaxLength=179};
+        readonly PasswordBox lanInvitation=new PasswordBox{MaxLength=179};
         readonly TextBox lanSendPath=new TextBox{IsReadOnly=true,AllowDrop=true};
         readonly TextBox lanFolderPath=new TextBox{IsReadOnly=true};
         readonly TextBlock lanListenState=Note("Alım kapalı. Bu bilgisayar ağda duyurulmuyor.");
@@ -41,7 +41,7 @@ namespace PCManager {
             lanCopy=Add(receiveActions,"Davet kodunu kopyala",(s,e)=>CopyLanInvitation());
             lanCopy.IsEnabled=false;
             section.Children.Add(lanListenState);
-            section.Children.Add(Note("Davet kodunu yalnızca dosya beklediğin kişiye, güvendiğin bir kanal üzerinden ver. Her dosya için ayrıca onay istenir."));
+            section.Children.Add(Note("Davet kodunu yalnızca dosya beklediğin kişiye, güvendiğin bir kanal üzerinden ver. Her dosya ayrıca onay ister. Alımı kapatınca kod geçersiz olur."));
             lanFolderPath.Text=lanFolder;
             var folderRow=new DockPanel();
             var folderActions=new WrapPanel();DockPanel.SetDock(folderActions,Dock.Right);folderRow.Children.Add(folderActions);
@@ -140,10 +140,12 @@ namespace PCManager {
             QueueLanUi(()=>{
                 if(ct.IsCancellationRequested||decision.Task.IsCompleted||generation!=lanGeneration){decision.TrySetResult(null);return;}
                 var dir=lanFolder;
-                var prompt=new Window{Owner=this,Title="PC Manager · Dosya isteği",Width=495,SizeToContent=SizeToContent.Height,
-                    ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false,
+                bool ownerVisible=IsVisible&&WindowState!=WindowState.Minimized;
+                var prompt=new Window{Title="PC Manager · Dosya isteği",Width=495,SizeToContent=SizeToContent.Height,
+                    ResizeMode=ResizeMode.NoResize,WindowStartupLocation=ownerVisible?WindowStartupLocation.CenterOwner:
+                        WindowStartupLocation.CenterScreen,ShowInTaskbar=!ownerVisible,
                     Background=Background,Foreground=Foreground};
-                if(IsVisible==false)prompt.Owner=null;
+                if(ownerVisible)prompt.Owner=this;
                 lanQuestion=prompt;lanPendingDecision=decision;
                 var card=Section();
                 card.Children.Add(LanHeading("Gelen dosya isteği"));
@@ -181,7 +183,7 @@ namespace PCManager {
             if(lanSending!=null)return;
             if(string.IsNullOrWhiteSpace(lanSendPath.Text)){lanSendState.Text="Önce göndereceğin dosyayı seç.";return;}
             byte[] code;
-            try {code=LanShareProtocol.ParseCode(lanInvitation.Text);}
+            try {code=LanShareProtocol.ParseCode(lanInvitation.Password);}
             catch(IOException e){lanSendState.Text=e.Message;return;}
             var path=lanSendPath.Text;var target=lanAddress.Text.Trim();var alias=lanAlias.Text;
             var cts=lanSending=new CancellationTokenSource();
@@ -193,7 +195,7 @@ namespace PCManager {
                 lanSendState.Text="Dosya alıcının bilgisayarına kaydedildi.";
             }catch(Exception e){
                 var cause=e.GetBaseException();
-                lanSendState.Text=cts.IsCancellationRequested?"Gönderim iptal edildi.":
+                lanSendState.Text=cts.IsCancellationRequested?"Gönderim iptal edildi. Tamamlanmış bir kopya varsa alıcıdan silinmez.":
                     cause is System.Security.Authentication.AuthenticationException?"Alıcının kimliği doğrulanamadı. Doğru IP'yi ve güncel davet kodunu kontrol et.":
                     cause is System.Net.Sockets.SocketException?"Alıcıya ulaşılamadı. IP'yi, alımın açık olduğunu ve Windows Özel ağ izinlerini kontrol et.":
                     "Gönderilemedi: "+cause.Message;
