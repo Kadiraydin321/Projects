@@ -14,11 +14,11 @@ using System.Threading;
 
 namespace PCManager {
     internal sealed class ScpiModel {
-        internal enum Family { Network, Spectrum, Generator }
+        internal enum Family { Network, Spectrum, Generator, Waveform }
         internal string Id {get;}
         internal Family Kind {get;}
         internal ScpiModel(string id,Family kind){Id=id;Kind=kind;}
-        public override string ToString()=>Id+"  ·  "+(Kind==Family.Network?"Ağ analizörü":Kind==Family.Spectrum?"Spektrum analizörü":"Sinyal jeneratörü");
+        public override string ToString()=>Id+"  ·  "+ScpiCatalog.FamilyLabel(Kind);
     }
     internal sealed class ScpiState {
         internal string Host {get;}
@@ -39,11 +39,9 @@ namespace PCManager {
     internal static class ScpiPlatform {
         static readonly CultureInfo Invariant=CultureInfo.InvariantCulture;
         static readonly Encoding Utf8=new UTF8Encoding(false,true);
-        internal static readonly IReadOnlyList<ScpiModel> Models=Array.AsReadOnly(new[]{
-            new[]{"E5071C","E5063A","N5221B","N5222B","N5231B","N5242B","P9374A"},
-            new[]{"N9000B","N9010B","N9020A","N9020B","N9030B","N9038A","N9320B"},
-            new[]{"N5171B","N5172B","N5181B","N5182B","E8257D","33500B","N5166B"}
-        }.SelectMany((group,i)=>group.Select(model=>new ScpiModel(model,(ScpiModel.Family)i))).ToArray());
+        internal const string LocalHost="127.0.0.1";
+        internal static readonly IReadOnlyList<ScpiModel> Models=ScpiCatalog.Models;
+        internal static ScpiState LocalState(ScpiState state)=>new ScpiState(LocalHost,0,state.Model);
         internal static ScpiState Validate(string ip,string port,string model,bool allowAuto=false){
             ip=(ip??"").Trim();port=(port??"").Trim();
             var octets=ip.Split('.');
@@ -79,15 +77,46 @@ namespace PCManager {
                 if(fields.Length!=5||!Guid.TryParseExact(fields[0],"N",out var id)||profiles.Any(x=>x.Id==id))
                     throw new IOException("Kaydedilmiş SCPI sunucu listesi okunamadı.");
                 profiles.Add(Profile(id,fields[1],fields[2],fields[3],fields[4]));
-                if(profiles.Count>64)throw new IOException("En fazla 64 sunucu yapılandırması desteklenir.");
+                if(profiles.Count>ScpiCapacity.LegacyLimit)throw new IOException("Eski cihaz kaydı beklenen sınırı aşıyor.");
             }
             return profiles;
         }
-        internal static void SaveProfiles(IEnumerable<ScpiProfile> configs){
+        static void SaveProfiles(IEnumerable<ScpiProfile> configs){
             var folder=AppData();Directory.CreateDirectory(folder);
             var lines=configs.Select(x=>x.Id.ToString("N")+"\t"+x.Name+"\t"+x.Configuration.Serialize()).ToArray();
-            if(lines.Length>64)throw new InvalidOperationException("En fazla 64 sunucu yapılandırması kaydedilebilir.");
+            if(lines.Length>ScpiCapacity.LegacyLimit)throw new InvalidOperationException("Cihaz kaydı beklenen sınırı aşıyor.");
             WriteAtomic(Path.Combine(folder,"scpi-sunucular.tsv"),string.Join("\n",lines));
+        }
+        static void ModifyProfiles(Action<List<ScpiProfile>> change){
+            var scope=new Scope(Guid.Empty);
+            using(var guard=new Mutex(false,scope.Name("profiles"))){
+                bool owns=false;
+                try{
+                    try{owns=guard.WaitOne(TimeSpan.FromSeconds(3));}catch(AbandonedMutexException){owns=true;}
+                    if(!owns)throw new IOException("Cihaz listesi meşgul. Yeniden dene.");
+                    var profiles=LoadProfiles().ToList();
+                    change(profiles);
+                    SaveProfiles(profiles);
+                }finally{if(owns)guard.ReleaseMutex();}
+            }
+        }
+        internal static void AddLocalProfile(ScpiProfile profile){
+            ModifyProfiles(profiles=>{
+                if(!ScpiCapacity.CanAdd(profiles.Count))
+                    throw new InvalidOperationException("Liste sınırı 10 cihaz. Yeni cihaz eklemek için önce bir kaydı kaldır.");
+                profiles.Add(new ScpiProfile(profile.Id,profile.Name,LocalState(profile.Configuration)));
+            });
+        }
+        internal static void RemoveProfile(Guid id){
+            var scope=new Scope(id);
+            using(var guard=new Mutex(false,scope.Name("single"))){
+                bool owns=false;
+                try{
+                    try{owns=guard.WaitOne(0);}catch(AbandonedMutexException){owns=true;}
+                    if(!owns||Status(id)!=null)throw new InvalidOperationException("Çalışan veya başlatılan cihazı önce durdur.");
+                    ModifyProfiles(profiles=>profiles.RemoveAll(x=>x.Id==id));
+                }finally{if(owns)guard.ReleaseMutex();}
+            }
         }
         sealed class Scope {
             internal string Prefix {get;}
@@ -156,10 +185,13 @@ namespace PCManager {
             catch(IOException){return Array.Empty<int>();}
             catch(UnauthorizedAccessException){return Array.Empty<int>();}
             catch(ArgumentException){return Array.Empty<int>();}
-            return profiles.Where(p=>p.Id!=own&&p.Configuration.Host==host)
-                .Select(p=>p.Configuration.AutoPort?LastPort(new Scope(p.Id),host):p.Configuration.Port).Where(p=>p>0);
+            return profiles.Where(p=>p.Id!=own).Select(p=>{
+                int previous=LastPort(new Scope(p.Id),host);
+                return previous>0?previous:p.Configuration.Host==host&&!p.Configuration.AutoPort?p.Configuration.Port:0;
+            }).Where(p=>p>0);
         }
         internal static ScpiState Start(Guid id,ScpiState state){
+            state=LocalState(state);
             var scope=new Scope(id);
             var running=Status(scope);
             if(running!=null)throw new InvalidOperationException("Bir sunucu zaten çalışıyor. Modeli değiştirmeden önce sunucuyu durdur.");
@@ -226,10 +258,13 @@ namespace PCManager {
             ScpiState state=null;bool announced=false;
             try{
                 Directory.CreateDirectory(scope.Folder);
-                state=Validate(args[0],args[1],args[2],true);
+                state=LocalState(Validate(args[0],args[1],args[2],true));
                 using(var gate=new Mutex(true,scope.Name("single"),out var owns)){
                     if(!owns)throw new InvalidOperationException("Bir SCPI sunucusu zaten çalışıyor veya başlıyor.");
                     try{
+                        if(!LoadProfiles().Any(p=>p.Id==id&&p.Configuration.Model.Id==state.Model.Id))
+                            throw new InvalidOperationException("Bu cihaz artık kayıtlı değil. Listeyi yenile.");
+                        using(var capacity=ScpiCapacity.Claim(new Scope(Guid.Empty).Name("capacity")))
                         using(var stop=new EventWaitHandle(false,EventResetMode.ManualReset,scope.Name("stop")))
                         using(var ready=new EventWaitHandle(false,EventResetMode.ManualReset,scope.Name("ready"))){
                             stop.Reset();ready.Reset();
@@ -415,7 +450,7 @@ namespace PCManager {
             int split=0;while(split<text.Length&&!char.IsWhiteSpace(text[split]))split++;
             var path=text.Substring(0,split);var arg=text.Substring(split).Trim();
             bool query=path.EndsWith("?",StringComparison.Ordinal);var head=query?path.Substring(0,path.Length-1):path;
-            bool generator=model.Kind==ScpiModel.Family.Generator;
+            bool generator=(model.Kind==ScpiModel.Family.Generator||model.Kind==ScpiModel.Family.Waveform);
             if(head=="*IDN"&&query)return "Keysight Technologies,"+model.Id+",SIM0000001,PCMANAGER-1.0";
             if(head=="*RST"&&!query){Reset();return null;}
             if(head=="*CLS"&&!query){errors.Clear();return null;}

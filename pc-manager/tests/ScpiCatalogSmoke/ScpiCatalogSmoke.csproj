@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <!-- Smoke tests use the shared SCPI engine, not the Windows worker IPC entry point. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../ui/ScpiCatalog.cs" Link="ScpiCatalog.cs" />
+    <Compile Include="../../ui/ScpiPlatform.cs" Link="ScpiPlatform.cs" />
+    <Compile Include="../../ui/ScpiCapacity.cs" Link="ScpiCapacity.cs" />
+    <Compile Include="../../ui/ScpiPortBinding.cs" Link="ScpiPortBinding.cs" />
+  </ItemGroup>
+</Project>

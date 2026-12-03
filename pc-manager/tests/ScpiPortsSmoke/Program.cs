@@ -13,7 +13,39 @@ static class Program {
         Console.WriteLine("PASS "+name);
     }
     static int Port(TcpListener l)=>((IPEndPoint)l.LocalEndpoint).Port;
+    static void TestCapacity(){
+        Expect(ScpiCapacity.CanAdd(9)&&!ScpiCapacity.CanAdd(10)&&!ScpiCapacity.CanAdd(30),"only ten configured devices can be added");
+        Expect(ScpiCapacity.PageOffset(24,1)==10&&ScpiCapacity.PageOffset(24,9)==20&&ScpiCapacity.PageOffset(10,1)==0,
+            "legacy devices remain accessible ten per page");
+        var prefix="PcmScpiSmoke_"+Guid.NewGuid().ToString("N");
+        var workers=new Thread[10];
+        using(var ready=new CountdownEvent(workers.Length))
+        using(var release=new ManualResetEvent(false)){
+            var errors=new System.Collections.Concurrent.ConcurrentQueue<Exception>();
+            for(int i=0;i<workers.Length;i++){
+                workers[i]=new Thread(()=>{
+                    IDisposable slot=null;
+                    try{slot=ScpiCapacity.Claim(prefix);}catch(Exception e){errors.Enqueue(e);}
+                    finally{ready.Signal();}
+                    using(slot)release.WaitOne();
+                }){IsBackground=true};
+                workers[i].Start();
+            }
+            try{
+                Expect(ready.Wait(4000)&&errors.IsEmpty,"ten independent worker slots can be held");
+                bool blocked=false;
+                try{using(var claim=ScpiCapacity.Claim(prefix)){}}
+                catch(InvalidOperationException){blocked=true;}
+                Expect(blocked,"an eleventh worker is blocked");
+            }finally{release.Set();foreach(var worker in workers)worker.Join(1500);}
+            using(var slot=ScpiCapacity.Claim(prefix))Expect(slot!=null,"a stopped worker releases its slot");
+        }
+    }
     static void Main(){
+        TestCapacity();
+        var old=ScpiPlatform.Validate("192.0.2.4","8001","N5222B");
+        var local=ScpiPlatform.LocalState(old);
+        Expect(local.Host=="127.0.0.1"&&local.Port==0&&local.Model.Id=="N5222B","old saved profiles launch locally with automatic port");
         var ip=IPAddress.Parse("127.0.0.73");
         Expect(ScpiIpClient.ParseTarget("127.0.0.73").Port==5025,"legacy direct IPv4 keeps 5025");
         Expect(ScpiIpClient.ParseTarget("127.0.0.73:5031").Port==5031,"copied IP:Port resolves exact target");
