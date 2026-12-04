@@ -117,6 +117,16 @@ namespace PCManager {
             double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out value)||
             double.TryParse(s,NumberStyles.Float,Turkish,out value))&&!double.IsNaN(value)&&!double.IsInfinity(value);
         static double Measurement(string s)=>Number(s,out var x)&&Math.Abs(x)<=1e100?x:double.NaN;
+        internal static int LowerFrequency(List<Point> points,double frequency){
+            int lo=0,hi=points.Count;
+            while(lo<hi){int m=lo+(hi-lo)/2;if(points[m].Frequency<frequency)lo=m+1;else hi=m;}
+            return lo;
+        }
+        internal static List<Point> AtFrequency(List<Point> points,double frequency){
+            var first=LowerFrequency(points,frequency);var last=first;
+            while(last<points.Count&&points[last].Frequency==frequency)last++;
+            return points.GetRange(first,last-first);
+        }
         internal static double Nominal(double mhz)=>25*Math.Round(mhz/25,MidpointRounding.AwayFromZero);
         internal static double AxisStep(double extent,int divisions){
             var raw=extent/divisions;

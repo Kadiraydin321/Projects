@@ -25,14 +25,15 @@ static class Program {
                 rows.Append(Row(2,"1024.98","-6.3","-7.1","0")).Append(Row(3,"999.98","-8","-9","0","0.125","7.5"));
                 rows.Append(Row(4,"999.98","-35","-40","1")).Append(Row(5,"999.98","x","x","1"));
                 for(int i=0;i<125;i++)rows.Append(Row(i+6,(1050.02+25*i).ToString("0.00",CultureInfo.InvariantCulture),"-4,5","-3.2","0"));
+                for(int i=0;i<120;i++)rows.Append(Row(i+200,"999.98",(-20-i).ToString(CultureInfo.InvariantCulture),"-2","0","0.125","7.5"));
                 rows.Append("</sheetData></worksheet>");Put(z,"xl/worksheets/b.xml",rows.ToString());
             }
             var result=MeasurementWorkbook.Read(path);
             Check(result.Sheet=="Ölçümler"&&result.Groups.Count==2&&result.Skipped==1,"sheet selection and skipped count");
             var a=result.Groups[0];var b=result.Groups[1];
-            Check(a.Name=="Alan A"&&a.Points.Count==127&&b.Points.Count==1,"variable lengths and independent dynamic fields");
-            Check(a.Points.Take(3).Select(p=>p.Frequency).SequenceEqual(new double[]{1000,1025,1050}),"25 MHz rounded and sorted");
-            Check(a.Points[2].PA1==-4.5&&b.Points[0].PA1==-35&&b.Points[0].PA2==-40,"preserve PA and separate overlapping frequencies");
+            Check(a.Name=="Alan A"&&a.Points.Count==247&&b.Points.Count==1,"variable lengths and independent dynamic fields");
+            Check(a.Points.Select(p=>p.Frequency).Distinct().Take(3).SequenceEqual(new double[]{1000,1025,1050}),"25 MHz rounded and sorted");
+            Check(a.Points.First(p=>p.Frequency==1050).PA1==-4.5&&b.Points[0].PA1==-35&&b.Points[0].PA2==-40,"preserve PA and separate overlapping frequencies");
             Check(a.Points[0].PulseWidth==0.125&&a.Points[0].PRI==7.5&&double.IsNaN(b.Points[0].PRI)&&result.PulseWidthLabel=="Pulse Width (us)"&&result.PRILabel=="PRI (ms)","G and I readings, header units, missing values");
             MeasurementWorkbook.AxisY(-9,-3.2,true,out var low,out var high,out var step);
             Check(low<-9&&high>-3.2&&step>0,"automatic bounds with breathing room");
@@ -42,7 +43,12 @@ static class Program {
             Check(flatLow<-5&&flatHigh>-5,"constant series axis");
             MeasurementWorkbook.AxisY(0.00012,0.000125,false,out var pwLow,out var pwHigh,out _);
             Check(pwLow>0&&pwLow<0.00012&&pwHigh>0.000125&&pwHigh<0.0002,"small pulse-width values retain meaningful scale");
-            Console.WriteLine("Excel measurements: 9 checks passed.");
+            var same=MeasurementWorkbook.AtFrequency(a.Points,1000);
+            Check(same.Count==121&&same[0].Row==3&&same[1].Row==200&&same[120].Row==319&&
+                same[120].PA1==-139&&MeasurementWorkbook.AtFrequency(b.Points,1000).Count==1,
+                "preserve all repeated frequencies in each group and original order");
+            Check(MeasurementWorkbook.AtFrequency(a.Points,1030).Count==0,"no nearest replacement for missing nominal frequency");
+            Console.WriteLine("Excel measurements: 11 checks passed.");
         }finally{if(File.Exists(path))File.Delete(path);}
     }
 }

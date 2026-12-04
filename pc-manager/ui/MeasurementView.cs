@@ -11,6 +11,10 @@ using System.Windows.Media;
 
 namespace PCManager {
     sealed partial class Screen {
+        sealed class FrequencyChoice {
+            public double? Value {get;set;}
+            public string Label=>Value.HasValue?Value.Value.ToString("0",CultureInfo.GetCultureInfo("tr-TR"))+" MHz":"Tüm frekanslar";
+        }
         UIElement BuildMeasurement(){
             var root=new Grid();
             root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
@@ -23,6 +27,11 @@ namespace PCManager {
             var paView=new Button{Content="PA karşılaştırması",IsEnabled=false,Margin=new Thickness(0,0,6,6)};
             var pulseView=new Button{Content="Darbe ölçümleri",IsEnabled=false,Margin=new Thickness(0,0,6,6)};
             bar.Children.Add(paView);bar.Children.Add(pulseView);
+            var frequencyLabel=new TextBlock{Text="Frekans",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,6,0)};
+            bar.Children.Add(frequencyLabel);
+            var frequencies=new ComboBox{MinWidth=145,IsEnabled=false,DisplayMemberPath="Label",Margin=new Thickness(0,0,0,6)};
+            System.Windows.Automation.AutomationProperties.SetName(frequencies,"Frekans (MHz)");
+            bar.Children.Add(frequencies);
             var notice=new InlineNotice("Başlamak için bir .xlsx dosyası seç.");controls.Children.Add(notice);
             var filters=new WrapPanel{Visibility=Visibility.Collapsed};controls.Children.Add(filters);
             var areas=new WrapPanel{Margin=new Thickness(0,0,12,0)};
@@ -47,6 +56,7 @@ namespace PCManager {
             bool showPulse=false;
             void Refresh(){
                 var chosen=items.Select((x,i)=>new{x,i}).Where(x=>x.x.Item1.IsChecked==true).ToList();
+                var f=(frequencies.SelectedItem as FrequencyChoice)?.Value;
                 var s=new List<MeasurementChart.Series>(); var w=new List<MeasurementChart.Series>();var r=new List<MeasurementChart.Series>();
                 foreach(var item in chosen){
                     var g=item.x.Item2;var n=item.i;
@@ -57,20 +67,21 @@ namespace PCManager {
                 }
                 var hint=current==null?"Grafiği görmek için bir Excel dosyası aç.":chosen.Count==0?
                     "En az bir dinamik alan seç.":"Seçili ölçümlerde çizilebilir değer yok.";
-                pa.Set("PA karşılaştırması","Genlik",s,true,s.Count==0&&chosen.Count>0?"PA 1 veya PA 2’yi seç.":hint);
-                width.Set("Pulse Width", current?.PulseWidthLabel??"Pulse Width",w,false,hint);
-                pri.Set("PRI", current?.PRILabel??"PRI",r,false,hint);
+                pa.Set("PA karşılaştırması","Genlik",s,true,f,s.Count==0&&chosen.Count>0?"PA 1 veya PA 2’yi seç.":hint);
+                width.Set("Pulse Width", current?.PulseWidthLabel??"Pulse Width",w,false,f,hint);
+                pri.Set("PRI", current?.PRILabel??"PRI",r,false,f,hint);
                 plots.Visibility=Visibility.Visible;
                 pa.Visibility=showPulse?Visibility.Collapsed:Visibility.Visible;
                 pulse.Visibility=showPulse?Visibility.Visible:Visibility.Collapsed;
                 paView.IsEnabled=current!=null&&showPulse;pulseView.IsEnabled=current!=null&&!showPulse;
                 filters.Visibility=current!=null&&!showPulse?Visibility.Visible:Visibility.Collapsed;
                 caption.Visibility=areaBox.Visibility=current!=null?Visibility.Visible:Visibility.Collapsed;
-                meta.Text=chosen.Count==0?"":chosen.Count+" dinamik alan · "+chosen.Sum(x=>x.x.Item2.Points.Count)+" ölçüm satırı";
+                meta.Text=chosen.Count==0?"":chosen.Count+" dinamik alan · "+chosen.Sum(x=>f.HasValue?MeasurementWorkbook.AtFrequency(x.x.Item2.Points,f.Value).Count:x.x.Item2.Points.Count)+" ölçüm satırı";
                 foreach(var item in items.Select((x,i)=>new{x,i})){
                     item.x.Item1.Foreground=MeasurementChart.SeriesBrush(Palette,item.i);
                 }
             }
+            frequencies.SelectionChanged+=(s,e)=>Refresh();
             paView.Click+=(s,e)=>{showPulse=false;Refresh();};
             pulseView.Click+=(s,e)=>{showPulse=true;Refresh();};
             theme.SelectionChanged+=(s,e)=>Refresh();
@@ -91,13 +102,20 @@ namespace PCManager {
                         option.Checked+=(sender,eventArgs)=>Refresh();option.Unchecked+=(sender,eventArgs)=>Refresh();
                         items.Add(Tuple.Create(option,g));areas.Children.Add(option);
                     }
+                    var opts=new List<FrequencyChoice>{new FrequencyChoice()};
+                    opts.AddRange(result.Groups.SelectMany(g=>g.Points).Select(p=>p.Frequency).Distinct().OrderBy(x=>x)
+                        .Select(x=>new FrequencyChoice{Value=x}));
+                    var repeated=result.Groups.SelectMany(g=>g.Points.Zip(g.Points.Skip(1),(a,b)=>a.Frequency==b.Frequency?(double?)a.Frequency:null))
+                        .FirstOrDefault(x=>x.HasValue);
+                    frequencies.ItemsSource=opts;frequencies.SelectedItem=opts.FirstOrDefault(o=>o.Value==repeated)??opts[0];
+                    frequencies.IsEnabled=true;
                     var label=Path.GetFileName(dialog.FileName)+" · "+result.Sheet;
                     if(result.Skipped>0)notice.Warn(label+" · Geçerli frekans, dinamik alan veya ölçüm içermeyen "+result.Skipped+" satır çizilmedi.");
                     else notice.Text=label;
                     Refresh();
                 }catch(Exception ex){
                     if(closing)return;
-                    current=null;showPulse=false;areas.Children.Clear();items.Clear();Refresh();
+                    current=null;showPulse=false;areas.Children.Clear();items.Clear();frequencies.ItemsSource=null;frequencies.IsEnabled=false;Refresh();
                     notice.Error(ex is InvalidDataException?ex.Message:"Excel dosyası okunamadı. Dosyanın geçerli bir .xlsx olduğundan ve erişilebildiğinden emin ol.");
                 }finally{choose.IsEnabled=true;}
             };
@@ -109,6 +127,7 @@ namespace PCManager {
         internal sealed class Series {
             internal readonly MeasurementWorkbook.Group Group;
             internal readonly string Name;
+            internal List<MeasurementWorkbook.Point> Points;
             internal readonly Func<MeasurementWorkbook.Point,double> Value;
             internal readonly int ColorIndex;
             internal readonly bool Dashed;
@@ -125,7 +144,7 @@ namespace PCManager {
         string title="", axisTitle="",hint="";
         Rect plot;
         double from,to,low,high,step;
-        double? hover;
+        double? hover,selectedFrequency;
         readonly ToolTip readout=new ToolTip{StaysOpen=true};
         readonly TextBlock readoutText=new TextBlock();
         internal MeasurementChart(Func<ThemePalette> palette){
@@ -134,24 +153,29 @@ namespace PCManager {
             readout.Placement=System.Windows.Controls.Primitives.PlacementMode.Mouse;
         }
         internal static Brush SeriesBrush(ThemePalette p,int index)=>BrushOf((p.Id=="dark"?DarkColors:LightColors)[index%LightColors.Length]);
-        internal void Set(string title,string axisTitle,List<Series> candidates,bool amplitude,string hint){
+        internal void Set(string title,string axisTitle,List<Series> candidates,bool amplitude,double? frequency,string hint){
             ClearHover();
-            this.title=title;this.axisTitle=axisTitle;this.hint=hint;
+            selectedFrequency=frequency;
+            this.title=frequency.HasValue?title+" · "+frequency.Value.ToString("0",Tr)+" MHz":title;
+            this.axisTitle=axisTitle;this.hint=hint;
             System.Windows.Automation.AutomationProperties.SetName(this,title);
             series=new List<Series>();
             double fmin=double.PositiveInfinity,fmax=double.NegativeInfinity,min=fmin,max=fmax;
             foreach(var s in candidates){
                 bool any=false;
-                foreach(var point in s.Group.Points){
+                s.Points=frequency.HasValue?MeasurementWorkbook.AtFrequency(s.Group.Points,frequency.Value):s.Group.Points;
+                for(int i=0;i<s.Points.Count;i++){
+                    var point=s.Points[i];
                     double v=s.Value(point);
                     if(double.IsNaN(v))continue;
                     any=true;min=Math.Min(min,v);max=Math.Max(max,v);
-                    fmin=Math.Min(fmin,point.Frequency);fmax=Math.Max(fmax,point.Frequency);
+                    double at=frequency.HasValue?i+1:point.Frequency;
+                    fmin=Math.Min(fmin,at);fmax=Math.Max(fmax,at);
                 }
                 if(any)series.Add(s);
             }
             if(series.Count>0){
-                from=fmin;to=fmax;if(from==to){from-=25;to+=25;}
+                from=fmin;to=fmax;if(from==to){if(frequency.HasValue){from-=0.5;to+=0.5;}else{from-=25;to+=25;}}
                 MeasurementWorkbook.AxisY(min,max,amplitude,out low,out high,out step);
             }
             InvalidateVisual();
@@ -183,14 +207,15 @@ namespace PCManager {
                 double y=Y(tick);dc.DrawLine(grid,new System.Windows.Point(plot.Left,y),new System.Windows.Point(plot.Right,y));
                 var mark=Format(AxisValue(tick),muted);dc.DrawText(mark,new System.Windows.Point(plot.Left-8-mark.Width,y-mark.Height/2));
             }
-            var xstep=25*Math.Max(1,Math.Ceiling((to-from)/(25*Math.Max(1,Math.Floor(plot.Width/70)))));
+            var unit=selectedFrequency.HasValue?1:25;
+            var xstep=unit*Math.Max(1,Math.Ceiling((to-from)/(unit*Math.Max(1,Math.Floor(plot.Width/70)))));
             for(double tick=Math.Ceiling(from/xstep)*xstep;tick<=to;tick+=xstep){
                 double x=X(tick);dc.DrawLine(grid,new System.Windows.Point(x,plot.Top),new System.Windows.Point(x,plot.Bottom));
                 var mark=Format(tick.ToString("0",Tr),muted);dc.DrawText(mark,new System.Windows.Point(x-mark.Width/2,plot.Bottom+6));
             }
             dc.DrawLine(new Pen(muted,1),plot.BottomLeft,plot.BottomRight);
             dc.DrawLine(new Pen(muted,1),plot.TopLeft,plot.BottomLeft);
-            var axis=Format("Frekans (MHz)",muted);
+            var axis=Format(selectedFrequency.HasValue?"Ölçüm sırası":"Frekans (MHz)",muted);
             dc.DrawText(axis,new System.Windows.Point(plot.Left+(plot.Width-axis.Width)/2,plot.Bottom+24));
             dc.PushClip(new RectangleGeometry(plot));
             foreach(var s in series)DrawSeries(dc,s,SeriesBrush(p,s.ColorIndex));
@@ -205,30 +230,29 @@ namespace PCManager {
             var geometry=new StreamGeometry();
             using(var ctx=geometry.Open()){
                 bool start=true;
-                foreach(var at in s.Group.Points){
+                bool repeated=!selectedFrequency.HasValue&&s.Points.Zip(s.Points.Skip(1),(a,b)=>a.Frequency==b.Frequency).Any(x=>x);
+                for(int i=0;i<s.Points.Count;i++){
+                    var at=s.Points[i];
                     double val=s.Value(at);if(double.IsNaN(val)){start=true;continue;}
-                    var pt=new System.Windows.Point(X(at.Frequency),Y(val));
-                    if(start){ctx.BeginFigure(pt,false,false);start=false;}else ctx.LineTo(pt,true,false);
-                    if(s.Group.Points.Count<=300)dc.DrawEllipse(brush,null,pt,2.5,2.5);
+                    var pt=new System.Windows.Point(X(selectedFrequency.HasValue?i+1:at.Frequency),Y(val));
+                    if(!repeated){if(start){ctx.BeginFigure(pt,false,false);start=false;}else ctx.LineTo(pt,true,false);}
+                    if(repeated||s.Points.Count<=300)dc.DrawEllipse(brush,null,pt,repeated?1.8:2.5,repeated?1.8:2.5);
                 }
             }
             geometry.Freeze();
             dc.DrawGeometry(null,new Pen(brush,2){DashStyle=s.Dashed?DashStyles.Dash:DashStyles.Solid},geometry);
         }
-        static int Lower(List<MeasurementWorkbook.Point> points,double frequency){
-            int lo=0,hi=points.Count;
-            while(lo<hi){int m=lo+(hi-lo)/2;if(points[m].Frequency<frequency)lo=m+1;else hi=m;}
-            return lo;
-        }
         protected override void OnMouseMove(MouseEventArgs e){
             base.OnMouseMove(e);var pointer=e.GetPosition(this);
             if(series.Count==0||!plot.Contains(pointer)){ClearHover();return;}
-            var target=MeasurementWorkbook.Nominal(from+(pointer.X-plot.Left)/plot.Width*(to-from));
+            var x=from+(pointer.X-plot.Left)/plot.Width*(to-from);
+            var target=selectedFrequency.HasValue?Math.Round(x,MidpointRounding.AwayFromZero):MeasurementWorkbook.Nominal(x);
             if(target==hover)return;
             var rows=new List<string>();
             foreach(var s in series){
-                var points=s.Group.Points;
-                for(int i=Lower(points,target);i<points.Count&&points[i].Frequency==target;i++){
+                var points=s.Points;
+                int first=selectedFrequency.HasValue?(int)target-1:MeasurementWorkbook.LowerFrequency(points,target);
+                for(int i=first;i>=0&&i<points.Count&&(selectedFrequency.HasValue?i==first:points[i].Frequency==target);i++){
                     var value=s.Value(points[i]);if(double.IsNaN(value))continue;
                     if(rows.Count==12){rows.Add("…");break;}
                     rows.Add(s.Group.Name+(s.Name.Length==0?"":" · "+s.Name)+": "+value.ToString("G12",Tr));
@@ -238,7 +262,7 @@ namespace PCManager {
             if(rows.Count==0){ClearHover();return;}
             hover=target;
             readout.IsOpen=false;
-            readoutText.Text=target.ToString("0",Tr)+" MHz\n"+string.Join("\n",rows);
+            readoutText.Text=(selectedFrequency.HasValue?selectedFrequency.Value.ToString("0",Tr)+" MHz · Ölçüm "+target.ToString("0",Tr):target.ToString("0",Tr)+" MHz")+"\n"+string.Join("\n",rows);
             readout.IsOpen=true;InvalidateVisual();
         }
         protected override void OnMouseLeave(MouseEventArgs e){base.OnMouseLeave(e);ClearHover();}
