@@ -22,6 +22,7 @@ namespace PCManager {
             panel.Children.Add(bar);
             panel.Children.Add(Note("Özel ağda tüm kayıtlı IPv4’ler kullanılır. MAC adresleri yalnızca cihaz doğrulaması içindir."));
             panel.Children.Add(deviceFirewallMessage);
+            panel.Children.Add(BuildFtpFirewallPanel());
             return panel;
         }
         static void AdminHint(Button button,string hint){
@@ -29,6 +30,7 @@ namespace PCManager {
             System.Windows.Automation.AutomationProperties.SetHelpText(button,hint);
         }
         void RefreshDeviceFirewallControls(){
+            RefreshFtpControls();
             if(deviceFirewallApply==null)return;
             deviceFirewallApply.IsEnabled=!deviceFirewallBusy&&cfg.Devices.Count>0;
             deviceFirewallClear.IsEnabled=!deviceFirewallBusy;

@@ -1,10 +1,10 @@
-# PC Manager v0.7.12
+# PC Manager v0.7.13
 
 Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.12-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.13-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
@@ -75,6 +75,12 @@ Betik sertifika veya güvenlik ayarı kurmaz. İmzayı ve zaman damgasını doğ
 **Cihaz izleme → Güvenlik duvarına izin ekle…** seçeneği, işaret veya arama filtresinden bağımsız olarak tüm kayıtlı cihazların geçerli IPv4 adreslerini alır. Kapsamı onayla ve Windows yönetici onayı ver. Yalnızca **Özel ağ** profilinde, listelenen adreslere giden bağlantılara ve bu adreslerden gelen ping isteklerine izin verilir. Gelen TCP/UDP portları açılmaz. Windows Güvenlik Duvarı'nın açık/kapalı durumu, Genel ve Etki Alanı profilleri ve diğer kurallar değiştirilmez. Açık engel kuralları, kurum ilkesi veya karşı cihazın güvenlik duvarı bağlantıyı hâlâ engelleyebilir.
 
 MAC adresleri cihaz doğrulamasında kalır. Windows Güvenlik Duvarı’nın standart uzak adres kuralı MAC’i desteklemez. Listeyi değiştirince düğmeye tekrar bas; uygulama kendi önceki kapsamını günceller. **İzinleri kaldır…** yalnızca bu özelliğin kurallarını siler. Kurallar bilgisayar genelinde kalıcıdır; istersen uygulamayı kaldırmadan önce temizle. Windows tarafında kural grubu `PC Manager - Device Monitor IPv4` adıyla görünür.
+
+### Güvenlik duvarını kapatmadan FTP izni
+
+**Cihaz izleme → FTP için güvenlik duvarı izni** bölümünde etkin Windows profili görünür. Başka bir FTP sunucusuna bu PC'den bağlanacaksan **giden**; bu PC sunucuysa **gelen** seç. Özel, Ortak veya Etki alanı profillerinden yalnızca birini seç. Varsayılan kontrol portu **TCP 21**. Pasif FTP aktarımı gerekiyorsa sunucunun gerçek veri portunu veya aralığını yaz (ör. **50000-50100**). Uygulama FTP sunucusu kurmaz, pasif port ayarını değiştirmez ve aktif FTP için ek gelen port açmaz.
+
+**FTP izni ekle / güncelle…** filtre ve işaret kutularından bağımsız olarak listelenen benzersiz IPv4 adreslerine, seçili profil ve yönde yalnızca bu TCP portlarını açar. Bir uygulama, servis veya kaynak kimliği IP ile doğrulanmış olmaz; listeye yalnızca tanıdığın cihazları koy. FTP iznini değiştirmek önceki PC Manager FTP kurallarının yerini alır. **FTP izinlerini kaldır…** yalnızca bu FTP kurallarını siler. Mevcut ping/Özel ağ izinleri, Windows profilinin durumu ve diğer uygulamaların kuralları değiştirilmez. Açık bir engel kuralı, kurum ilkesi, karşı tarafın güvenlik duvarı veya yanlış pasif port aralığı hâlâ bağlantıyı engelleyebilir. [Pasif FTP veri bağlantısı](https://learn.microsoft.com/en-us/iis/configuration/system.ftpserver/firewallsupport)
 
 ## Ağ paylaşımı
 

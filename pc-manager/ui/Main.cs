@@ -142,6 +142,7 @@ namespace PCManager {
             if(args.Length>0&&args[0]=="--admin-session")return AdminSession.Run(args);
             if(args.Length>0&&args[0]=="--scpi-worker")return ScpiPlatform.RunWorker(args.Skip(1).ToArray());
             if(args.Length>0&&args[0]==DeviceFirewall.Command)return DeviceFirewall.Run(args);
+            if(args.Length>0&&args[0]==FtpFirewallPlatform.Command)return FtpFirewallPlatform.Run(args);
             if(args.Length>0&&args[0]==DashboardAdminGrant.Command)return DashboardAdminGrant.Run(args);
             if(args.Length>0&&args[0]=="--dashboard-firewall-private")return DashboardPlatform.RunFirewall(args);
             if(args.Length==1&&args[0]=="--update-download")return UpdateCommand.DownloadOnly();
