@@ -1,0 +1,48 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using PCManager;
+
+static class Program {
+    static void Check(bool ok,string label){if(!ok)throw new Exception(label);}
+    static void Put(ZipArchive z,string name,string xml){
+        using(var writer=new StreamWriter(z.CreateEntry(name).Open(),new UTF8Encoding(false)))writer.Write(xml);
+    }
+    static string Row(int i,string f,string a,string b,string v,string width="",string pri="")=>string.Format(CultureInfo.InvariantCulture,
+        "<row r='{0}'><c r='F{0}'><v>{1}</v></c><c r='G{0}'><v>{5}</v></c><c r='I{0}'><v>{6}</v></c><c r='J{0}'><v>{2}</v></c><c r='K{0}'><v>{3}</v></c><c r='V{0}' t='s'><v>{4}</v></c></row>",i,f,a,b,v,width,pri);
+    static void Main(){
+        var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".xlsx");
+        try{
+            using(var z=ZipFile.Open(path,ZipArchiveMode.Create)){
+                Put(z,"xl/workbook.xml","<workbook xmlns:r='urn:r'><sheets><sheet name='Başka' r:id='r1'/><sheet name='Ölçümler' r:id='r2'/></sheets></workbook>");
+                Put(z,"xl/_rels/workbook.xml.rels","<Relationships><Relationship Id='r1' Type='urn:x/worksheet' Target='worksheets/a.xml'/><Relationship Id='r2' Type='urn:x/worksheet' Target='/xl/worksheets/b.xml'/></Relationships>");
+                Put(z,"xl/worksheets/a.xml","<worksheet><sheetData><row r='1'><c r='A1'><v>diğer</v></c></row></sheetData></worksheet>");
+                Put(z,"xl/sharedStrings.xml","<sst><si><r><t>Alan </t></r><r><t>A</t></r></si><si><t>Alan B</t></si><si><t>Dinamik alan</t></si></sst>");
+                var rows=new StringBuilder("<worksheet><sheetData><row r='1'><c r='F1' t='inlineStr'><is><t>Frekans</t></is></c><c r='G1' t='str'><v>Pulse Width (us)</v></c><c r='I1' t='str'><v>PRI (ms)</v></c><c r='J1' t='str'><v>PA 1</v></c><c r='K1' t='str'><v>PA 2</v></c><c r='V1' t='s'><v>2</v></c></row>");
+                rows.Append(Row(2,"1024.98","-6.3","-7.1","0")).Append(Row(3,"999.98","-8","-9","0","0.125","7.5"));
+                rows.Append(Row(4,"999.98","-35","-40","1")).Append(Row(5,"999.98","x","x","1"));
+                for(int i=0;i<125;i++)rows.Append(Row(i+6,(1050.02+25*i).ToString("0.00",CultureInfo.InvariantCulture),"-4,5","-3.2","0"));
+                rows.Append("</sheetData></worksheet>");Put(z,"xl/worksheets/b.xml",rows.ToString());
+            }
+            var result=MeasurementWorkbook.Read(path);
+            Check(result.Sheet=="Ölçümler"&&result.Groups.Count==2&&result.Skipped==1,"sheet selection and skipped count");
+            var a=result.Groups[0];var b=result.Groups[1];
+            Check(a.Name=="Alan A"&&a.Points.Count==127&&b.Points.Count==1,"variable lengths and independent dynamic fields");
+            Check(a.Points.Take(3).Select(p=>p.Frequency).SequenceEqual(new double[]{1000,1025,1050}),"25 MHz rounded and sorted");
+            Check(a.Points[2].PA1==-4.5&&b.Points[0].PA1==-35&&b.Points[0].PA2==-40,"preserve PA and separate overlapping frequencies");
+            Check(a.Points[0].PulseWidth==0.125&&a.Points[0].PRI==7.5&&double.IsNaN(b.Points[0].PRI)&&result.PulseWidthLabel=="Pulse Width (us)"&&result.PRILabel=="PRI (ms)","G and I readings, header units, missing values");
+            MeasurementWorkbook.AxisY(-9,-3.2,true,out var low,out var high,out var step);
+            Check(low<-9&&high>-3.2&&step>0,"automatic bounds with breathing room");
+            MeasurementWorkbook.AxisY(-40,-35,true,out var lowB,out var highB,out _);
+            Check(lowB<-40&&highB>-35&&highB<low,"group-specific axis");
+            MeasurementWorkbook.AxisY(-5,-5,true,out var flatLow,out var flatHigh,out _);
+            Check(flatLow<-5&&flatHigh>-5,"constant series axis");
+            MeasurementWorkbook.AxisY(0.00012,0.000125,false,out var pwLow,out var pwHigh,out _);
+            Check(pwLow>0&&pwLow<0.00012&&pwHigh>0.000125&&pwHigh<0.0002,"small pulse-width values retain meaningful scale");
+            Console.WriteLine("Excel measurements: 9 checks passed.");
+        }finally{if(File.Exists(path))File.Delete(path);}
+    }
+}

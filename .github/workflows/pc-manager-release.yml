@@ -9,6 +9,7 @@ on:
       - 'pc-manager/ui/FtpFirewallPlatform.cs'
       - 'pc-manager/ui/AdapterFirewallPlatform.cs'
       - 'pc-manager/ui/DashboardPlatform.cs'
+      - 'pc-manager/tests/MeasurementSmoke/**'
       - 'pc-manager/tests/UiPreview/RenderDeviceScreens.ps1'
       - 'pc-manager/tests/AdapterFirewallSmoke/WindowsRuleSmoke.ps1'
       - 'pc-manager/tests/FtpFirewallSmoke/WindowsRuleSmoke.ps1'
@@ -52,7 +53,9 @@ jobs:
           dotnet run --project tests/AdapterFirewallSmoke -c Release
           if ($LASTEXITCODE -ne 0) { throw 'Adapter firewall tests failed.' }
           dotnet run --project tests/FirewallProfilesSmoke -c Release
-          if ($LASTEXITCODE -ne 0) { throw 'Firewall profile tests failed.' }
+          if ($LASTEXITCODE -ne 0) { throw "Firewall profile tests failed: $LASTEXITCODE" }
+          dotnet run --project tests/MeasurementSmoke -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Measurement Excel tests failed.' }
           $tokens = $null
           $syntaxErrors = $null
           $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path build-signed.ps1).Path, [ref]$tokens, [ref]$syntaxErrors)
