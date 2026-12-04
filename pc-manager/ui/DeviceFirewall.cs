@@ -78,6 +78,7 @@ namespace PCManager {
         static object Find(object rulesObject,int direction,int slot){
             dynamic rules=rulesObject;
             try{return rules.Item(Name(direction,slot));}
+            catch(System.IO.FileNotFoundException e) when(unchecked((uint)e.HResult)==0x80070002u){return null;}
             catch(COMException e) when(unchecked((uint)e.HResult)==0x80070002u||
                                       unchecked((uint)e.HResult)==0x80070490u){return null;}
         }

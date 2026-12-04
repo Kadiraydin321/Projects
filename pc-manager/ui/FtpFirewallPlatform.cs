@@ -85,6 +85,7 @@ namespace PCManager {
         }
         static object Find(object rules,int slot){
             try{return ((dynamic)rules).Item(Name(slot));}
+            catch(System.IO.FileNotFoundException e) when(unchecked((uint)e.HResult)==0x80070002u){return null;}
             catch(COMException e) when(unchecked((uint)e.HResult)==0x80070002u||unchecked((uint)e.HResult)==0x80070490u){return null;}
         }
         static bool DefaultScope(string text)=>string.IsNullOrEmpty(text)||text=="*"||string.Equals(text,"Any",StringComparison.OrdinalIgnoreCase);
@@ -121,9 +122,9 @@ namespace PCManager {
                     rule.Name=Name(slot);rule.Grouping=Group;
                     rule.Description="PC Manager FTP exception: one profile, TCP service ports, listed remote IPv4 hosts only.";
                     rule.Profiles=next.Profile;rule.Direction=next.Direction;rule.Action=1;rule.Protocol=Tcp;
-                    if(next.Direction==Inbound)rule.LocalPorts=next.Ports;
+                    if(next.Direction==Inbound){rule.LocalPorts=next.Ports;rule.EdgeTraversal=false;}
                     else rule.RemotePorts=next.Ports;
-                    rule.RemoteAddresses=next.Scope;rule.EdgeTraversal=false;rule.Enabled=true;
+                    rule.RemoteAddresses=next.Scope;rule.Enabled=true;
                     rules.Add(rule);
                 }finally{Release(rule);}
             }finally{Release(old);}
