@@ -8,15 +8,17 @@ using System.Windows.Controls;
 
 namespace PCManager {
     sealed partial class Screen {
-        readonly ComboBox templateChoice=new ComboBox{Width=230,Margin=new Thickness(6,3,6,3)};
-        readonly TextBox templateName=new TextBox{Width=140,MaxLength=60,Margin=new Thickness(4,3,6,3)};
-        readonly TextBox templatePattern=new TextBox{Width=144,MaxLength=32,Margin=new Thickness(4,3,6,3),ToolTip="Örnek: 192.168.x.x veya 10.x.6.x"};
+        readonly ComboBox templateChoice=new ComboBox{MinWidth=170};
+        readonly TextBox templateName=new TextBox{MaxLength=60};
+        readonly TextBox templatePattern=new TextBox{MaxLength=32,ToolTip="Örnek: 192.168.x.x veya 10.x.6.x"};
         readonly WrapPanel templateOctets=new WrapPanel{Margin=new Thickness(0,3,0,1)};
         readonly Dictionary<int,TextBox> templateCells=new Dictionary<int,TextBox>();
         readonly InlineNotice packageNotice=new InlineNotice(), templateNameNotice=new InlineNotice(),
             templatePatternNotice=new InlineNotice(), templateSelectionNotice=new InlineNotice(), templateSaveNotice=new InlineNotice(),
             templateOctetNotice=new InlineNotice();
-        Expander templateExpander;
+        StackPanel manualIpv4, templatedIpv4;
+        Window deviceComposerWindow;
+        FrameworkElement deviceComposerForm;
         Button devicePackageImport,devicePackageExport,templateRemove;
         bool deviceFileBusy;
         string manualAddress="";
@@ -30,13 +32,13 @@ namespace PCManager {
             devicePackageExport.ToolTip="Paylaşmadan önce kontrol edin: JSON cihaz adı, IP ve varsa MAC içerir.";
             layout.Children.Add(package);layout.Children.Add(packageNotice);
 
-            var body=new StackPanel{Margin=new Thickness(6,4,0,5)};
-            var select=new WrapPanel();
-            select.Children.Add(PackageLabel("Ekleme biçimi"));select.Children.Add(templateChoice);
+            return layout;
+        }
+        UIElement BuildTemplateEditor(){
+            var body=new StackPanel{Margin=new Thickness(8,6,8,7)};
+            body.Children.Add(Note("Değişecek bölümlere x yaz. Örneğin 192.168.1.x."));
+            var select=Buttons();
             templateRemove=Add(select,"Seçili şablonu sil",(s,e)=>RemoveDeviceTemplate());
-            body.Children.Add(select);body.Children.Add(templateSelectionNotice);
-            body.Children.Add(templateOctets);body.Children.Add(templateOctetNotice);
-            body.Children.Add(new TextBlock{Text="Sabit bölümler otomatik gelir. En az bir x kullan (ör. 192.168.x.x veya 10.x.6.x).",TextWrapping=TextWrapping.Wrap});
             var save=new WrapPanel();
             var nameField=new StackPanel{Width=182,Margin=new Thickness(0,0,8,0)};
             Field(nameField,"Yeni şablon adı",templateName);
@@ -49,20 +51,16 @@ namespace PCManager {
             templateNameNotice.ClearOnEdit(templateName);templatePatternNotice.ClearOnEdit(templatePattern);
             templateName.TextChanged+=(s,e)=>templateSaveNotice.Text="";
             templatePattern.TextChanged+=(s,e)=>templateSaveNotice.Text="";
-            var expander=templateExpander=new Expander{Header="IPv4 şablonları",Content=body,Margin=new Thickness(0,1,0,3)};
-            expander.Collapsed+=(s,e)=>{
-                if(CurrentDeviceTemplate!=null)expander.Header="IPv4 şablonları · "+CurrentDeviceTemplate.Name+" (x kutuları içeride)";
-            };
-            expander.Expanded+=(s,e)=>expander.Header="IPv4 şablonları";
-            layout.Children.Add(expander);
+            body.Children.Add(select);body.Children.Add(templateSelectionNotice);
+            return new Expander{Header="IPv4 şablonlarını düzenle",Content=body,Margin=new Thickness(0,7,0,5)};
+        }
+        void WireDeviceTemplateFields(){
             System.Windows.Automation.AutomationProperties.SetName(templateChoice,"IPv4 ekleme biçimi");
             System.Windows.Automation.AutomationProperties.SetName(templateName,"Yeni IPv4 şablon adı");
             System.Windows.Automation.AutomationProperties.SetName(templatePattern,"IPv4 deseni");
             templateChoice.SelectionChanged+=(s,e)=>{templateSelectionNotice.Text="";ApplyDeviceTemplate();};
             UpdateTemplateChoices();
-            return layout;
         }
-        static TextBlock PackageLabel(string text)=>new TextBlock{Text=text,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,4,0)};
         void UpdateTemplateChoices(string selectedName=null){
             // Temporarily detach the selection event's effect: clearing ComboBox
             // items should not discard the manually typed IPv4 address.
@@ -87,6 +85,9 @@ namespace PCManager {
             var template=CurrentDeviceTemplate;
             if(!address.IsReadOnly)manualAddress=address.Text;
             address.IsReadOnly=template!=null;
+            manualIpv4.Visibility=template==null?Visibility.Visible:Visibility.Collapsed;
+            templatedIpv4.Visibility=template!=null?Visibility.Visible:Visibility.Collapsed;
+            deviceIpNotice.Text="";
             templateRemove.IsEnabled=template!=null;
             templateOctets.Children.Clear();templateCells.Clear();templateOctetNotice.Text="";
             if(template==null){address.Text=manualAddress;return;}
@@ -153,13 +154,13 @@ namespace PCManager {
         void ShowMissingTemplateOctet(){
             var first=templateCells.OrderBy(p=>p.Key).Select(p=>p.Value)
                 .FirstOrDefault(box=>!DevicePackage.TryOctet(box.Text,out _));
-            templateExpander.IsExpanded=true;
+
             if(first!=null)templateOctetNotice.FieldError(first,"Boş kutulara 0 ile 255 arasında bir sayı yaz.");
             else templateOctetNotice.Warn("IPv4 şablonundaki boş kutuları doldur.");
         }
         void RemoveDeviceTemplate(){
             var selected=CurrentDeviceTemplate;
-            if(selected==null||MessageBox.Show(this,"“"+selected.Name+"” şablonu silinsin mi? Cihaz kayıtları etkilenmez.",Title,
+            if(selected==null||MessageBox.Show(deviceComposerWindow??this,"“"+selected.Name+"” şablonu silinsin mi? Cihaz kayıtları etkilenmez.",Title,
                 MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             cfg.DeviceTemplates.Remove(selected);UpdateTemplateChoices();
             templateSelectionNotice.Success("Şablon silindi.");SaveConfig(templateSelectionNotice);

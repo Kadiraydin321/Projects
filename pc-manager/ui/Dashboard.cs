@@ -15,7 +15,7 @@ namespace PCManager {
         readonly DashboardPlatform dashboardPlatform=new DashboardPlatform();
         readonly TextBlock dashUser=DashText("Oturum okunuyor…",14),dashAdmin=DashText("Kontrol ediliyor…",17),
             dashAdminDetail=DashText("",12),dashRdp=DashText("Durum okunuyor…",14),
-            dashFirewall=DashText("Durum okunuyor…",14),dashUpdated=DashText("Ölçüm bekleniyor",12),
+            dashUpdated=DashText("Ölçüm bekleniyor",12),
             dashCpuValue=DashText("—",26),dashRamValue=DashText("—",26),dashCpuDetails=DashText("Ölçüm bekleniyor",12),dashRamDetails=DashText("Ölçüm bekleniyor",12);
         readonly InlineNotice dashIpFeedback=new InlineNotice(),dashGrantNotice=new InlineNotice(),dashNotice=new InlineNotice();
         readonly TextBox dashIp=new TextBox {IsReadOnly=true,TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,
@@ -85,7 +85,7 @@ namespace PCManager {
             DashAddTile(network,DashCard(remote));panel.Children.Add(network);
 
             var firewall=new StackPanel();firewall.Children.Add(DashHeader("\uE72E","Windows güvenlik duvarı"));
-            firewall.Children.Add(dashFirewall);
+            firewall.Children.Add(BuildDashboardFirewallProfiles());
             var actions=Buttons();
             dashFirewallButton=Add(actions,"Özel ağ profili",async(s,e)=>await ChangeDashFirewall());
             dashFirewallButton.IsEnabled=false;Add(actions,"Windows Güvenliği",OpenDashSecurity);
@@ -100,7 +100,7 @@ namespace PCManager {
             var scope=DashText("Üçünü kapatmayı yalnızca izole cihaz ağında kullan. Uygulamayı kapatmak korumayı yeniden açmaz.",12);
             scope.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
             firewall.Children.Add(scope);firewall.Children.Add(dashNotice);
-            panel.Children.Add(DashCard(firewall));
+            dashboardFirewallCard=DashCard(firewall);panel.Children.Add(dashboardFirewallCard);
 
             var quick=new StackPanel();quick.Children.Add(DashHeader("\uE768","Hızlı işlemler"));
             var quickButtons=Buttons();
@@ -316,7 +316,7 @@ namespace PCManager {
                         DashboardSize((ulong)(disk.Total-disk.Used)),dashboardCulture));
                     if(d.Disks.Count==0)dashDisks.Children.Add(DashText("Okunabilir yerel disk bulunamadı.",13));
                 }
-                dashFirewall.Text=d.Firewall;
+                RenderDashboardFirewall(new FirewallBannerReading(d.FirewallActiveProfileMask,d.FirewallOffProfileMask,d.FirewallProfilesKnown));
                 dashUpdated.Text="Son ölçüm: "+DateTime.Now.ToString("HH:mm:ss",dashboardCulture);
                 UpdateDashFirewallButton();
             }finally{dashReading=false;}

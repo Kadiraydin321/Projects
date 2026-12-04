@@ -67,6 +67,9 @@ namespace PCManager {
             appBar=new Border {Padding=new Thickness(15,8,15,8),Margin=new Thickness(0,0,0,10),Child=app};
             DockPanel.SetDock(appBar,Dock.Top);root.Children.Add(appBar);
 
+            var statusBanner=BuildFirewallBanner();
+            DockPanel.SetDock(statusBanner,Dock.Top);root.Children.Add(statusBanner);
+
             var page=new StackPanel();page.Children.Add(workTitle);
             workSubtitle.Margin=new Thickness(0,4,0,0);page.Children.Add(workSubtitle);
             page.Children.Add(workspaceNotice);
@@ -360,6 +363,10 @@ namespace PCManager {
             modernResources.Add("PingEdge",Edge);modernResources.Add("PingMuted",SecondaryInk);
             modernResources.Add("PingGood",BrushOf(Palette.Good));modernResources.Add("CompareNew",BrushOf(Palette.Good));
             modernResources.Add("PingBad",BrushOf(Palette.Bad));modernResources.Add("CompareOld",BrushOf(Palette.Bad));
+            bool dark=Palette.Id=="dark";
+            modernResources.Add("FirewallAlertBackground",BrushOf(dark?"#451A23":"#FEE5E6"));
+            modernResources.Add("FirewallAlertStroke",BrushOf(dark?"#FF96A2":"#AA2132"));
+            modernResources.Add("FirewallAlertText",BrushOf(dark?"#FFD0D6":"#801724"));
 
             var grid=new Style(typeof(DataGrid));
             Set(grid,Control.BorderBrushProperty,Edge);Set(grid,Control.BorderThicknessProperty,new Thickness(1));
@@ -394,6 +401,11 @@ namespace PCManager {
             theme.IsEnabled=modern;
             foreach(string key in new[]{"PingInk","PingGood","CompareNew","PingBad","CompareOld","PingAccent","PingMuted","PingSoft","PingEdge","LanSoft","LanInk","NavText","NavSelectedText"}){
                 if(modern)Resources.Remove(key);else Resources[key]=(key=="PingSoft"||key=="LanSoft")?SystemColors.WindowBrush:key=="PingEdge"?SystemColors.ActiveBorderBrush:SystemColors.WindowTextBrush;
+            }
+            foreach(string key in new[]{"FirewallAlertBackground","FirewallAlertStroke","FirewallAlertText"}){
+                if(modern)Resources.Remove(key);
+                else Resources[key]=key=="FirewallAlertBackground"?SystemColors.WindowBrush:
+                    key=="FirewallAlertStroke"?SystemColors.HighlightBrush:SystemColors.WindowTextBrush;
             }
             tabs.TabStripPlacement=Dock.Left;
             if(modern){

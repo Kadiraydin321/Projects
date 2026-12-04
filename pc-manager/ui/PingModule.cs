@@ -37,46 +37,51 @@ namespace PCManager {
             counters.Children.Add(PingCard("Yanıt yok",pingNoReply,"PingBad"));
             counters.Children.Add(PingCard("Sonuç yok",pingPending,"PingMuted"));
             head.Children.Add(counters);
-            var fields=new WrapPanel();
-            foreach(var pair in new[]{Tuple.Create("Cihaz adı",name,174.0),Tuple.Create("IPv4",address,145.0),Tuple.Create("MAC (isteğe bağlı)",mac,162.0)}){
-                var x=new StackPanel {Width=pair.Item3,Margin=new Thickness(0,0,8,0)};
-                Field(x,pair.Item1,pair.Item2);
-                var notice=pair.Item2==name?deviceNameNotice:pair.Item2==address?deviceIpNotice:deviceMacNotice;
-                x.Children.Add(notice);notice.ClearOnEdit(pair.Item2);fields.Children.Add(x);
-                pair.Item2.TextChanged+=(s,e)=>deviceAddNotice.Text="";
-            }
-            head.Children.Add(fields);
-            head.Children.Add(BuildDevicePackagePanel());
-            var addDevice=Buttons();
-            Add(addDevice,"Ekle",(s,e)=>AddDevice());
-            head.Children.Add(addDevice);head.Children.Add(deviceAddNotice);
-            var bp=Buttons();head.Children.Add(bp);
-            var all=Add(bp,"Hepsini seç",(s,e)=>SelectDeviceRows(true));
-            all.ToolTip="Filtreye bakmadan tüm kayıtlı cihazları işaretler.";
-            Add(bp,"Seçimi kaldır",(s,e)=>SelectDeviceRows(false));
-            pingSelected=Add(bp,"İşaretlilere 4 ping",async(s,e)=>await PingCheckedDevices());
-            pingSelected.Tag="primary";
-            pingSelected.ToolTip="Sürekli izlemeyi açmadan işaretli cihazlara tek seferde 4 ping gönderir.";
-            deviceRemove=Add(bp,"İşaretlileri sil",(s,e)=>RemoveCheckedDevices());
-            head.Children.Add(selectedDeviceCount);head.Children.Add(pingMsg);
-            var monitor=Buttons();
+            deviceComposerForm=BuildDeviceComposer();
+            var toolbar=new DockPanel{Margin=new Thickness(0,2,0,10)};
+            var addDevice=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};
+            var openComposer=Add(addDevice,"+ Cihaz ekle",(s,e)=>ShowDeviceComposer());
+            openComposer.Tag="primary";openComposer.Margin=new Thickness(0,0,12,0);
+            DockPanel.SetDock(addDevice,Dock.Left);toolbar.Children.Add(addDevice);
+            var monitor=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};
             pingToggle=Add(monitor,"Ping’i başlat",(s,e)=>ToggleDevicePing());
-            monitor.Children.Add(pingRunLabel);
-            head.Children.Add(monitor);
-            head.Children.Add(BuildDeviceFirewallPanel());
-            pingRun.SetRunning(!cfg.PingPaused);
-            UpdatePingRunControls();
-            var searchBar=new WrapPanel{Margin=new Thickness(0,6,0,4)};
-            searchBar.Children.Add(new TextBlock{Text="Listede ara",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,9,0)});
-            searchBar.Children.Add(pingFilter);searchBar.Children.Add(pingVisibility);
+            pingToggle.Margin=new Thickness(0,0,7,0);
+            monitor.Children.Add(pingRunLabel);toolbar.Children.Add(monitor);
+            head.Children.Add(toolbar);
+
+            var secondary=new Expander{Header="Paketler ve güvenlik duvarı",Margin=new Thickness(0,0,0,9)};
+            var secondaryBody=new StackPanel{Margin=new Thickness(10,0,0,0)};
+            secondaryBody.Children.Add(BuildDevicePackagePanel());
+            secondaryBody.Children.Add(BuildDeviceFirewallPanel());secondary.Content=secondaryBody;
+            head.Children.Add(secondary);
+
+            var searchBar=new DockPanel{Margin=new Thickness(0,0,0,4)};
+            var count=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+            count.Children.Add(pingVisibility);DockPanel.SetDock(count,Dock.Right);searchBar.Children.Add(count);
+            var searchBox=new DockPanel();
+            var searchLabel=new TextBlock{Text="Cihaz ara",FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,9,0)};
+            DockPanel.SetDock(searchLabel,Dock.Left);searchBox.Children.Add(searchLabel);searchBox.Children.Add(pingFilter);
+            searchBar.Children.Add(searchBox);
             System.Windows.Automation.AutomationProperties.SetName(pingFilter,"Cihaz adı, IPv4, MAC veya durum ile ara");
             pingFilter.ToolTip="Cihaz adı, IPv4, MAC veya durum";
-            pingFilter.TextChanged+=(s,e)=>RefreshPingView();
+            pingFilter.MinWidth=110;pingFilter.TextChanged+=(s,e)=>RefreshPingView();
             head.Children.Add(searchBar);
-            head.Children.Add(Note("İşaretli cihazlara, sürekli izleme duruyorken de tek seferlik 4 ping gönderebilirsin."));
+
+            var selection=new WrapPanel{Margin=new Thickness(0,4,0,3)};
+            var all=Add(selection,"Hepsini seç",(s,e)=>SelectDeviceRows(true));
+            all.ToolTip="Arama filtresine bakmadan tüm kayıtlı cihazları işaretler.";
+            Add(selection,"Seçimi kaldır",(s,e)=>SelectDeviceRows(false));
+            pingSelected=Add(selection,"İşaretlilere 4 ping",async(s,e)=>await PingCheckedDevices());
+            pingSelected.ToolTip="Sürekli izleme kapalıyken de tek seferde 4 ping gönderir.";
+            deviceRemove=Add(selection,"İşaretlileri sil",(s,e)=>RemoveCheckedDevices());
+            selectedDeviceCount.Margin=new Thickness(2,0,0,6);
+            selectedDeviceCount.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
+            head.Children.Add(selection);head.Children.Add(selectedDeviceCount);head.Children.Add(pingMsg);
+            pingRun.SetRunning(!cfg.PingPaused);
+            UpdatePingRunControls();
             var form=new ScrollViewer{Content=head,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,MaxHeight=490};
-            panel.SizeChanged+=(s,e)=>form.MaxHeight=Math.Max(145,panel.ActualHeight-138);
+                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,MaxHeight=450};
+            panel.SizeChanged+=(s,e)=>form.MaxHeight=Math.Max(136,panel.ActualHeight-145);
             DockPanel.SetDock(form,Dock.Top);panel.Children.Add(form);panel.Children.Add(devices);
             var template=new DataTemplate(typeof(Device));
             var checkbox=new FrameworkElementFactory(typeof(CheckBox));
@@ -178,7 +183,10 @@ namespace PCManager {
                 deviceIpNotice.BringIntoView();return;
             }
             // Manual adds keep the existing checkbox behavior; imports never check rows.
-            d.IsChecked=true;d.PropertyChanged+=DeviceChanged;cfg.Devices.Add(d);RefreshDevices();deviceAddNotice.Success("Cihaz eklendi: "+d.Name);SaveConfig(deviceAddNotice);
+            d.IsChecked=true;d.PropertyChanged+=DeviceChanged;cfg.Devices.Add(d);RefreshDevices();
+            name.Clear();mac.Clear();
+            if(CurrentDeviceTemplate==null)address.Clear();else foreach(var box in templateCells.Values)box.Clear();
+            deviceAddNotice.Success(d.Name+" listeye eklendi.");SaveConfig(deviceAddNotice);name.Focus();
             QueueNewPingDevices(new[]{d});
         }
         void RefreshDevices(){
@@ -191,7 +199,7 @@ namespace PCManager {
         void UpdatePingRunControls(){
             pingToggle.Content=pingRun.Running?"Ping’i durdur":"Ping’i başlat";
             pingToggle.Tag=pingRun.Running?null:"primary";
-            pingRunLabel.Text=pingRun.Running?"Açık · Kayıtlı cihazlar izleniyor":"Durduruldu · Ping gönderilmiyor";
+            pingRunLabel.Text=pingRun.Running?"Sürekli izleme açık":"Sürekli izleme kapalı";
             pingRunLabel.SetResourceReference(TextBlock.ForegroundProperty,pingRun.Running?"PingGood":"PingMuted");
             UpdateDeviceSelection();
         }

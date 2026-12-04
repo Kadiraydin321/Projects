@@ -16,6 +16,7 @@ namespace PCManager {
         public string Ip, Remote, Firewall;
         public bool HasIp;
         public bool? PrivateFirewall;
+        public int FirewallActiveProfileMask, FirewallOffProfileMask;
         public bool FirewallEditable, FirewallAllOn, FirewallAllOff, FirewallProfilesKnown, WifiActive;
         public readonly List<DashboardDisk> Disks=new List<DashboardDisk>();
     }
@@ -91,6 +92,8 @@ namespace PCManager {
                     d.FirewallEditable=!HasManagedState(PrivateProfile)&&(int)Property(p,"LocalPolicyModifyState")!=1;
                     var profiles=FirewallProfilePlan.All.ToDictionary(x=>x,x=>x==PrivateProfile?d.PrivateFirewall.Value:FirewallEnabled(p,x));
                     d.FirewallProfilesKnown=true;
+                    d.FirewallActiveProfileMask=active;
+                    d.FirewallOffProfileMask=profiles.Where(x=>!x.Value).Aggregate(0,(mask,x)=>mask|x.Key);
                     d.FirewallAllOn=profiles.Values.All(v=>v);d.FirewallAllOff=profiles.Values.All(v=>!v);
                     d.Firewall=string.Join("   ·   ",FirewallProfilePlan.All.Select(x=>FirewallProfilePlan.Label(x)+": "+
                         (profiles[x]?"Açık":"Kapalı")+((active&x)!=0?" (etkin)":"")));

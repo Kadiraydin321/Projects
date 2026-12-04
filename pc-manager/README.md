@@ -1,10 +1,10 @@
-# PC Manager v0.7.14
+# PC Manager v0.7.15
 
 Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.14-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.15-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
@@ -64,15 +64,15 @@ Betik sertifika veya güvenlik ayarı kurmaz. İmzayı ve zaman damgasını doğ
 
 ## Cihaz paketleri ve IPv4 şablonları
 
-- **Cihaz izleme → Cihaz paketi içe aktar…** ile bir JSON paketi seç. Eklemeden önce sayıları görürsün. Mevcut cihazlar değişmez; yeni cihazlar işaretlenmez. Ping açıksa, onaydan sonra yeni satırlar da ölçülür.
+- **Cihaz izleme → Paketler ve güvenlik duvarı → Cihaz paketi içe aktar…** ile bir JSON paketi seç. Eklemeden önce sayıları görürsün. Mevcut cihazlar değişmez; yeni cihazlar işaretlenmez. Ping açıksa, onaydan sonra yeni satırlar da ölçülür.
 - Kendi listen ve şablonların için **Cihaz paketi dışa aktar…** seçeneğini kullan. Paket cihaz adı, IP, isteğe bağlı MAC ve şablonları içerir; paylaşmadan önce bu bilgilerin kime gideceğini kontrol et.
-- **IPv4 şablonları** bölümünde bir ad ve biçim gir: örneğin `192.168.x.x` veya `10.x.20.x`. **Şablonu kaydet**. Cihaz eklerken şablonu seç; sadece adresin üzerinde kutu olarak görünen `x` yerlerini doldur ve **Ekle**’ye bas. Örneğin `192.168.1.x` şablonunda ekranda `192.168.1.` ve tek bir kutu görürsün. **Elle IPv4 gir** seçeneği olduğu gibi durur.
+- **Cihaz ekle → IPv4 şablonlarını düzenle** bölümünde bir ad ve biçim gir: örneğin `192.168.x.x` veya `10.x.20.x`. **Şablonu kaydet**. Cihaz eklerken şablonu seç; sadece adresin üzerinde kutu olarak görünen `x` yerlerini doldur ve **Ekle**’ye bas. Örneğin `192.168.1.x` şablonunda ekranda `192.168.1.` ve tek bir kutu görürsün. **Elle IPv4 gir** seçeneği olduğu gibi durur.
 
 `ornek-cihaz-paketi.json` arşivdeki kurgu örneğidir. İçindeki cihaz IP’sini kendi adresinle değiştirerek kullanabilirsin.
 
 ## Cihaz listesi için güvenlik duvarı izni
 
-**Cihaz izleme → Güvenlik duvarına izin ekle…** seçeneği, işaret veya arama filtresinden bağımsız olarak tüm kayıtlı cihazların geçerli IPv4 adreslerini alır. Kapsamı onayla ve Windows yönetici onayı ver. Yalnızca **Özel ağ** profilinde, listelenen adreslere giden bağlantılara ve bu adreslerden gelen ping isteklerine izin verilir. Gelen TCP/UDP portları açılmaz. Windows Güvenlik Duvarı'nın açık/kapalı durumu, Genel ve Etki Alanı profilleri ve diğer kurallar değiştirilmez. Açık engel kuralları, kurum ilkesi veya karşı cihazın güvenlik duvarı bağlantıyı hâlâ engelleyebilir.
+**Cihaz izleme → Paketler ve güvenlik duvarı → Güvenlik duvarına izin ekle…** seçeneği, işaret veya arama filtresinden bağımsız olarak tüm kayıtlı cihazların geçerli IPv4 adreslerini alır. Kapsamı onayla ve Windows yönetici onayı ver. Yalnızca **Özel ağ** profilinde, listelenen adreslere giden bağlantılara ve bu adreslerden gelen ping isteklerine izin verilir. Gelen TCP/UDP portları açılmaz. Windows Güvenlik Duvarı'nın açık/kapalı durumu, Genel ve Etki Alanı profilleri ve diğer kurallar değiştirilmez. Açık engel kuralları, kurum ilkesi veya karşı cihazın güvenlik duvarı bağlantıyı hâlâ engelleyebilir.
 
 MAC adresleri cihaz doğrulamasında kalır. Windows Güvenlik Duvarı’nın standart uzak adres kuralı MAC’i desteklemez. Listeyi değiştirince düğmeye tekrar bas; uygulama kendi önceki kapsamını günceller. **İzinleri kaldır…** yalnızca bu özelliğin kurallarını siler. Kurallar bilgisayar genelinde kalıcıdır; istersen uygulamayı kaldırmadan önce temizle. Windows tarafında kural grubu `PC Manager - Device Monitor IPv4` adıyla görünür.
 
@@ -82,7 +82,7 @@ MAC adresleri cihaz doğrulamasında kalır. Windows Güvenlik Duvarı’nın st
 
 ### Güvenlik duvarını kapatmadan FTP izni
 
-**Cihaz izleme → FTP için güvenlik duvarı izni** bölümünde etkin Windows profili görünür. Başka bir FTP sunucusuna bu PC'den bağlanacaksan **giden**; bu PC sunucuysa **gelen** seç. Özel, Ortak veya Etki alanı profillerinden yalnızca birini seç. Varsayılan kontrol portu **TCP 21**. Pasif FTP aktarımı gerekiyorsa sunucunun gerçek veri portunu veya aralığını yaz (ör. **50000-50100**). Uygulama FTP sunucusu kurmaz, pasif port ayarını değiştirmez ve aktif FTP için ek gelen port açmaz.
+**Cihaz izleme → Paketler ve güvenlik duvarı → FTP için güvenlik duvarı izni** bölümünde etkin Windows profili görünür. Başka bir FTP sunucusuna bu PC'den bağlanacaksan **giden**; bu PC sunucuysa **gelen** seç. Özel, Ortak veya Etki alanı profillerinden yalnızca birini seç. Varsayılan kontrol portu **TCP 21**. Pasif FTP aktarımı gerekiyorsa sunucunun gerçek veri portunu veya aralığını yaz (ör. **50000-50100**). Uygulama FTP sunucusu kurmaz, pasif port ayarını değiştirmez ve aktif FTP için ek gelen port açmaz.
 
 **FTP izni ekle / güncelle…** filtre ve işaret kutularından bağımsız olarak listelenen benzersiz IPv4 adreslerine, seçili profil ve yönde yalnızca bu TCP portlarını açar. Bir uygulama, servis veya kaynak kimliği IP ile doğrulanmış olmaz; listeye yalnızca tanıdığın cihazları koy. FTP iznini değiştirmek önceki PC Manager FTP kurallarının yerini alır. **FTP izinlerini kaldır…** yalnızca bu FTP kurallarını siler. Mevcut ping/Özel ağ izinleri, Windows profilinin durumu ve diğer uygulamaların kuralları değiştirilmez. Açık bir engel kuralı, kurum ilkesi, karşı tarafın güvenlik duvarı veya yanlış pasif port aralığı hâlâ bağlantıyı engelleyebilir. [Pasif FTP veri bağlantısı](https://learn.microsoft.com/en-us/iis/configuration/system.ftpserver/firewallsupport)
 
@@ -110,7 +110,7 @@ Hız/dupleks değeri seçilen adaptörün kimliği doğrulandıktan sonra uygula
 
 **Genel bakış** ekranı Windows oturumunu, anlık işlemci/bellek grafiğini ve depolama durumunu ayrı kartlarda gösterir. **Windows hesap yetkisi**, oturum açan hesabın yerel Yöneticiler grubunda olup olmadığını gösterir; PC Manager’ı yönetici olarak açmak bu değeri değiştirmez. Yönetici grubundaki hesaplarda Windows yine UAC onayı isteyebilir. Windows oturumu güvenle doğrulanamazsa ekranda “Yetki doğrulanamadı” görülür. Uzak Masaüstü (RDP) göstergesi Windows ayarını ve yerel TCP dinleme durumunu gösterir; başka bir bilgisayarın gerçekten bağlanabildiğini veya kullanıcının oturum açma yetkisini doğrulamaz. IP alanı salt okunurdur. Disk göstergesi boş alanı/doluluğu gösterir, disk trafiğini ölçmez.
 
-Genel bakış her üç Windows güvenlik duvarı profilini gösterir. **Özel güvenlik duvarı** düğmesi yalnızca Özel ağı değiştirir. **Üç profili kapat…** seçeneği, yalnızca izole test ağı için ayrı onay ve Windows yönetici izni ister; Wi‑Fi etkinse çalışmaz. Profiller, program kapansa veya bilgisayar yeniden başlasa bile **Üç profili aç** düğmesine basılana ya da Windows’tan etkinleştirilene kadar kapalı kalabilir. Kurum ilkesi atlanmaz. Ağ paylaşımı için güvenlik duvarını kapatmayın; seçili adaptöre izin vermek daha dar kapsamlıdır.
+Herhangi bir güvenlik duvarı profili kapalıysa, uygulamanın üst kısmında uyarı görünür. Genel bakış her üç Windows güvenlik duvarı profilini ayrı gösterir. **Özel güvenlik duvarı** düğmesi yalnızca Özel ağı değiştirir. **Üç profili kapat…** seçeneği, yalnızca izole test ağı için ayrı onay ve Windows yönetici izni ister; Wi‑Fi etkinse çalışmaz. Profiller, program kapansa veya bilgisayar yeniden başlasa bile **Üç profili aç** düğmesine basılana ya da Windows’tan etkinleştirilene kadar kapalı kalabilir. Kurum ilkesi atlanmaz. Ağ paylaşımı için güvenlik duvarını kapatmayın; seçili adaptöre izin vermek daha dar kapsamlıdır.
 
 **Yerel yönetici yap…** yalnızca doğrulanabilen standart oturum hesabı için görünür. Hesap zaten yöneticiyse veya doğrulanamadıysa gizlenir. Hedef hesap gösterilir; onaydan sonra Windows gerekirse mevcut bir yönetici hesabıyla UAC onayı ister. Mevcut yönetici yetkisi olmadan işlem yapılamaz. Kurum bilgisayarlarında yalnızca BT izniyle kullan. Uygulama parola istemez veya saklamaz. Bu işlem hesabı yalnızca bu bilgisayarın yerel Yöneticiler grubuna ekler. Yetki, Windows oturumu kapatılıp tekrar açıldığında kullanılabilir; uygulama oturumu kendiliğinden kapatmaz.
 

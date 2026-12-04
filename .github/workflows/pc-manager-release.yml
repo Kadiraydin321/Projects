@@ -9,6 +9,7 @@ on:
       - 'pc-manager/ui/FtpFirewallPlatform.cs'
       - 'pc-manager/ui/AdapterFirewallPlatform.cs'
       - 'pc-manager/ui/DashboardPlatform.cs'
+      - 'pc-manager/tests/UiPreview/RenderDeviceScreens.ps1'
       - 'pc-manager/tests/AdapterFirewallSmoke/WindowsRuleSmoke.ps1'
       - 'pc-manager/tests/FtpFirewallSmoke/WindowsRuleSmoke.ps1'
       - '.github/workflows/pc-manager-release.yml'
@@ -66,6 +67,10 @@ jobs:
           Copy-Item README.md dist/PC-Manager/OKU.md
           Copy-Item examples/ornek-cihaz-paketi.json dist/PC-Manager/
           Compress-Archive -Path dist/PC-Manager -DestinationPath "dist/PC-Manager-v$version-Portable-x64.zip"
+          if ($version -eq '0.7.15') {
+            & powershell.exe -NoProfile -STA -File tests/UiPreview/RenderDeviceScreens.ps1
+            if ($LASTEXITCODE -ne 0) { throw 'Windows UI preview failed.' }
+          }
           Add-Content -LiteralPath $env:GITHUB_ENV -Value "PC_MANAGER_VERSION=$version"
 
       - name: Windows paketlerini GitHub Releases'e yükle
@@ -80,7 +85,11 @@ jobs:
             Write-Host 'This version already exists; packages will not be overwritten.'
             exit 0
           }
-          gh release create $tag "dist/PC-Manager-v$version-Setup-x64.exe" "dist/PC-Manager-v$version-Portable-x64.zip" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "PC Manager v$version" --notes "Windows x64 kurulum ve Portable paketleri. Kurulum imzasızdır ve .NET Framework 4.8 gerektirir." --latest=false
+          $assets = @("dist/PC-Manager-v$version-Setup-x64.exe", "dist/PC-Manager-v$version-Portable-x64.zip")
+          if ($version -eq '0.7.15') {
+            $assets += 'dist/PC-Manager-Cihaz-Izleme.png', 'dist/PC-Manager-Cihaz-Ekle.png'
+          }
+          gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "PC Manager v$version" --notes "Windows x64 kurulum ve Portable paketleri. Kurulum imzasızdır ve .NET Framework 4.8 gerektirir." --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'GitHub release could not be published.' }
 
       - name: Güncelleyiciyi yayımlanan sürümle doğrula
