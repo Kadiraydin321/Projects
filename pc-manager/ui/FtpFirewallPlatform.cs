@@ -57,7 +57,7 @@ namespace PCManager {
             catch(COMException e) when(unchecked((uint)e.HResult)==0x80070005u){return DeviceFirewall.Managed;}
             catch(ConflictException){return DeviceFirewall.Conflict;}
             catch(DeviceFirewallRollbackException){return DeviceFirewall.Partial;}
-            catch{return DeviceFirewall.Failed;}
+            catch(Exception e){Console.Error.WriteLine(e);return DeviceFirewall.Failed;}
         }
         static int Change(string[] addresses,int profile,int direction,string ports){
             object policy=null,rules=null;

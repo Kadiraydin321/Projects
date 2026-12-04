@@ -7,7 +7,12 @@ $app = (Resolve-Path portable/PCManager.exe).Path
 $group = 'PC Manager - Device Monitor FTP'
 function Read-Rules { @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue) }
 function Invoke-FtpWorker([string]$Arguments) {
-    (Start-Process -FilePath $app -ArgumentList "--device-firewall-ftp $Arguments" -Wait -PassThru).ExitCode
+    $stderr = [IO.Path]::GetTempFileName()
+    try {
+        $process = Start-Process -FilePath $app -ArgumentList "--device-firewall-ftp $Arguments" -Wait -PassThru -RedirectStandardError $stderr
+        if ((Get-Item -LiteralPath $stderr).Length -gt 0) { Write-Host (Get-Content -LiteralPath $stderr -Raw) }
+        return $process.ExitCode
+    } finally { Remove-Item -LiteralPath $stderr -Force }
 }
 if (@(Read-Rules).Count -ne 0) { throw 'An existing FTP rule group would be touched.' }
 # RFC 5737 documentation address, not a device on the runner's network.
