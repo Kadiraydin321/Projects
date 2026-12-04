@@ -38,6 +38,7 @@ namespace PCManager {
             var outer=Section();
             Field(outer,"Ethernet adaptörü",ethV5Adapters);outer.Children.Add(ethV5AdapterInfo);
             outer.Children.Add(ethSavedInfo);outer.Children.Add(ethActiveInfo);outer.Children.Add(ethAdapterNotice);
+            outer.Children.Add(BuildAdapterFirewallPanel());
             outer.Children.Add(new Separator{Margin=new Thickness(0,8,0,8)});
             ethMode.ItemsSource=new[]{"DHCP (otomatik)","Manuel (tekli IPv4)","Manuel (çoklu IPv4)"};
             AutomationProperties.SetName(ethMode,"IPv4 yapılandırma modu");
@@ -87,7 +88,7 @@ namespace PCManager {
             ethV5SpeedApply=Add(speeds,"Hız ayarını uygula",async(_,e)=>await ApplyEthernetSpeed());
             outer.Children.Add(ethSpeedNotice);
 
-            ethV5Adapters.SelectionChanged+=(_,e)=>PopulateEthernetFields();
+            ethV5Adapters.SelectionChanged+=(_,e)=>{adapterFirewallStatus.Text="";PopulateEthernetFields();};
             ethV5AddressGrid.SelectionChanged+=(_,e)=>SetEthernetEnabled();
             ethMode.SelectionChanged+=(_,e)=>{
                 if(!ethPopulating&&e.RemovedItems.Count!=0){
@@ -109,22 +110,24 @@ namespace PCManager {
         }
         void SetEthernetEnabled(){
             var adapter=SelectedEthernet;
-            bool configure=!ethV5Busy&&adapter?.Configurable==true;
+            bool busy=ethV5Busy||adapterFirewallBusy;
+            bool configure=!busy&&adapter?.Configurable==true;
             bool single=ethMode.SelectedIndex==1,multiple=ethMode.SelectedIndex==2;
             ethSinglePanel.Visibility=single?Visibility.Visible:Visibility.Collapsed;
             ethManyPanel.Visibility=multiple?Visibility.Visible:Visibility.Collapsed;
             ethGatewayPanel.Visibility=single||multiple?Visibility.Visible:Visibility.Collapsed;
-            ethV5Adapters.IsEnabled=!ethV5Busy;
-            ethV5Refresh.IsEnabled=!ethV5Busy;
+            ethV5Adapters.IsEnabled=!busy;
+            ethV5Refresh.IsEnabled=!busy;
             ethMode.IsEnabled=configure;
             ethSinglePanel.IsEnabled=configure;
             ethV5AddressGrid.IsReadOnly=!configure;ethV5AddressGrid.IsEnabled=configure;
             ethV5Gateways.IsEnabled=configure;ethV5Add.IsEnabled=configure;
             ethV5Remove.IsEnabled=configure&&ethV5AddressGrid.SelectedItem!=null;
             ethV5Apply.IsEnabled=configure;ethV5Restore.IsEnabled=configure&&adapter.BackupAvailable;
-            ethV5Speed.IsEnabled=!ethV5Busy&&adapter?.HasWmi==true&&adapter.Enabled.HasValue&&adapter.Speeds.Count>0;
+            ethV5Speed.IsEnabled=!busy&&adapter?.HasWmi==true&&adapter.Enabled.HasValue&&adapter.Speeds.Count>0;
             var speed=ethV5Speed.SelectedItem as SpeedSetting;
             ethV5SpeedApply.IsEnabled=ethV5Speed.IsEnabled&&speed!=null&&speed.Key!=adapter.CurrentSpeedKey;
+            RefreshAdapterFirewall();
         }
         void PopulateEthernetFields(){
             var adapter=SelectedEthernet;

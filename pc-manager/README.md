@@ -1,10 +1,10 @@
-# PC Manager v0.7.13
+# PC Manager v0.7.14
 
 Sekiz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.13-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.14-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
@@ -76,6 +76,10 @@ Betik sertifika veya güvenlik ayarı kurmaz. İmzayı ve zaman damgasını doğ
 
 MAC adresleri cihaz doğrulamasında kalır. Windows Güvenlik Duvarı’nın standart uzak adres kuralı MAC’i desteklemez. Listeyi değiştirince düğmeye tekrar bas; uygulama kendi önceki kapsamını günceller. **İzinleri kaldır…** yalnızca bu özelliğin kurallarını siler. Kurallar bilgisayar genelinde kalıcıdır; istersen uygulamayı kaldırmadan önce temizle. Windows tarafında kural grubu `PC Manager - Device Monitor IPv4` adıyla görünür.
 
+### Yalnızca seçili Ethernet adaptörüne cihaz izni
+
+**Ethernet → Ethernet adaptörü → Adaptöre özel güvenlik duvarı izni → Bu adaptöre cihaz izni ver…**. Bu seçenek Cihaz İzleme’deki geçerli IPv4’leri kullanır. Yönetici onayından sonra yalnızca seçili Ethernet adaptöründe, bu adreslerle gelen ve giden trafiğe tüm portlarda izin verir. Windows güvenlik duvarı kapatılmaz; Wi‑Fi, diğer adaptörler ve FTP kuralları etkilenmez. Bu geniş izni yalnızca güvendiğin cihazların bulunduğu ağda kullan. Windows/kurum engel kuralları önceliklidir. Cihaz listesi değişirse izni yeniden uygula. Yeni adaptöre uygulamak önceki adaptör izninin yerini alır; **Adaptör izinlerini kaldır…** yalnızca bu özelliğin kurallarını siler. [Windows arayüze özel kural desteği](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ics/adding-a-per-interface-exception)
+
 ### Güvenlik duvarını kapatmadan FTP izni
 
 **Cihaz izleme → FTP için güvenlik duvarı izni** bölümünde etkin Windows profili görünür. Başka bir FTP sunucusuna bu PC'den bağlanacaksan **giden**; bu PC sunucuysa **gelen** seç. Özel, Ortak veya Etki alanı profillerinden yalnızca birini seç. Varsayılan kontrol portu **TCP 21**. Pasif FTP aktarımı gerekiyorsa sunucunun gerçek veri portunu veya aralığını yaz (ör. **50000-50100**). Uygulama FTP sunucusu kurmaz, pasif port ayarını değiştirmez ve aktif FTP için ek gelen port açmaz.
@@ -106,7 +110,7 @@ Hız/dupleks değeri seçilen adaptörün kimliği doğrulandıktan sonra uygula
 
 **Genel bakış** ekranı Windows oturumunu, anlık işlemci/bellek grafiğini ve depolama durumunu ayrı kartlarda gösterir. **Windows hesap yetkisi**, oturum açan hesabın yerel Yöneticiler grubunda olup olmadığını gösterir; PC Manager’ı yönetici olarak açmak bu değeri değiştirmez. Yönetici grubundaki hesaplarda Windows yine UAC onayı isteyebilir. Windows oturumu güvenle doğrulanamazsa ekranda “Yetki doğrulanamadı” görülür. Uzak Masaüstü (RDP) göstergesi Windows ayarını ve yerel TCP dinleme durumunu gösterir; başka bir bilgisayarın gerçekten bağlanabildiğini veya kullanıcının oturum açma yetkisini doğrulamaz. IP alanı salt okunurdur. Disk göstergesi boş alanı/doluluğu gösterir, disk trafiğini ölçmez.
 
-Windows Güvenlik Duvarı düğmesi sadece **Özel ağ** profilini değiştirir. Genel ve etki alanı profillerine dokunmaz. Kapatmak ayrıca onay ister; Windows izni veya kurum politikası engellerse uyarı gösterilir. Ağ paylaşımı için güvenlik duvarını kapatmayın.
+Genel bakış her üç Windows güvenlik duvarı profilini gösterir. **Özel güvenlik duvarı** düğmesi yalnızca Özel ağı değiştirir. **Üç profili kapat…** seçeneği, yalnızca izole test ağı için ayrı onay ve Windows yönetici izni ister; Wi‑Fi etkinse çalışmaz. Profiller, program kapansa veya bilgisayar yeniden başlasa bile **Üç profili aç** düğmesine basılana ya da Windows’tan etkinleştirilene kadar kapalı kalabilir. Kurum ilkesi atlanmaz. Ağ paylaşımı için güvenlik duvarını kapatmayın; seçili adaptöre izin vermek daha dar kapsamlıdır.
 
 **Yerel yönetici yap…** yalnızca doğrulanabilen standart oturum hesabı için görünür. Hesap zaten yöneticiyse veya doğrulanamadıysa gizlenir. Hedef hesap gösterilir; onaydan sonra Windows gerekirse mevcut bir yönetici hesabıyla UAC onayı ister. Mevcut yönetici yetkisi olmadan işlem yapılamaz. Kurum bilgisayarlarında yalnızca BT izniyle kullan. Uygulama parola istemez veya saklamaz. Bu işlem hesabı yalnızca bu bilgisayarın yerel Yöneticiler grubuna ekler. Yetki, Windows oturumu kapatılıp tekrar açıldığında kullanılabilir; uygulama oturumu kendiliğinden kapatmaz.
 

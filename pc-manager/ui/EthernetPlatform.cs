@@ -48,7 +48,7 @@ namespace PCManager {
         static ManagementObjectSearcher Query(string query) => new ManagementObjectSearcher(
             @"root\cimv2", query, new EnumerationOptions { ReturnImmediately = true, Rewindable = false, Timeout = TimeSpan.FromSeconds(8) });
         static string Text(ManagementBaseObject value, string property) => Convert.ToString(value[property], Invariant);
-        static bool IsEthernet(NetworkInterfaceType t) => t == NetworkInterfaceType.Ethernet || t == NetworkInterfaceType.Ethernet3Megabit ||
+        internal static bool IsEthernet(NetworkInterfaceType t) => t == NetworkInterfaceType.Ethernet || t == NetworkInterfaceType.Ethernet3Megabit ||
             t == NetworkInterfaceType.FastEthernetFx || t == NetworkInterfaceType.FastEthernetT || t == NetworkInterfaceType.GigabitEthernet;
         static string First(params string[] names) => names.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)) ?? "Ethernet";
         static string FormatSpeed(NetworkInterface item) {

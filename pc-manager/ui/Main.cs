@@ -143,8 +143,9 @@ namespace PCManager {
             if(args.Length>0&&args[0]=="--scpi-worker")return ScpiPlatform.RunWorker(args.Skip(1).ToArray());
             if(args.Length>0&&args[0]==DeviceFirewall.Command)return DeviceFirewall.Run(args);
             if(args.Length>0&&args[0]==FtpFirewallPlatform.Command)return FtpFirewallPlatform.Run(args);
+            if(args.Length>0&&args[0]==AdapterFirewallPlatform.Command)return AdapterFirewallPlatform.Run(args);
             if(args.Length>0&&args[0]==DashboardAdminGrant.Command)return DashboardAdminGrant.Run(args);
-            if(args.Length>0&&args[0]=="--dashboard-firewall-private")return DashboardPlatform.RunFirewall(args);
+            if(args.Length>0&&(args[0]=="--dashboard-firewall-private"||args[0]==DashboardPlatform.AllFirewallCommand))return DashboardPlatform.RunFirewall(args);
             if(args.Length==1&&args[0]=="--update-download")return UpdateCommand.DownloadOnly();
             bool openUpdate=args.Length==1&&args[0]=="--update";
             if(args.Length!=0&&!openUpdate)return 2;

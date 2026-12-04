@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
+using System.Threading;
 
 namespace PCManager {
     sealed class DashboardReading {
@@ -15,7 +16,7 @@ namespace PCManager {
         public string Ip, Remote, Firewall;
         public bool HasIp;
         public bool? PrivateFirewall;
-        public bool FirewallEditable;
+        public bool FirewallEditable, FirewallAllOn, FirewallAllOff, FirewallProfilesKnown, WifiActive;
         public readonly List<DashboardDisk> Disks=new List<DashboardDisk>();
     }
     sealed class DashboardDisk {
@@ -85,14 +86,17 @@ namespace PCManager {
             try{d.Remote=RemoteStatus();}catch{d.Remote="RDP durumu okunamadı.";}
             try {
                 UsePolicy(p=>{
-                    d.PrivateFirewall=FirewallEnabled(p);
                     int active=(int)Property(p,"CurrentProfileTypes");
-                    d.FirewallEditable=!HasManagedPrivateState()&&(int)Property(p,"LocalPolicyModifyState")==0;
-                    string state=d.PrivateFirewall==true?"Açık":"Kapalı";
-                    d.Firewall="Özel ağ profili: "+state+((active&PrivateProfile)!=0?" (etkin)":" (şu anda etkin değil)")+
-                        (d.FirewallEditable?"":" • Windows/kurum ilkesi değişikliği engelliyor olabilir.");
+                    d.PrivateFirewall=FirewallEnabled(p);
+                    d.FirewallEditable=!HasManagedState(PrivateProfile)&&(int)Property(p,"LocalPolicyModifyState")!=1;
+                    var profiles=FirewallProfilePlan.All.ToDictionary(x=>x,x=>x==PrivateProfile?d.PrivateFirewall.Value:FirewallEnabled(p,x));
+                    d.FirewallProfilesKnown=true;
+                    d.FirewallAllOn=profiles.Values.All(v=>v);d.FirewallAllOff=profiles.Values.All(v=>!v);
+                    d.Firewall=string.Join("   ·   ",FirewallProfilePlan.All.Select(x=>FirewallProfilePlan.Label(x)+": "+
+                        (profiles[x]?"Açık":"Kapalı")+((active&x)!=0?" (etkin)":"")));
+                    d.WifiActive=IsWiFiActive();
                 });
-            } catch {d.Firewall="Windows güvenlik duvarının durumu okunamadı.";d.PrivateFirewall=null;d.FirewallEditable=false;}
+            } catch {d.Firewall="Windows güvenlik duvarının durumu okunamadı.";d.PrivateFirewall=null;d.FirewallEditable=false;d.FirewallProfilesKnown=false;}
             return d;
         }
         const string TerminalSettings=@"SYSTEM\CurrentControlSet\Control\Terminal Server";
@@ -114,11 +118,16 @@ namespace PCManager {
                     :"RDP ayarı açık • TCP "+port+" için yerel dinleyici bulunamadı.";
             }
         }
-        const int PrivateProfile=2;
-        const string FirewallPolicy=@"SOFTWARE\Policies\Microsoft\WindowsFirewall\PrivateProfile";
-        static bool HasManagedPrivateState(){
-            using(var key=Registry.LocalMachine.OpenSubKey(FirewallPolicy))return key?.GetValue("EnableFirewall")!=null;
+        const int PrivateProfile=FirewallProfilePlan.Private;
+        internal const string AllFirewallCommand="--dashboard-firewall-all";
+        internal const int FirewallPolicyBlocked=4, FirewallPartial=6, FirewallBusy=7, FirewallWifiActive=8;
+
+        static bool HasManagedState(int profile){
+            string path=@"SOFTWARE\Policies\Microsoft\WindowsFirewall\"+FirewallProfilePlan.RegistryName(profile);
+            using(var key=Registry.LocalMachine.OpenSubKey(path))return key?.GetValue("EnableFirewall")!=null;
         }
+        internal static bool IsWiFiActive()=>NetworkInterface.GetAllNetworkInterfaces()
+            .Any(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211&&n.OperationalStatus==OperationalStatus.Up);
         static void UsePolicy(Action<object> action){
             var type=Type.GetTypeFromProgID("HNetCfg.FwPolicy2");
             if(type==null)throw new PlatformNotSupportedException();
@@ -127,19 +136,34 @@ namespace PCManager {
             finally{if(Marshal.IsComObject(policy))Marshal.FinalReleaseComObject(policy);}
         }
         static object Property(object policy,string key,params object[] args)=>policy.GetType().InvokeMember(key,BindingFlags.GetProperty,null,policy,args);
-        static bool FirewallEnabled(object policy)=>(bool)Property(policy,"FirewallEnabled",PrivateProfile);
+        static bool FirewallEnabled(object policy,int profile=PrivateProfile)=>(bool)Property(policy,"FirewallEnabled",profile);
+        static void WriteFirewall(object policy,int profile,bool value)=>
+            policy.GetType().InvokeMember("FirewallEnabled",BindingFlags.SetProperty,null,policy,new object[]{profile,value});
         internal static int RunFirewall(string[] args){
             if(args.Length!=2||(args[1]!="on"&&args[1]!="off"))return 2;
+            bool all=args[0]==AllFirewallCommand;
+            if(!all&&args[0]!="--dashboard-firewall-private")return 2;
             if(!AdminSession.IsAdministrator())return 3;
             try{
-                bool desired=args[1]=="on";
-                UsePolicy(p=>{
-                    if(HasManagedPrivateState()||(int)Property(p,"LocalPolicyModifyState")!=0)throw new UnauthorizedAccessException();
-                    if(FirewallEnabled(p)!=desired)p.GetType().InvokeMember("FirewallEnabled",BindingFlags.SetProperty,null,p,new object[]{PrivateProfile,desired});
-                    if(FirewallEnabled(p)!=desired)throw new UnauthorizedAccessException();
-                });
-                return 0;
-            }catch{return 4;}
+                using(var mutex=new Mutex(false,@"Global\PCManager_Dashboard_Firewall_Profiles_37845B4BCF674206A143C673DAD02163")){
+                    try{if(!mutex.WaitOne(TimeSpan.FromSeconds(5)))return FirewallBusy;}
+                    catch(AbandonedMutexException){}
+                    try{
+                        bool enable=args[1]=="on";
+                        var profiles=all?FirewallProfilePlan.All:new[]{PrivateProfile};
+                        UsePolicy(p=>{
+                            int modify=(int)Property(p,"LocalPolicyModifyState");
+                            FirewallProfilePlan.Apply(profiles,enable,all&&!enable&&IsWiFiActive(),x=>FirewallEnabled(p,x),
+                                x=>(enable?modify!=1:modify==0)&&!HasManagedState(x),(x,value)=>WriteFirewall(p,x,value));
+                        });
+                        return 0;
+                    }finally{mutex.ReleaseMutex();}
+                }
+            }catch(FirewallWifiActiveException){return FirewallWifiActive;}
+            catch(DeviceFirewallRollbackException){return FirewallPartial;}
+            catch(UnauthorizedAccessException){return FirewallPolicyBlocked;}
+            catch(COMException e) when(unchecked((uint)e.HResult)==0x80070005u){return FirewallPolicyBlocked;}
+            catch(Exception e){Console.Error.WriteLine(e);return FirewallPolicyBlocked;}
         }
     }
 }

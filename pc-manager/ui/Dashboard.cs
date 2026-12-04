@@ -22,7 +22,7 @@ namespace PCManager {
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto,MaxHeight=108,MinHeight=40};
         readonly StackPanel dashDisks=new StackPanel();
         readonly DashTrend dashCpuTrend=new DashTrend(),dashRamTrend=new DashTrend();
-        Button dashFirewallButton,dashIpCopy,dashGrant;
+        Button dashFirewallButton,dashFirewallAllOn,dashFirewallAllOff,dashIpCopy,dashGrant;
         DashboardSessionReading dashSession;
         DashboardReading dashLast;
         bool dashChanging,dashReading,dashReadingSession,dashGrantBusy,dashGrantApplied;
@@ -90,7 +90,14 @@ namespace PCManager {
             dashFirewallButton=Add(actions,"Özel ağ profili",async(s,e)=>await ChangeDashFirewall());
             dashFirewallButton.IsEnabled=false;Add(actions,"Windows Güvenliği",OpenDashSecurity);
             firewall.Children.Add(actions);
-            var scope=DashText("Yalnızca Özel ağ profili değiştirilebilir.",12);
+            var allProfiles=Buttons();
+            dashFirewallAllOff=Add(allProfiles,"Üç profili kapat…",async(s,e)=>await ChangeDashFirewall(true,false));
+            dashFirewallAllOn=Add(allProfiles,"Üç profili aç",async(s,e)=>await ChangeDashFirewall(true,true));
+            AdminHint(dashFirewallAllOff,"Yerel test için. Wi‑Fi aktifken kullanılamaz. Windows yönetici onayı gerekir.");
+            AdminHint(dashFirewallAllOn,"Tüm Windows güvenlik duvarı profillerini etkinleştirir. Yönetici onayı gerekir.");
+            dashFirewallAllOff.IsEnabled=dashFirewallAllOn.IsEnabled=false;
+            firewall.Children.Add(allProfiles);
+            var scope=DashText("Üçünü kapatmayı yalnızca izole cihaz ağında kullan. Uygulamayı kapatmak korumayı yeniden açmaz.",12);
             scope.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
             firewall.Children.Add(scope);firewall.Children.Add(dashNotice);
             panel.Children.Add(DashCard(firewall));
@@ -316,6 +323,9 @@ namespace PCManager {
         }
         void UpdateDashFirewallButton(){
             dashFirewallButton.IsEnabled=!dashChanging&&dashLast?.PrivateFirewall.HasValue==true&&dashLast.FirewallEditable;
+            bool known=!dashChanging&&dashLast?.FirewallProfilesKnown==true;
+            dashFirewallAllOff.IsEnabled=known&&!dashLast.FirewallAllOff;
+            dashFirewallAllOn.IsEnabled=known&&!dashLast.FirewallAllOn;
             dashFirewallButton.Content=dashLast?.PrivateFirewall==true?"Özel güvenlik duvarını kapat (Yönetici)":
                 dashLast?.PrivateFirewall==false?"Özel güvenlik duvarını aç (Yönetici)":"Durum okunamadı";
         }
@@ -323,26 +333,47 @@ namespace PCManager {
             try { Process.Start(new ProcessStartInfo("windowsdefender://network"){UseShellExecute=true})?.Dispose(); }
             catch{dashNotice.Error("Windows Güvenliği açılamadı. Başlat menüsünden Güvenlik Duvarı ve Ağ Koruması’nı aç.");}
         }
-        async Task ChangeDashFirewall(){
-            if(dashChanging||dashLast?.PrivateFirewall.HasValue!=true||!dashLast.FirewallEditable)return;
-            var enable=!dashLast.PrivateFirewall.Value;
-            if(!enable&&MessageBox.Show(this,"Özel ağ profilinde güvenlik duvarını kapatmak bilgisayarını ağdaki diğer cihazlara karşı daha savunmasız bırakır. Devam edilsin mi?",
-                "Güvenlik duvarı",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        async Task ChangeDashFirewall(bool all=false,bool desired=false){
+            if(dashChanging||dashLast==null)return;
+            if(all&&!dashLast.FirewallProfilesKnown)return;
+            if(!all&&(!dashLast.PrivateFirewall.HasValue||!dashLast.FirewallEditable))return;
+            bool enable=all?desired:!dashLast.PrivateFirewall.Value;
+            if(all&&!enable&&dashLast.WifiActive){
+                dashNotice.Warn("Wi‑Fi bağlı. Üç profili kapatmak için önce Wi‑Fi bağlantısını kes ya da adaptöre özel izni kullan.");
+                return;
+            }
+            if(!enable){
+                string prompt=all?
+                    "Etki alanı, Özel ağ ve Ortak ağ güvenlik duvarı kapatılacak. Bu bilgisayar ağdan gelen bağlantılara karşı korumasız kalır. Yalnızca izole test ağında kullan.\n\n"+
+                    "Sonradan Wi‑Fi veya başka ağ açılırsa koruma kendiliğinden geri gelmez. İşin bitince «Üç profili aç»a bas. Devam edilsin mi?":
+                    "Özel ağ profilinde güvenlik duvarı kapatılacak. Bu ağdaki diğer cihazlara karşı koruma azalır. Devam edilsin mi?";
+                if(MessageBox.Show(this,prompt,"Güvenlik duvarı",MessageBoxButton.YesNo,MessageBoxImage.Warning,
+                    MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            }
             dashChanging=true;UpdateDashFirewallButton();dashNotice.Text="Windows onayı bekleniyor…";
-            try {
-                string[] args={"--dashboard-firewall-private",enable?"on":"off"};
-                var code=await Task.Run(()=>{
+            try{
+                string[] args={all?DashboardPlatform.AllFirewallCommand:"--dashboard-firewall-private",enable?"on":"off"};
+                int code=await Task.Run(()=>{
                     if(appIsAdmin)return DashboardPlatform.RunFirewall(args);
                     var start=new ProcessStartInfo(typeof(Screen).Assembly.Location,string.Join(" ",args)){
                         UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden,WorkingDirectory=folder};
-                    using(var p=Process.Start(start)){if(p==null||!p.WaitForExit(20000))return -1;return p.ExitCode;}
+                    using(var p=Process.Start(start)){if(p==null)return DashboardPlatform.FirewallPolicyBlocked;p.WaitForExit();return p.ExitCode;}
                 });
-                if(code==0)dashNotice.Success("Özel ağ profili güncellendi.");
-                else if(code==-1)dashNotice.Warn("Windows zamanında yanıt vermedi. Güncel durumu kontrol et.");
-                else dashNotice.Error("Değişiklik uygulanmadı. Windows yönetici izni, güvenlik hizmeti veya kurum ilkesi engelliyor olabilir.");
-            }catch(Win32Exception ex) when(ex.NativeErrorCode==1223){dashNotice.Text="Yönetici onayı iptal edildi. Ayar değiştirilmedi.";}
-            catch(Exception){dashNotice.Error("Değişiklik yapılamadı. Windows Güvenliği’nden durumu kontrol et.");}
-            finally{dashChanging=false;UpdateDashFirewallButton();await RefreshDashboard();}
+                if(closing)return;
+                if(code==0&&all&&!enable)dashNotice.Warn("Üç güvenlik duvarı profili kapalı. İşin bitince üç profili tekrar aç.");
+                else if(code==0)dashNotice.Success(all?"Üç güvenlik duvarı profili açıldı.":"Özel ağ profili güncellendi.");
+                else if(code==DashboardPlatform.FirewallWifiActive)
+                    dashNotice.Warn("Wi‑Fi etkin; üç profil kapatılmadı. Önce Wi‑Fi bağlantısını kes.");
+                else if(code==DashboardPlatform.FirewallPartial)
+                    dashNotice.Error("Önceki durum tamamen geri yüklenemedi. Windows Güvenliği’nde profilleri kontrol et.");
+                else if(code==DashboardPlatform.FirewallBusy)
+                    dashNotice.Warn("Başka bir güvenlik duvarı işlemi devam ediyor.");
+                else dashNotice.Error("Değişiklik uygulanmadı. Windows izni veya kurum ilkesi engelliyor olabilir.");
+            }catch(Win32Exception ex) when(ex.NativeErrorCode==1223){
+                if(!closing)dashNotice.Text="Yönetici onayı iptal edildi. Ayar değiştirilmedi.";
+            }catch(Exception){
+                if(!closing)dashNotice.Error("Değişiklik yapılamadı. Windows Güvenliği’nden durumu kontrol et.");
+            }finally{dashChanging=false;if(!closing){UpdateDashFirewallButton();await RefreshDashboard();}}
         }
     }
 }

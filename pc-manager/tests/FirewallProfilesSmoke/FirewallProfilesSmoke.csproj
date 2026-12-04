@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
+    <LangVersion>7.3</LangVersion><TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../ui/DeviceFirewallPlan.cs" Link="DeviceFirewallPlan.cs" />
+    <Compile Include="../../ui/FirewallProfilePlan.cs" Link="FirewallProfilePlan.cs" />
+  </ItemGroup>
+</Project>
