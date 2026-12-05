@@ -1,0 +1,29 @@
+name: PC Manager measurement preview
+on:
+  push:
+    branches: [PC-Manager]
+    paths:
+      - '.github/workflows/pc-manager-measurement-preview.yml'
+      - 'pc-manager/tests/UiPreview/RenderMeasurement.ps1'
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Render real WPF with synthetic workbook
+        shell: pwsh
+        working-directory: pc-manager
+        run: |
+          & powershell.exe -NoProfile -STA -File tests/UiPreview/RenderMeasurement.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Preview failed: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: PC-Manager-Olcum-Grafigi
+          path: pc-manager/preview/PC-Manager-Olcum-Grafigi.png
+          if-no-files-found: error
+          retention-days: 7
