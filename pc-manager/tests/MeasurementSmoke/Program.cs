@@ -11,8 +11,10 @@ static class Program {
     static void Put(ZipArchive z,string name,string xml){
         using(var writer=new StreamWriter(z.CreateEntry(name).Open(),new UTF8Encoding(false)))writer.Write(xml);
     }
-    static string Row(int i,string f,string a,string b,string v,string width="",string pri="")=>string.Format(CultureInfo.InvariantCulture,
-        "<row r='{0}'><c r='F{0}'><v>{1}</v></c><c r='G{0}'><v>{5}</v></c><c r='I{0}'><v>{6}</v></c><c r='J{0}'><v>{2}</v></c><c r='K{0}'><v>{3}</v></c><c r='V{0}' t='s'><v>{4}</v></c></row>",i,f,a,b,v,width,pri);
+    static string Row(int i,string f,string a,string b,string v,string width="",string pri="",string applied="")=>string.Format(CultureInfo.InvariantCulture,
+        "<row r='{0}'>{7}<c r='F{0}'><v>{1}</v></c><c r='G{0}'><v>{5}</v></c><c r='I{0}'><v>{6}</v></c><c r='J{0}'><v>{2}</v></c><c r='K{0}'><v>{3}</v></c><c r='V{0}' t='s'><v>{4}</v></c></row>",i,f,a,b,v,width,pri,applied);
+    static string Applied(int i,string f,string a,string w,string r)=>string.Format(CultureInfo.InvariantCulture,
+        "<c r='B{0}'><v>{1}</v></c><c r='C{0}'><v>{2}</v></c><c r='D{0}'><v>{3}</v></c><c r='E{0}'><v>{4}</v></c>",i,f,a,w,r);
     static void Main(){
         var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".xlsx");
         try{
@@ -21,11 +23,11 @@ static class Program {
                 Put(z,"xl/_rels/workbook.xml.rels","<Relationships><Relationship Id='r1' Type='urn:x/worksheet' Target='worksheets/a.xml'/><Relationship Id='r2' Type='urn:x/worksheet' Target='/xl/worksheets/b.xml'/></Relationships>");
                 Put(z,"xl/worksheets/a.xml","<worksheet><sheetData><row r='1'><c r='A1'><v>diğer</v></c></row></sheetData></worksheet>");
                 Put(z,"xl/sharedStrings.xml","<sst><si><r><t>Alan </t></r><r><t>A</t></r></si><si><t>Alan B</t></si><si><t>Dinamik alan</t></si></sst>");
-                var rows=new StringBuilder("<worksheet><sheetData><row r='1'><c r='F1' t='inlineStr'><is><t>Frekans</t></is></c><c r='G1' t='str'><v>Pulse Width (us)</v></c><c r='I1' t='str'><v>PRI (ms)</v></c><c r='J1' t='str'><v>PA 1</v></c><c r='K1' t='str'><v>PA 2</v></c><c r='V1' t='s'><v>2</v></c></row>");
-                rows.Append(Row(2,"1024.98","-6.3","-7.1","0")).Append(Row(3,"999.98","-8","-9","0","0.125","7.5"));
-                rows.Append(Row(4,"999.98","-35","-40","1")).Append(Row(5,"999.98","x","x","1"));
+                var rows=new StringBuilder("<worksheet><sheetData><row r='1'><c r='B1' t='str'><v>Uygulanan frekans (MHz)</v></c><c r='C1' t='str'><v>Genlik [dBm]</v></c><c r='D1' t='str'><v>Pulse Width µs</v></c><c r='E1' t='str'><v>PRI (ms)</v></c><c r='F1' t='inlineStr'><is><t>Frekans</t></is></c><c r='G1' t='str'><v>Pulse Width (us)</v></c><c r='I1' t='str'><v>PRI (ms)</v></c><c r='J1' t='str'><v>PA 1</v></c><c r='K1' t='str'><v>PA 2</v></c><c r='V1' t='s'><v>2</v></c></row>");
+                rows.Append(Row(2,"1024.98","-6.3","-7.1","0")).Append(Row(3,"999.98","-8","-9","0","0.125","7.5",Applied(3,"1000","-12","0.2","8")));
+                rows.Append(Row(4,"999.98","-35","-40","1",applied:Applied(4,"1000","-24","0.2","8"))).Append(Row(5,"999.98","x","x","1"));
                 for(int i=0;i<125;i++)rows.Append(Row(i+6,(1050.02+25*i).ToString("0.00",CultureInfo.InvariantCulture),"-4,5","-3.2","0"));
-                for(int i=0;i<120;i++)rows.Append(Row(i+200,"999.98",(-20-i).ToString(CultureInfo.InvariantCulture),"-2","0","0.125","7.5"));
+                for(int i=0;i<120;i++)rows.Append(Row(i+200,"999.98",(-20-i).ToString(CultureInfo.InvariantCulture),"-2","0","0.125","7.5",Applied(i+200,"1000.0","-12","0,2","8")));
                 rows.Append("</sheetData></worksheet>");Put(z,"xl/worksheets/b.xml",rows.ToString());
             }
             var result=MeasurementWorkbook.Read(path);
@@ -48,7 +50,20 @@ static class Program {
                 same[120].PA1==-139&&MeasurementWorkbook.AtFrequency(b.Points,1000).Count==1,
                 "preserve all repeated frequencies in each group and original order");
             Check(MeasurementWorkbook.AtFrequency(a.Points,1030).Count==0,"no nearest replacement for missing nominal frequency");
-            Console.WriteLine("Excel measurements: 11 checks passed.");
+            var at1=MeasurementWorkbook.AppliedAt(new[]{a},1000);
+            Check(at1[MeasurementWorkbook.Setting.Frequency].Value==1000&&at1[MeasurementWorkbook.Setting.Amplitude].Value==-12&&
+                at1[MeasurementWorkbook.Setting.PulseWidth].Value==0.2&&at1[MeasurementWorkbook.Setting.PRI].Value==8,
+                "B-E applied values separate from F-I and PA");
+            Check(!at1[MeasurementWorkbook.Setting.PulseWidth].Conflicting&&!at1[MeasurementWorkbook.Setting.Amplitude].Conflicting,
+                "deduplicate repeated values with equivalent Turkish decimal text");
+            var both=MeasurementWorkbook.AppliedAt(new[]{a,b},1000);
+            Check(both[MeasurementWorkbook.Setting.Amplitude].Conflicting&&!both[MeasurementWorkbook.Setting.PulseWidth].Conflicting,
+                "different settings surface only in their own fields");
+            Check(!MeasurementWorkbook.AppliedAt(new[]{a},1025)[MeasurementWorkbook.Setting.Amplitude].Value.HasValue&&
+                !MeasurementWorkbook.AppliedAt(new[]{a,b},1030)[MeasurementWorkbook.Setting.Frequency].Value.HasValue,
+                "missing values do not borrow from neighboring frequencies");
+            Check(result.AppliedUnits.SequenceEqual(new[]{"MHz","dBm","µs","ms"}),"read units from applied headers");
+            Console.WriteLine("Excel measurements: 16 checks passed.");
         }finally{if(File.Exists(path))File.Delete(path);}
     }
 }

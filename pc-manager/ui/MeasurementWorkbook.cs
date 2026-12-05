@@ -13,13 +13,36 @@ namespace PCManager {
             public double Frequency, PA1, PA2, PulseWidth=double.NaN, PRI=double.NaN;
             public int Row;
         }
+        internal enum Setting { Frequency, Amplitude, PulseWidth, PRI }
+        internal struct SettingValue {
+            internal double? Value;
+            internal bool Conflicting;
+            internal void Merge(SettingValue other){
+                Conflicting|=other.Conflicting;
+                if(!other.Value.HasValue)return;
+                if(Value.HasValue&&Value.Value!=other.Value.Value)Conflicting=true;
+                else Value=other.Value;
+            }
+        }
+        internal sealed class TestSettings {
+            readonly SettingValue[] values=new SettingValue[4];
+            internal SettingValue this[Setting field]=>values[(int)field];
+            internal void Add(Setting field,double value){
+                if(!double.IsNaN(value))values[(int)field].Merge(new SettingValue{Value=value});
+            }
+            internal void Merge(TestSettings other){
+                for(int i=0;i<values.Length;i++)values[i].Merge(other.values[i]);
+            }
+        }
         internal sealed class Group {
             public string Name {get;set;}
             public readonly List<Point> Points=new List<Point>();
+            internal readonly Dictionary<double,TestSettings> Applied=new Dictionary<double,TestSettings>();
         }
         internal sealed class Result {
             public string Sheet,PulseWidthLabel,PRILabel;
             public int Skipped;
+            internal readonly string[] AppliedUnits=new string[4];
             public readonly List<Group> Groups=new List<Group>();
         }
 
@@ -87,31 +110,66 @@ namespace PCManager {
                     using(var sub=reader.ReadSubtree()){
                         var row=XElement.Load(sub);
                         if(!int.TryParse((string)row.Attribute("r"),NumberStyles.None,CultureInfo.InvariantCulture,out var index))continue;
-                        var data=new string[6];
+                        var data=new string[10];
                         foreach(var cell in row.Elements().Where(e=>e.Name.LocalName=="c")){
                             var col=(string)cell.Attribute("r")??"";
                             var name=col.TrimEnd('0','1','2','3','4','5','6','7','8','9');
-                            int pos=name=="F"?0:name=="J"?1:name=="K"?2:name=="V"?3:name=="G"?4:name=="I"?5:-1;
+                            int pos=name=="F"?0:name=="J"?1:name=="K"?2:name=="V"?3:name=="G"?4:name=="I"?5:name=="B"?6:name=="C"?7:name=="D"?8:name=="E"?9:-1;
                             if(pos>=0)data[pos]=Cell(cell,strings).Trim();
                         }
                         if(index==1){hasHeaders=data.Take(4).All(x=>!string.IsNullOrWhiteSpace(x));if(!hasHeaders)return null;
                             result.PulseWidthLabel=string.IsNullOrWhiteSpace(data[4])?"Pulse Width":data[4];
-                            result.PRILabel=string.IsNullOrWhiteSpace(data[5])?"PRI":data[5];continue;}
+                            result.PRILabel=string.IsNullOrWhiteSpace(data[5])?"PRI":data[5];
+                            for(int i=0;i<4;i++)result.AppliedUnits[i]=UnitFromHeader(data[6+i],i==0?"MHz":"");
+                            continue;}
                         if(!hasHeaders)return null;
                         if(data.All(string.IsNullOrWhiteSpace))continue;
                         var a=Measurement(data[1]); var b=Measurement(data[2]); var width=Measurement(data[4]); var pri=Measurement(data[5]);
-                        if(!Number(data[0],out var f)||f<=0||f>1000000000||string.IsNullOrWhiteSpace(data[3])||
-                            new[]{a,b,width,pri}.All(double.IsNaN)){result.Skipped++;continue;}
+                        if(!Number(data[0],out var f)||f<=0||f>1000000000||string.IsNullOrWhiteSpace(data[3])){result.Skipped++;continue;}
+                        var plotted=!(double.IsNaN(a)&&double.IsNaN(b)&&double.IsNaN(width)&&double.IsNaN(pri));
+                        var applied=new[]{Measurement(data[6]),Measurement(data[7]),Measurement(data[8]),Measurement(data[9])};
+                        var hasApplied=applied.Any(x=>!double.IsNaN(x));
+                        if(!plotted)result.Skipped++;
+                        if(!plotted&&!hasApplied)continue;
                         if(++count>MaxPoints)throw new InvalidDataException("Çalışma sayfası 100.000 ölçüm sınırını aşıyor.");
                         if(!groups.TryGetValue(data[3],out var group)){
                             group=new Group{Name=data[3]};groups.Add(group.Name,group);result.Groups.Add(group);
                         }
-                        group.Points.Add(new Point{Frequency=Nominal(f),PA1=a,PA2=b,PulseWidth=width,PRI=pri,Row=index});
+                        var nominal=Nominal(f);
+                        if(hasApplied){
+                            if(!group.Applied.TryGetValue(nominal,out var set))group.Applied.Add(nominal,set=new TestSettings());
+                            for(int i=0;i<applied.Length;i++)set.Add((Setting)i,applied[i]);
+                        }
+                        if(plotted)group.Points.Add(new Point{Frequency=nominal,PA1=a,PA2=b,PulseWidth=width,PRI=pri,Row=index});
                     }
                 }
             }
+            result.Groups.RemoveAll(g=>g.Points.Count==0);
             foreach(var g in result.Groups)g.Points.Sort((a,b)=>a.Frequency==b.Frequency?a.Row.CompareTo(b.Row):a.Frequency.CompareTo(b.Frequency));
             return result;
+        }
+        internal static TestSettings AppliedAt(IEnumerable<Group> selected,double frequency){
+            var combined=new TestSettings();
+            foreach(var group in selected)
+                if(group.Applied.TryGetValue(frequency,out var set))combined.Merge(set);
+            return combined;
+        }
+        static string UnitFromHeader(string header,string fallback){
+            if(string.IsNullOrWhiteSpace(header))return fallback;
+            var s=header.Trim();
+            char open=s.EndsWith(")",StringComparison.Ordinal)?'(':s.EndsWith("]",StringComparison.Ordinal)?'[':'\0';
+            if(open!='\0'){
+                var i=s.LastIndexOf(open);
+                if(i>=0&&s.Length-i>2){
+                    var unit=s.Substring(i+1,s.Length-i-2).Trim();
+                    if(unit.Length>0&&unit.Length<=10&&unit.All(c=>char.IsLetterOrDigit(c)||c=='/'||c=='%'||c=='°'))return unit;
+                }
+            }
+            var parts=s.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+            var last=parts[parts.Length-1];
+            foreach(var unit in new[]{"Hz","kHz","MHz","GHz","dB","dBm","dBW","V","mV","s","ms","µs","μs","us","ns","ps"})
+                if(string.Equals(unit,last,StringComparison.Ordinal))return unit;
+            return fallback;
         }
         static bool Number(string s,out double value)=>(
             double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out value)||

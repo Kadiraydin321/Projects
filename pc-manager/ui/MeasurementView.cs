@@ -42,6 +42,8 @@ namespace PCManager {
             var pa2=new CheckBox{Content="PA 2",IsChecked=true,Margin=new Thickness(0,2,16,0)};
             filters.Children.Add(pa1);filters.Children.Add(pa2);
             var meta=Note("");meta.Margin=new Thickness(0,5,0,0);controls.Children.Add(meta);
+            var settingCard=new AppliedSettingsCard();
+            controls.Children.Add(settingCard);
             var plots=new Grid(); Grid.SetRow(plots,1);root.Children.Add(plots);
             var pa=new MeasurementChart(()=>Palette);plots.Children.Add(pa);
             var pulse=new Grid{Visibility=Visibility.Collapsed};
@@ -57,6 +59,7 @@ namespace PCManager {
             void Refresh(){
                 var chosen=items.Select((x,i)=>new{x,i}).Where(x=>x.x.Item1.IsChecked==true).ToList();
                 var f=(frequencies.SelectedItem as FrequencyChoice)?.Value;
+                settingCard.Update(current,chosen.Select(x=>x.x.Item2).ToList(),f);
                 var s=new List<MeasurementChart.Series>(); var w=new List<MeasurementChart.Series>();var r=new List<MeasurementChart.Series>();
                 foreach(var item in chosen){
                     var g=item.x.Item2;var n=item.i;
