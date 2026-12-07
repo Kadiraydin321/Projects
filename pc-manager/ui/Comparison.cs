@@ -22,16 +22,16 @@ namespace PCManager {
         readonly InlineNotice foldersMsg=new InlineNotice(), filesMsg=new InlineNotice(), hexMsg=new InlineNotice(),
             folderPairNotice=new InlineNotice(), fileABFeedback=new InlineNotice(), fileBBFeedback=new InlineNotice(),
             folderABFeedback=new InlineNotice(), folderBBFeedback=new InlineNotice(), pairDropNotice=new InlineNotice(),
-            beyondFallbackNotice=new InlineNotice(),hexAddressNotice=new InlineNotice();
+            beyondFallbackNotice=new InlineNotice(),hexAddressNotice=new InlineNotice(),hexBeyondNotice=new InlineNotice();
         InlineNotice PathNotice(TextBox box)=>box==folderA?folderABFeedback:box==folderB?folderBBFeedback:
             box==fileA?fileABFeedback:fileBBFeedback;
         readonly DataGrid folderGrid=Table(new string[0]);
         readonly DataGrid textGrid=Table(new string[0]);
         readonly DataGrid hexGrid=Table(new string[0]);
         readonly InlineNotice textStatus=new InlineNotice(),hexSelectionStatus=new InlineNotice(),hexNavigationNotice=new InlineNotice();
-        Button textBack,textForward,hexBack,hexForward,hexFirst,clearCompareFilters;
+        Button textBack,textForward,hexBack,hexForward,hexFirst,clearCompareFilters,hexBeyond;
         long hexCursor=-1;
-        bool selectingHex,refreshingFilters;
+        bool selectingHex,refreshingFilters,hexBeyondBusy,hexFallbackTried;
         List<FolderRow> folderRows=new List<FolderRow>();
         List<DiffRow> diffRows=new List<DiffRow>();
         List<HexRow> hexRows=new List<HexRow>();
@@ -213,6 +213,9 @@ namespace PCManager {
             hexBack=Add(hexNav,"Önceki bayt farkı",async(s,e)=>await MoveHexDifference(false));
             hexForward=Add(hexNav,"Sonraki bayt farkı",async(s,e)=>await MoveHexDifference(true));
             hexNav.Children.Add(hexOnlyDiff);
+            hexBeyond=Add(hexNav,"Beyond Compare’da aç",async(s,e)=>await OpenHexBeyond());
+            hexBeyond.ToolTip="Bu iki dosyayı Beyond Compare 3/4’ün salt okunur Hex Compare görünümünde aç.";
+            DockPanel.SetDock(hexBeyondNotice,Dock.Top);hexPanel.Children.Add(hexBeyondNotice);
             DockPanel.SetDock(hexNavigationNotice,Dock.Top);hexPanel.Children.Add(hexNavigationNotice);
             DockPanel.SetDock(hexAddressNotice,Dock.Top);hexPanel.Children.Add(hexAddressNotice);
             hexAddressNotice.ClearOnEdit(hexOffset);
@@ -220,10 +223,10 @@ namespace PCManager {
             DockPanel.SetDock(hexSelectionStatus,Dock.Top);hexPanel.Children.Add(hexSelectionStatus);
             var mono=CellStyle(null,null,null,true);
             hexGrid.Columns.Add(CompareColumn("Adres","Offset",0.85,mono));
-            hexGrid.Columns.Add(HexDisplayColumn("A · Hex / ASCII","BytesA","AsciiA",mono));
-            hexGrid.Columns.Add(HexDisplayColumn("B · Hex / ASCII","BytesB","AsciiB",mono));
+            hexGrid.Columns.Add(new HexByteColumn("A · Hex / ASCII",true));
+            hexGrid.Columns.Add(new HexByteColumn("B · Hex / ASCII",false));
             hexGrid.Columns.Add(CompareColumn("Fark işareti","Marks",0.95,mono));
-            hexGrid.Columns.Add(CompareColumn("Fark adedi","DifferentCount",0.60,CellStyle(null,null,null)));
+            hexGrid.Columns.Add(CompareColumn("Fark adedi","DifferentCount",0.60,HexDifferenceCountStyle()));
             hexGrid.Columns[0].MinWidth=120;hexGrid.Columns[3].MinWidth=124;hexGrid.Columns[4].MinWidth=74;
             hexGrid.SelectionUnit=DataGridSelectionUnit.FullRow;
             hexGrid.SelectionChanged+=(s,e)=>{
@@ -265,11 +268,13 @@ namespace PCManager {
             fileB.TextChanged+=async(s,e)=>{if(!updatingDroppedPair)InvalidateFile();await RefreshFileMetadata(fileB,fileMetaB);};
             CompareButtons();return panel;
         }
-        static DataGridTextColumn HexDisplayColumn(string title,string bytes,string ascii,Style mono){
-            var binding=new MultiBinding{StringFormat="{0}\\n{1}"};
-            binding.Bindings.Add(new Binding(bytes));binding.Bindings.Add(new Binding(ascii));
-            return new DataGridTextColumn{Header=title,Binding=binding,MinWidth=330,ElementStyle=mono,
-                Width=new DataGridLength(2,DataGridLengthUnitType.Star),CanUserSort=false};
+        static Style HexDifferenceCountStyle(){
+            var style=CellStyle(null,null,null);
+            var changed=new DataTrigger{Binding=new Binding("HasDifferences"),Value=true};
+            changed.Setters.Add(new Setter(TextBlock.ForegroundProperty,new DynamicResourceExtension("CompareOld")));
+            changed.Setters.Add(new Setter(TextBlock.FontWeightProperty,FontWeights.SemiBold));
+            style.Triggers.Add(changed);
+            return style;
         }
         static string CleanPath(string path)=>path.Trim().Trim('"');
         static bool ContainsText(string hay,string needle)=>string.IsNullOrEmpty(needle)||(!string.IsNullOrEmpty(hay)&&hay.IndexOf(needle,StringComparison.OrdinalIgnoreCase)>=0);
@@ -343,7 +348,7 @@ namespace PCManager {
             if(hexRows.Count==0)return;
             long end=pageStart+Math.Min(pageBytes-pageStart,HexPageBytes)-1;
             hexMsg.Text=HexAddress(pageStart)+"–"+HexAddress(end)+" · "+hexGrid.Items.Count+" / "+hexRows.Count+
-                " satır · ^ farklı · -- eksik bayt. Arama yalnız bu sayfada.";
+                " satır · Kırmızı: farklı bayt · --: eksik bayt. Arama yalnız bu sayfada.";
         }
         async Task MoveHexDifference(bool forward){
             if(compareCancel!=null||compareFileResult==null||compareFileResult.Differences==0)return;
@@ -356,7 +361,10 @@ namespace PCManager {
                 if(found<0)hexNavigationNotice.Text=forward?"Bu yönde başka bayt farkı yok.":"Bu yönde önceki bayt farkı yok.";
                 else await RevealHex(found);
             }catch(OperationCanceledException){hexNavigationNotice.Text="Fark araması iptal edildi.";}
-            catch(Exception e){hexNavigationNotice.Error("Fark bulunamadı: "+e.Message);}
+            catch(Exception e){
+                hexNavigationNotice.Error("Fark bulunamadı: "+e.Message);
+                if(CanTryHexBeyond(e))await TryHexFallback(a,b);
+            }
             finally{CompareButtons();}
         }
         async Task RevealHex(long offset){
@@ -382,7 +390,7 @@ namespace PCManager {
         void InvalidateFile(){
             if(compareCancel!=null)return;
             resultFileA=resultFileB=null;compareFileResult=null;pageStart=pageBytes=0;hexCursor=-1;
-            hexNavigationNotice.Text=hexAddressNotice.Text="";
+            hexNavigationNotice.Text=hexAddressNotice.Text=hexBeyondNotice.Text="";hexFallbackTried=false;
             diffRows.Clear();hexRows.Clear();FilterFile();
             filesMsg.Text=hexMsg.Text=beyondFallbackNotice.Text="";
             CompareButtons();
@@ -397,6 +405,7 @@ namespace PCManager {
             nextHex.IsEnabled=readHex.IsEnabled&&pageStart<pageBytes-HexPageBytes;
             if(hexFirst!=null)hexFirst.IsEnabled=hexBack.IsEnabled=hexForward.IsEnabled=readHex.IsEnabled&&compareFileResult.Differences>0;
             if(textBack!=null)textBack.IsEnabled=textForward.IsEnabled=idle&&compareFileResult!=null&&compareFileResult.TextAvailable&&compareFileResult.Differences>0;
+            if(hexBeyond!=null)hexBeyond.IsEnabled=idle&&!hexBeyondBusy&&!string.IsNullOrWhiteSpace(fileA.Text)&&!string.IsNullOrWhiteSpace(fileB.Text);
             if(clearCompareFilters!=null)clearCompareFilters.IsEnabled=filterFile.Text.Length!=0||textOnlyDiff.IsChecked==true||hexOnlyDiff.IsChecked==true;
             folderA.IsReadOnly=folderB.IsReadOnly=fileA.IsReadOnly=fileB.IsReadOnly=!idle;
             var pair=folderGrid.SelectedItem as FolderRow;
@@ -504,6 +513,50 @@ namespace PCManager {
                 if(fallbackFailed)beyondFallbackNotice.Warn(reason);else beyondFallbackNotice.Text=reason;
             }
         }
+        // Keep ordinary differences, invalid input and canceled operations in PC Manager.
+        internal static bool CanTryHexBeyond(Exception error)=>
+            (error is IOException&&!(error is FileNotFoundException)&&!(error is DirectoryNotFoundException)&&!(error is PathTooLongException))||
+            error is UnauthorizedAccessException;
+        async Task OpenHexBeyond(){
+            if(compareCancel!=null||hexBeyondBusy)return;
+            if(!PrepareComparePath(fileA,false,out string a)||!PrepareComparePath(fileB,false,out string b))return;
+            await SendPairToHexBeyond(a,b);
+        }
+        async Task TryHexFallback(string a,string b){
+            if(closing||hexFallbackTried||hexBeyondBusy)return;
+            hexFallbackTried=true;
+            viewTabs.SelectedIndex=1;
+            await SendPairToHexBeyond(a,b);
+        }
+        async Task SendPairToHexBeyond(string a,string b){
+            if(closing||compareCancel!=null||hexBeyondBusy)return;
+            hexBeyondBusy=true;CompareButtons();
+            try{
+                hexBeyondNotice.Text="Beyond Compare 3/4 aranıyor…";
+                // Do not pass directories, missing paths, or links the internal reader rejected.
+                if(!await RunComparison(t=>ComparisonEngine.IsRegularFile(a)&&ComparisonEngine.IsRegularFile(b))){
+                    hexBeyondNotice.Warn("Beyond Compare için iki geçerli dosya seç.");return;
+                }
+                var match=await FindBeyond();
+                if(closing)return;
+                if(match==null){
+                    hexBeyondNotice.Warn(broadBeyondSearch!=null&&!broadBeyondSearch.IsCompleted?
+                        "Beyond Compare 3/4 henüz bulunamadı. Disk araması sürüyor; düğmeyle tekrar deneyebilirsin.":
+                        "Beyond Compare 3/4 bulunamadı.");
+                    return;
+                }
+                if(match.Confirm&&MessageBox.Show(this,
+                    "Beyond Compare bu konumda bulundu ancak otomatik çalıştırma için doğrulanamadı:\n"+match.Path+
+                    "\n\nBu dosyaya güveniyorsan aç.","Beyond Compare",MessageBoxButton.YesNo,MessageBoxImage.Question,
+                    MessageBoxResult.No)!=MessageBoxResult.Yes){
+                    hexBeyondNotice.Text="Beyond Compare açılmadı.";return;
+                }
+                BeyondCompare.Launch(match,a,b,hex:true);
+                hexBeyondNotice.Text="Dosyalar salt okunur Hex Compare’a gönderildi.";
+            }catch(OperationCanceledException){hexBeyondNotice.Text="Beyond Compare araması iptal edildi.";}
+            catch(Exception ex){hexBeyondNotice.Warn("Beyond Compare açılamadı: "+ex.Message);}
+            finally{hexBeyondBusy=false;CompareButtons();}
+        }
         async Task CompareFiles(){
             if(compareCancel!=null)return;
             if(!PrepareComparePath(fileA,false,out string left)||!PrepareComparePath(fileB,false,out string right))return;
@@ -532,7 +585,10 @@ namespace PCManager {
                 if(pageBytes>0)await LoadHex(0);
                 else hexMsg.Text="İki dosya da boş.";
             }catch(OperationCanceledException){filesMsg.Text="Dosya karşılaştırması iptal edildi.";}
-            catch(Exception e){filesMsg.Error("Dosyalar karşılaştırılamadı: "+e.Message);}
+            catch(Exception e){
+                filesMsg.Error("Dosyalar karşılaştırılamadı: "+e.Message);
+                if(CanTryHexBeyond(e))await TryHexFallback(left,right);
+            }
             finally{CompareButtons();}
         }
         Task LoadHex(){
@@ -546,13 +602,16 @@ namespace PCManager {
         }
         async Task LoadHex(long start){
             if(compareCancel!=null||resultFileA==null||compareFileResult==null||start<0||start>=pageBytes)return;
+            var a=resultFileA;var b=resultFileB;var expected=compareFileResult;
             try{
-                var a=resultFileA;var b=resultFileB;var expected=compareFileResult;
                 hexRows=await RunComparison(t=>ComparisonEngine.HexPage(a,b,start,HexPageRows,t,expected));
                 if(closing)return;
                 pageStart=start;hexCursor=-1;hexOffset.Text=HexAddress(start);FilterFile();
             }catch(OperationCanceledException){hexMsg.Text="Hex okuma iptal edildi.";}
-            catch(Exception e){hexMsg.Error("Hex sayfası okunamadı: "+e.Message);}
+            catch(Exception e){
+                hexMsg.Error("Hex sayfası okunamadı: "+e.Message);
+                if(CanTryHexBeyond(e))await TryHexFallback(a,b);
+            }
             finally{CompareButtons();}
         }
     }

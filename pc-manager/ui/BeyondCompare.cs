@@ -139,11 +139,14 @@ namespace PCManager {
             }
             return null;
         }
-        internal static void Launch(Candidate candidate,string left,string right){
+        internal static string LaunchArguments(string left,string right,bool hex){
+            if(left.IndexOf('"')>=0||right.IndexOf('"')>=0)throw new ArgumentException("Geçersiz dosya yolu.");
+            return "\""+left+"\" \""+right+"\""+(hex?" /fv=\"Hex Compare\" /ro":"");
+        }
+        internal static void Launch(Candidate candidate,string left,string right,bool hex=false){
             if(Validate(candidate.Path,candidate.Confirm)==null)
                 throw new IOException("Beyond Compare dosyası değişti; yeniden ara.");
-            if(left.IndexOf('"')>=0||right.IndexOf('"')>=0)throw new ArgumentException("Geçersiz dosya yolu.");
-            string args="\""+left+"\" \""+right+"\"";
+            string args=LaunchArguments(left,right,hex);
             using(var worker=Process.Start(new ProcessStartInfo(candidate.Path,args){
                 UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(candidate.Path)
             })) { if(worker==null)throw new IOException("Beyond Compare başlatılamadı."); }

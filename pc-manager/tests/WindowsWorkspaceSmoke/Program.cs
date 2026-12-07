@@ -14,6 +14,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -210,7 +211,52 @@ internal static class Program {
             "Selected hex row must show the ASCII for both changed bytes.");
         previous.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         WaitFor(screen.Dispatcher,()=>cursor.Text=="0x5","cross-page previous byte difference");
-        Console.WriteLine("PASS native text insertion alignment and hex navigation across pages, exact ranges and ASCII");
+        VerifyHexHighlight(screen,screenType,hex);
+        var theme=(ComboBox)RequiredField(screenType,"theme").GetValue(screen);
+        int originalTheme=theme.SelectedIndex;
+        theme.SelectedIndex=1-originalTheme;Pump(screen.Dispatcher);
+        VerifyHexHighlight(screen,screenType,hex);
+        theme.SelectedIndex=originalTheme;Pump(screen.Dispatcher);
+
+        var beyond=screenType.Assembly.GetType("PCManager.BeyondCompare",true);
+        var args=beyond.GetMethod("LaunchArguments",BindingFlags.Static|BindingFlags.NonPublic);
+        string firstPath=Path.Combine(folder,"A space.bin"),secondPath=Path.Combine(folder,"B space.bin");
+        string pair="\""+firstPath+"\" \""+secondPath+"\"";
+        Expect(Equals(args.Invoke(null,new object[]{firstPath,secondPath,true}),pair+" /fv=\"Hex Compare\" /ro"),
+            "Fallback must open both paths in read-only Hex Compare.");
+        Expect(Equals(args.Invoke(null,new object[]{firstPath,secondPath,false}),pair),"Folder compare launch must stay unchanged.");
+        var policy=screenType.GetMethod("CanTryHexBeyond",BindingFlags.Static|BindingFlags.NonPublic);
+        Expect((bool)policy.Invoke(null,new object[]{new IOException()})&&
+            !(bool)policy.Invoke(null,new object[]{new OperationCanceledException()})&&
+            !(bool)policy.Invoke(null,new object[]{new FileNotFoundException()}),
+            "Only an eligible Hex read failure should attempt an automatic handoff.");
+        Expect(((Button)RequiredField(screenType,"hexBeyond").GetValue(screen)).IsEnabled,
+            "A completed file pair should offer a manual Hex Compare handoff.");
+        Console.WriteLine("PASS native text alignment, hex navigation, both themes and read-only handoff arguments");
+    }
+
+    static void VerifyHexHighlight(Window screen,Type screenType,DataGrid hex){
+        var firstRow=hex.Items[0];hex.ScrollIntoView(firstRow);hex.UpdateLayout();Pump(screen.Dispatcher);
+        var row=(DataGridRow)hex.ItemContainerGenerator.ContainerFromItem(firstRow);
+        Expect(row!=null,"First Hex row must be rendered.");
+        var highlighter=screenType.Assembly.GetType("PCManager.HexByteText",true);
+        var cells=Visuals(row).OfType<TextBlock>().Where(c=>c.GetType()==highlighter).ToArray();
+        Expect(cells.Length==2,"Both byte columns must render in the Hex grid.");
+        foreach(var c in cells){
+            var marked=c.Inlines.OfType<Run>().Where(r=>r.FontWeight==FontWeights.Bold).ToArray();
+            Expect(marked.Length==2&&marked[0].Text.Trim().Length==2&&marked[1].Text.Length==1&&
+                marked.All(r=>Equals(r.Foreground,screen.FindResource("HexDiffInk"))&&Equals(r.Background,screen.FindResource("HexDiffSurface"))),
+                "Only changed Hex bytes and their ASCII counterparts must use the difference palette.");
+            Expect(c.Inlines.OfType<Run>().Any(r=>r.FontWeight!=FontWeights.Bold&&r.Background==null),
+                "Unchanged bytes must not be painted red.");
+        }
+        var sample=(TextBlock)Activator.CreateInstance(highlighter,Instance,null,new object[]{true},CultureInfo.InvariantCulture);
+        var rowProp=(DependencyProperty)highlighter.GetField("RowProperty",BindingFlags.Static|BindingFlags.NonPublic).GetValue(null);
+        var model=Activator.CreateInstance(firstRow.GetType());
+        model.GetType().GetProperty("Marks").SetValue(model,"^",null);
+        sample.SetValue(rowProp,model);
+        Expect(sample.Inlines.OfType<Run>().Any(r=>r.FontWeight==FontWeights.Bold&&r.Text=="--"),
+            "Missing byte must be rendered as a highlighted placeholder.");
     }
 
     static void VerifyWorkspaceAccordion(Window screen,Type screenType,TabControl tabs,MethodInfo open) {

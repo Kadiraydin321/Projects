@@ -38,6 +38,12 @@ namespace PCManager {
             if(IsLink(attrs))throw new IOException("Bağlantılar ve yeniden ayrıştırma noktaları açılmıyor: "+path);
             return attrs;
         }
+        internal static bool IsRegularFile(string path){
+            var file=new FileInfo(path);
+            if(!file.Exists)return false;
+            var attributes=file.Attributes;
+            return (attributes&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0;
+        }
         static FileStream OpenFile(string path,bool randomAccess=false){
             if((GetSafeAttributes(path)&FileAttributes.Directory)!=0)throw new IOException("Dosya bekleniyor: "+path);
             return new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,BlockSize,randomAccess?FileOptions.RandomAccess:FileOptions.SequentialScan);

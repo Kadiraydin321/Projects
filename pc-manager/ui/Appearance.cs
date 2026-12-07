@@ -350,6 +350,8 @@ namespace PCManager {
             modernResources.Add("PingGood",BrushOf(Palette.Good));modernResources.Add("CompareNew",BrushOf(Palette.Good));
             modernResources.Add("PingBad",BrushOf(Palette.Bad));modernResources.Add("CompareOld",BrushOf(Palette.Bad));
             bool dark=Palette.Id=="dark";
+            modernResources.Add("HexDiffInk",BrushOf(dark?"#FFD9DF":"#881426"));
+            modernResources.Add("HexDiffSurface",BrushOf(dark?"#7C2538":"#FFDCE2"));
             modernResources.Add("FirewallAlertBackground",BrushOf(dark?"#451A23":"#FEE5E6"));
             modernResources.Add("FirewallAlertStroke",BrushOf(dark?"#FF96A2":"#AA2132"));
             modernResources.Add("FirewallAlertText",BrushOf(dark?"#FFD0D6":"#801724"));
@@ -387,6 +389,10 @@ namespace PCManager {
             theme.IsEnabled=modern;
             foreach(string key in new[]{"PingInk","PingGood","CompareNew","PingBad","CompareOld","PingAccent","PingMuted","PingSoft","PingEdge","LanSoft","LanInk"}){
                 if(modern)Resources.Remove(key);else Resources[key]=(key=="PingSoft"||key=="LanSoft")?SystemColors.WindowBrush:key=="PingEdge"?SystemColors.ActiveBorderBrush:SystemColors.WindowTextBrush;
+            }
+            foreach(string key in new[]{"HexDiffInk","HexDiffSurface"}){
+                if(modern)Resources.Remove(key);
+                else Resources[key]=key=="HexDiffInk"?SystemColors.HighlightTextBrush:SystemColors.HighlightBrush;
             }
             foreach(string key in new[]{"FirewallAlertBackground","FirewallAlertStroke","FirewallAlertText"}){
                 if(modern)Resources.Remove(key);

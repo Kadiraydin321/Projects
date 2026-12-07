@@ -31,6 +31,7 @@ namespace PCManager {
         public string AsciiA {get;set;}
         public string AsciiB {get;set;}
         public int DifferentCount {get;set;}
+        public bool HasDifferences=>DifferentCount>0;
     }
 
 }
