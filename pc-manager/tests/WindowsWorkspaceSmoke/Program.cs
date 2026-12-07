@@ -170,9 +170,11 @@ internal static class Program {
         var freq=Visuals(page).OfType<ComboBox>().Single(c=>
             System.Windows.Automation.AutomationProperties.GetName(c)=="Frekans (MHz)");
         Expect(freq.Items.Count==122&&freq.SelectedIndex==1,"121 nominal frequencies and the repeated 1000 MHz selection expected.");
+        Expect(Visuals(freq).OfType<TextBlock>().Any(t=>t.Text=="1000 MHz"),"Selected ComboBox caption is not 1000 MHz.");
         object prior=Data(charts[0]);
         freq.SelectedIndex=0;
         WaitFor(screen.Dispatcher,()=>!ReferenceEquals(prior,Data(charts[0]))&&Series(charts[0]).Count==2,"PA sweep");
+        Expect(Visuals(freq).OfType<TextBlock>().Any(t=>t.Text=="Tüm frekanslar"),"The all-frequency option is not rendered as a readable caption.");
         var sweep=RequiredField(Series(charts[0])[0].GetType(),"Sweep").GetValue(Series(charts[0])[0]);
         var track=(Array)RequiredField(sweep.GetType(),"Tracks").GetValue(sweep);
         Expect(track.Length==2&&((Array)track.GetValue(0)).Length==120,"PA sweep did not retain both repeat tracks across 121 frequencies.");

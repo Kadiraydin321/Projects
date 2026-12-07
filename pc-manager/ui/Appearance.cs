@@ -218,6 +218,8 @@ namespace PCManager {
             var value=new FrameworkElementFactory(typeof(ContentPresenter));
             value.SetValue(FrameworkElement.MarginProperty,new Thickness(0,0,8,0));value.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
             BindTemplate(value,ContentPresenter.ContentProperty,"SelectionBoxItem");BindTemplate(value,ContentPresenter.ContentTemplateProperty,"SelectionBoxItemTemplate");
+            BindTemplate(value,ContentPresenter.ContentTemplateSelectorProperty,"ItemTemplateSelector");
+            BindTemplate(value,ContentPresenter.ContentStringFormatProperty,"SelectionBoxItemStringFormat");
             BindTemplate(value,TextElement.ForegroundProperty,"Foreground");
             contents.AppendChild(arrow);contents.AppendChild(value);border.AppendChild(contents);rootBox.AppendChild(border);
             var hit=new FrameworkElementFactory(typeof(ToggleButton));

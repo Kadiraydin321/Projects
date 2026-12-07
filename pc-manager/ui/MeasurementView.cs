@@ -17,6 +17,7 @@ namespace PCManager {
         sealed class FrequencyChoice {
             public double? Value {get;set;}
             public string Label=>Value.HasValue?Value.Value.ToString("0",CultureInfo.GetCultureInfo("tr-TR"))+" MHz":"Tüm frekanslar";
+            public override string ToString()=>Label;
         }
         Func<string,Task> measurementImport;
         UIElement BuildMeasurement(){
