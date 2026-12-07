@@ -55,10 +55,21 @@ internal static class Program {
             }
         }
         var assembly=Assembly.LoadFrom(exe);
+        PortableExecutableKinds flags; ImageFileMachine machine;
+        assembly.ManifestModule.GetPEKind(out flags,out machine);
+        Expect(machine==ImageFileMachine.I386&&(flags&PortableExecutableKinds.ILOnly)!=0&&
+            (flags&PortableExecutableKinds.Preferred32Bit)==0,
+            "Windows payload must be pure managed PE32 with no 32-bit preference.");
+        if(Environment.Is64BitProcess)Expect((flags&PortableExecutableKinds.Required32Bit)==0,
+            "The universal package must not force 32-bit execution on x64.");
         var target=(System.Runtime.Versioning.TargetFrameworkAttribute)Attribute.GetCustomAttribute(
             assembly,typeof(System.Runtime.Versioning.TargetFrameworkAttribute));
         Expect(target!=null&&target.FrameworkName==".NETFramework,Version=v4.7.2","Portable must compile against the 4.7.2 API baseline.");
         var runtime=assembly.GetType("PCManager.RuntimeCompatibility",true);
+        var view=runtime.GetMethod("RuntimeRegistryView",BindingFlags.Static|BindingFlags.NonPublic);
+        Expect((Microsoft.Win32.RegistryView)view.Invoke(null,new object[]{false})==Microsoft.Win32.RegistryView.Registry32&&
+               (Microsoft.Win32.RegistryView)view.Invoke(null,new object[]{true})==Microsoft.Win32.RegistryView.Registry64,
+               "The Framework preflight must use the native OS registry view.");
         var classify=runtime.GetMethod("Classify",BindingFlags.Static|BindingFlags.NonPublic);
         var releases=new object[]{null,394802,461308,461807,461808,461814,528040,533320,"4.8.1",-1};
         var expected=new[]{3,3,3,3,0,0,0,0,4,4};

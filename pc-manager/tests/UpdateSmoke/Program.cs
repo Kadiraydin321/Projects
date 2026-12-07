@@ -40,18 +40,25 @@ static class Program {
         var portable=new UpdateAsset{name="PC-Manager-v0.7.11-Portable-x64.zip",state="uploaded",size=bytes.Length,digest="sha256:"+checksum,
             browser_download_url=UpdateCatalog.ReleasesPage+"/download/"+stable.tag_name+"/PC-Manager-v0.7.11-Portable-x64.zip"};
         stable.assets=new[]{asset,portable};
-        Check(UpdateCatalog.Package(stable,false).Name.EndsWith("Portable-x64.zip"),"portable mode chooses zip instead of setup");
-        var package=UpdateCatalog.Package(stable,true);
+        Check(UpdateCatalog.Package(stable,false,true).Name.EndsWith("Portable-x64.zip"),"portable mode chooses zip instead of setup");
+        var package=UpdateCatalog.Package(stable,true,true);
         Check(package.Name==name&&package.Sha256==checksum.ToUpperInvariant(),"installed mode uses exact setup and digest");
         asset.browser_download_url="https://github.com/Another/Repository/releases/download/n/setup.exe";
-        await Throws<InvalidOperationException>(()=>Task.FromResult(UpdateCatalog.Package(stable,true)),"reject asset from another repository");
+        await Throws<InvalidOperationException>(()=>Task.FromResult(UpdateCatalog.Package(stable,true,true)),"reject asset from another repository");
         asset.browser_download_url=expected;
         asset.digest=null;
-        await Throws<InvalidOperationException>(()=>Task.FromResult(UpdateCatalog.Package(stable,true)),"reject missing digest");
+        await Throws<InvalidOperationException>(()=>Task.FromResult(UpdateCatalog.Package(stable,true,true)),"reject missing digest");
         asset.digest="sha256:"+checksum;
         stable.assets=new[]{asset,asset};
-        await Throws<InvalidOperationException>(()=>Task.FromResult(UpdateCatalog.Package(stable,true)),"reject ambiguous duplicate package names");
+        await Throws<InvalidOperationException>(()=>Task.FromResult(UpdateCatalog.Package(stable,true,true)),"reject ambiguous duplicate package names");
         stable.assets=new[]{asset,portable};
+        await Throws<InvalidOperationException>(()=>Task.FromResult(UpdateCatalog.Package(stable,true,false)),"32-bit OS must not receive a legacy x64 installer");
+        var universal=new UpdateAsset{name="PC-Manager-v0.7.11-Setup-x86-x64.exe",state="uploaded",size=bytes.Length,digest="sha256:"+checksum,
+            browser_download_url=UpdateCatalog.ReleasesPage+"/download/"+stable.tag_name+"/PC-Manager-v0.7.11-Setup-x86-x64.exe"};
+        stable.assets=new[]{asset,portable,universal};
+        Check(UpdateCatalog.Package(stable,true,false).Name==universal.name&&
+              UpdateCatalog.Package(stable,true,true).Name==universal.name,"both architectures prefer the universal installer");
+        await Throws<InvalidOperationException>(()=>Task.FromResult(UpdateCatalog.Package(stable,false,false)),"32-bit OS must not receive a legacy x64 Portable");
         Check(!UpdateCatalog.AllowedDownloadUri(new Uri("http://github.com"))&&
             !UpdateCatalog.AllowedDownloadUri(new Uri("https://release-assets.githubusercontent.com.example.org/"))&&
             !UpdateCatalog.AllowedDownloadUri(new Uri("https://someone@objects.githubusercontent.com/")),

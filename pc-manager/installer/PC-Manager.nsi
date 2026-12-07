@@ -5,13 +5,13 @@ Unicode true
 !include "WinVer.nsh"
 
 !ifndef VERSION
-  !define VERSION "0.7.48"
+  !define VERSION "0.7.49"
 !endif
 !ifndef PAYLOAD
   !define PAYLOAD "..\portable"
 !endif
 !ifndef SETUP_OUT
-  !define SETUP_OUT "PC-Manager-Setup-x64.exe"
+  !define SETUP_OUT "PC-Manager-Setup-x86-x64.exe"
 !endif
 
 !define PRODUCT "PC Manager"
@@ -20,7 +20,7 @@ Unicode true
 
 Name "${PRODUCT}"
 OutFile "${SETUP_OUT}"
-InstallDir "$PROGRAMFILES64\PC Manager"
+InstallDir "$PROGRAMFILES\PC Manager"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 SetOverwrite on
@@ -29,7 +29,7 @@ ShowUninstDetails show
 BrandingText "PC Manager ${VERSION}"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "PC Manager"
-VIAddVersionKey "FileDescription" "PC Manager Windows x64 kurulumu"
+VIAddVersionKey "FileDescription" "PC Manager Windows x86/x64 kurulumu"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}.0"
 VIAddVersionKey "LegalCopyright" "PC Manager"
@@ -39,7 +39,7 @@ VIAddVersionKey "LegalCopyright" "PC Manager"
 !define MUI_ABORTWARNING
 !define MUI_UNABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "PC Manager kurulumu"
-!define MUI_WELCOMEPAGE_TEXT "PC Manager 64 bit Windows için Program Files klasörüne kurulacak. Var olan ayarlar ve ağ yedekleri silinmez."
+!define MUI_WELCOMEPAGE_TEXT "PC Manager 32 ve 64 bit Windows için Program Files klasörüne kurulacak. Var olan ayarlar ve ağ yedekleri silinmez."
 !define MUI_COMPONENTSPAGE_TEXT_TOP "Masaüstü kısayolunu istersen ekleyebilirsin. Başlat menüsü kısayolu her zaman oluşturulur."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
@@ -70,12 +70,18 @@ VIAddVersionKey "LegalCopyright" "PC Manager"
   !insertmacro CheckUnlocked "$INSTDIR\pc-manager-backend.exe" "Arka uç dosyası kullanılıyor veya yazılamıyor. Keysight sekmesinden sunucuyu durdur, PC Manager'ı kapat ve tekrar dene."
 !macroend
 
-Function .onInit
-  ${IfNot} ${RunningX64}
-    MessageBox MB_OK|MB_ICONSTOP "Bu paket yalnızca 64 bit Windows içindir." /SD IDOK
-    SetErrorLevel 3
-    Abort
+; Use only the native Program Files location and registry view on both OS types.
+!macro NativeInstallLocation
+  ${If} ${RunningX64}
+    SetRegView 64
+    StrCpy $INSTDIR "$PROGRAMFILES64\PC Manager"
+  ${Else}
+    SetRegView 32
+    StrCpy $INSTDIR "$PROGRAMFILES\PC Manager"
   ${EndIf}
+!macroend
+
+Function .onInit
   ${IfNot} ${AtLeastWin7}
     MessageBox MB_OK|MB_ICONSTOP "Windows 7 SP1 veya daha yeni bir Windows sürümü gerekir." /SD IDOK
     SetErrorLevel 3
@@ -87,11 +93,9 @@ Function .onInit
     SetErrorLevel 3
     Abort
   ${EndIf}
-  SetRegView 64
   SetShellVarContext all
-  ; A fixed protected location prevents a non-admin installer path from later
-  ; being used to replace the executable that can request elevation.
-  StrCpy $INSTDIR "$PROGRAMFILES64\PC Manager"
+  ; Only install in the protected, fixed native Program Files path.
+  !insertmacro NativeInstallLocation
   ClearErrors
   ReadRegDWORD $0 HKLM "${NET_KEY}" "Release"
   ${If} ${Errors}
@@ -153,10 +157,9 @@ Section /o "Masaüstü kısayolu" Desktop
 SectionEnd
 
 Function un.onInit
-  SetRegView 64
   SetShellVarContext all
   ; Ignore a user-supplied uninstaller path; only clean the protected fixed install.
-  StrCpy $INSTDIR "$PROGRAMFILES64\PC Manager"
+  !insertmacro NativeInstallLocation
 FunctionEnd
 
 Section Uninstall

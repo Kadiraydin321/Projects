@@ -61,12 +61,12 @@ try {
     $app = Join-Path $payload 'PCManager.exe'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'portable\PCManager.exe') -Destination $app
     Sign-AndVerify $app
-    $setup = Join-Path $stage "PC-Manager-v$version-Setup-x64.exe"
+    $setup = Join-Path $stage "PC-Manager-v$version-Setup-x86-x64.exe"
     & (Join-Path $PSScriptRoot 'build-setup.ps1') -Payload $payload -Output $setup -Version $version -MakeNsis $MakeNsis
     Sign-AndVerify $setup
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination (Join-Path $tree 'OKU.md')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'examples\ornek-cihaz-paketi.json') -Destination $tree
-    $zip = Join-Path $stage "PC-Manager-v$version-Portable-x64.zip"
+    $zip = Join-Path $stage "PC-Manager-v$version-Portable-x86-x64.zip"
     Compress-Archive -LiteralPath $tree -DestinationPath $zip
     Remove-Item -LiteralPath $tree -Recurse -Force
     if (Test-Path -LiteralPath $final) { throw "Bu imzalı sürüm zaten var: $final" }

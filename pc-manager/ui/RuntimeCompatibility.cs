@@ -21,10 +21,12 @@ namespace PCManager {
         internal static bool OlderWindows10(Version windows)=>
             windows!=null&&windows.Major==10&&(windows.Build==10240||windows.Build==10586);
 
+        internal static RegistryView RuntimeRegistryView(bool os64)=>
+            os64?RegistryView.Registry64:RegistryView.Registry32;
+
         internal static int Check(){
-            if(!Environment.Is64BitOperatingSystem)return UnsupportedRuntime;
             try{
-                using(var root=RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,RegistryView.Registry64))
+                using(var root=RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,RuntimeRegistryView(Environment.Is64BitOperatingSystem)))
                 using(var key=root.OpenSubKey(Key,false))
                     return Classify(key?.GetValue("Release"));
             }catch(SecurityException){return DetectionFailed;}
@@ -39,8 +41,6 @@ namespace PCManager {
             string text;
             if(status==DetectionFailed)
                 text="Kurulu .NET Framework sürümü doğrulanamadı. Windows ayarlarını veya kurum BT yöneticini kontrol et.";
-            else if(!Environment.Is64BitOperatingSystem)
-                text="PC Manager bu pakette 64 bit Windows gerektirir.";
             else if(OlderWindows10(Environment.OSVersion.Version))
                 text="Bu eski Windows 10 sürümü .NET Framework 4.7.2’yi desteklemiyor. Önce Windows’u güncelle veya daha yeni bir bilgisayar kullan.";
             else text="PC Manager için .NET Framework 4.7.2 veya daha yenisi gerekli. Microsoft’un çevrimdışı çalışma zamanı paketini kurup uygulamayı yeniden aç.\r\n\r\n"+Downloads;

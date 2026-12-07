@@ -1,9 +1,9 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Executable, [string]$Screenshot)
+param([Parameter(Mandatory=$true)][string]$Executable, [string]$Screenshot, [switch]$X86)
 
 $ErrorActionPreference = 'Stop'
-if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitOperatingSystem) {
-    throw 'Windows Workspace Smoke requires 64-bit Windows with an interactive desktop.'
+if ($env:OS -ne 'Windows_NT') {
+    throw 'Windows Workspace Smoke requires Windows with an interactive desktop.'
 }
 $source = (Resolve-Path -LiteralPath $Executable).Path
 if ($Screenshot) {
@@ -15,7 +15,10 @@ if ($Screenshot) {
         throw 'Screenshot destination folder does not exist.'
     }
 }
-$framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+$useX86 = $X86 -or -not [Environment]::Is64BitOperatingSystem
+$platform = if ($useX86) { 'x86' } else { 'x64' }
+$runtimeDirectory = if ($useX86) { 'Framework' } else { 'Framework64' }
+$framework = Join-Path $env:WINDIR "Microsoft.NET\$runtimeDirectory\v4.0.30319"
 $csc = Join-Path $framework 'csc.exe'
 $wpf = Join-Path $framework 'WPF'
 if (-not (Test-Path -LiteralPath $csc)) { throw 'Windows .NET Framework compiler was not found.' }
@@ -32,7 +35,7 @@ try {
         if (-not (Test-Path -LiteralPath $candidate)) { $candidate = Join-Path $framework ($_ + '.dll') }
         '/reference:' + $candidate
     }
-    & $csc /nologo /warnaserror /platform:x64 ('/out:' + $harness) @references (Join-Path $PSScriptRoot 'Program.cs')
+    & $csc /nologo /warnaserror "/platform:$platform" ('/out:' + $harness) @references (Join-Path $PSScriptRoot 'Program.cs')
     if ($LASTEXITCODE -ne 0) { throw "Workspace smoke harness did not compile (exit $LASTEXITCODE)." }
 
     $arguments = @('"' + $app + '"')

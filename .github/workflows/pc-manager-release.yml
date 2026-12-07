@@ -64,12 +64,15 @@ jobs:
           & ./tests/FtpFirewallSmoke/WindowsRuleSmoke.ps1
           & ./tests/AdapterFirewallSmoke/WindowsRuleSmoke.ps1
           $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
-          & ./build-setup.ps1 -MakeNsis $nsis -Version $version -Output "dist/PC-Manager-v$version-Setup-x64.exe"
+          & ./build-setup.ps1 -MakeNsis $nsis -Version $version -Output "dist/PC-Manager-v$version-Setup-x86-x64.exe"
           New-Item -ItemType Directory -Force 'dist/PC-Manager/portable' | Out-Null
           Copy-Item portable/PCManager.exe dist/PC-Manager/portable/
           Copy-Item README.md dist/PC-Manager/OKU.md
           Copy-Item examples/ornek-cihaz-paketi.json dist/PC-Manager/
-          Compress-Archive -Path dist/PC-Manager -DestinationPath "dist/PC-Manager-v$version-Portable-x64.zip"
+          Compress-Archive -Path dist/PC-Manager -DestinationPath "dist/PC-Manager-v$version-Portable-x86-x64.zip"
+          # Preserve download compatibility for releases predating universal-package lookup.
+          Copy-Item "dist/PC-Manager-v$version-Setup-x86-x64.exe" "dist/PC-Manager-v$version-Setup-x64.exe"
+          Copy-Item "dist/PC-Manager-v$version-Portable-x86-x64.zip" "dist/PC-Manager-v$version-Portable-x64.zip"
           if ($version -eq '0.7.15') {
             & powershell.exe -NoProfile -STA -File tests/UiPreview/RenderDeviceScreens.ps1
             if ($LASTEXITCODE -ne 0) { throw 'Windows UI preview failed.' }
@@ -88,11 +91,12 @@ jobs:
             Write-Host 'This version already exists; packages will not be overwritten.'
             exit 0
           }
-          $assets = @("dist/PC-Manager-v$version-Setup-x64.exe", "dist/PC-Manager-v$version-Portable-x64.zip")
+          $assets = @("dist/PC-Manager-v$version-Setup-x86-x64.exe", "dist/PC-Manager-v$version-Portable-x86-x64.zip")
+          $assets += @("dist/PC-Manager-v$version-Setup-x64.exe", "dist/PC-Manager-v$version-Portable-x64.zip")
           if ($version -eq '0.7.15') {
             $assets += 'dist/PC-Manager-Cihaz-Izleme.png', 'dist/PC-Manager-Cihaz-Ekle.png'
           }
-          gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "PC Manager v$version" --notes "Windows x64 kurulum ve Portable paketleri. Kurulum imzasızdır ve .NET Framework 4.7.2 veya üstünü gerektirir." --latest=false
+          gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "PC Manager v$version" --notes "32 ve 64 bit Windows kurulum ve Portable paketleri. Kurulum imzasızdır ve .NET Framework 4.7.2 veya üstünü gerektirir." --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'GitHub release could not be published.' }
 
       - name: Güncelleyiciyi yayımlanan sürümle doğrula

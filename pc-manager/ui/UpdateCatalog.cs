@@ -47,14 +47,26 @@ namespace PCManager {
                 .Select(x=>x.Release).FirstOrDefault();
         }
         internal static bool IsCurrent(Version latest,Version current)=>latest<=ThreeParts(current);
-        internal static UpdatePackage Package(UpdateRelease release,bool installed){
+        internal static UpdatePackage Package(UpdateRelease release,bool installed)=>
+            Package(release,installed,Environment.Is64BitOperatingSystem);
+
+        internal static UpdatePackage Package(UpdateRelease release,bool installed,bool os64){
             var version=StableVersion(release?.tag_name);
             if(version==null||release.draft||release.prerelease)
                 throw new InvalidOperationException("GitHub sürümü kararlı PC Manager etiketi taşımıyor.");
-            string asset="PC-Manager-v"+version.ToString(3)+(installed?"-Setup-x64.exe":"-Portable-x64.zip");
-            var items=(release.assets??Array.Empty<UpdateAsset>()).Where(a=>a?.name==asset).ToArray();
+            string stem="PC-Manager-v"+version.ToString(3)+(installed?"-Setup-":"-Portable-");
+            string ext=installed?".exe":".zip";
+            string asset=stem+"x86-x64"+ext;
+            var assets=release.assets??Array.Empty<UpdateAsset>();
+            var items=assets.Where(a=>a?.name==asset).ToArray();
+            // Older releases were x64-only. Never offer one on a 32-bit OS.
+            if(items.Length==0&&os64){
+                asset=stem+"x64"+ext;
+                items=assets.Where(a=>a?.name==asset).ToArray();
+            }
             if(items.Length!=1||items[0].state!="uploaded")
-                throw new InvalidOperationException("Bu sürümün Windows x64 paketi henüz yayımlanmamış.");
+                throw new InvalidOperationException(os64?"Bu sürümün uygun Windows paketi bulunamadı.":
+                    "Bu sürümün 32 bit Windows paketi henüz yayımlanmamış.");
             var entry=items[0];
             var checksum=Digest.Match(entry.digest??"");
             if(!checksum.Success||entry.size<=0||entry.size>MaxPackageBytes)

@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Build x64 Portable
+      - name: Build x86/x64 Portable
         run: ./build.ps1
       - name: Verify installer builds with the same minimum
         run: |
@@ -40,6 +40,11 @@ jobs:
           path: pc-manager/PC-Manager-Olcum-Ornegi.png
           if-no-files-found: error
           retention-days: 7
+      - name: Verify the 32-bit WPF process on x64 Windows (WOW64)
+        run: |
+          dotnet build ui/PCManager.csproj -c Release -p:PlatformTarget=x86 -o dist/x86-smoke
+          if ($LASTEXITCODE -ne 0) { throw '32-bit app build failed.' }
+          ./tests/WindowsWorkspaceSmoke/Run.ps1 -Executable ./dist/x86-smoke/PCManager.exe -X86
       - name: Run measurement, transfer, and startup-independent tests
         run: |
           $PSNativeCommandUseErrorActionPreference = $false

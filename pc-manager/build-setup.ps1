@@ -1,14 +1,17 @@
 param(
     [string]$Payload = (Join-Path $PSScriptRoot 'portable'),
-    [string]$Output = (Join-Path $PSScriptRoot 'dist\PC-Manager-Setup-x64.exe'),
-    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version = '0.7.48',
+    [string]$Output = (Join-Path $PSScriptRoot 'dist\PC-Manager-Setup-x86-x64.exe'),
+    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version = '0.7.49',
     [string]$MakeNsis
 )
 $ErrorActionPreference = 'Stop'
 if (!$MakeNsis) {
     $cmd = Get-Command makensis.exe -ErrorAction SilentlyContinue
     if ($cmd) { $MakeNsis = $cmd.Source }
-    elseif (${env:ProgramFiles(x86)}) { $MakeNsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe' }
+    else {
+        $programs = if (${env:ProgramFiles(x86)}) { ${env:ProgramFiles(x86)} } else { $env:ProgramFiles }
+        if ($programs) { $MakeNsis = Join-Path $programs 'NSIS\makensis.exe' }
+    }
 }
 if (!$MakeNsis -or !(Test-Path -LiteralPath $MakeNsis -PathType Leaf)) {
     throw 'NSIS 3.x gerekli; makensis.exe konumunu -MakeNsis ile verebilirsin.'
