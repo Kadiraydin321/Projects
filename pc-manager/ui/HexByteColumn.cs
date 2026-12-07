@@ -15,7 +15,7 @@ namespace PCManager {
         readonly Action<HexRow,int> picked;
         internal HexByteColumn(string title,bool left,Action<HexRow,int> picked){
             this.left=left;this.picked=picked;
-            Header=title;MinWidth=360;CanUserSort=false;
+            Header=title;MinWidth=266;CanUserSort=false;
             Width=new DataGridLength(2,DataGridLengthUnitType.Star);
         }
         protected override FrameworkElement GenerateElement(DataGridCell cell,object item){
@@ -34,7 +34,7 @@ namespace PCManager {
             new PropertyMetadata(null,(owner,e)=>((HexByteText)owner).Paint(e.NewValue as HexRow)));
         internal HexByteText(bool left){
             this.left=left;
-            FontFamily=new FontFamily("Consolas");FontSize=12;
+            FontFamily=new FontFamily("Consolas");FontSize=11;
             Margin=new Thickness(4,2,4,2);TextTrimming=TextTrimming.CharacterEllipsis;
         }
         protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e){
@@ -52,14 +52,14 @@ namespace PCManager {
                 string text=run.Text;
                 for(int i=0;i<text.Length;i++){
                     // Separator spaces are not bytes; spaces on the ASCII line are.
-                    if(hex&&(start+i)%3==2)continue;
+                    if(hex&&(start+i)%5==4)continue;
                     var current=run.ContentStart.GetPositionAtOffset(i,LogicalDirection.Forward);
                     var next=run.ContentStart.GetPositionAtOffset(i+1,LogicalDirection.Backward);
                     if(current==null||next==null)continue;
                     Rect lead=current.GetCharacterRect(LogicalDirection.Forward);
                     Rect trail=next.GetCharacterRect(LogicalDirection.Backward);
                     if(!lead.IsEmpty&&!trail.IsEmpty&&point.X>=lead.X&&point.X<trail.X&&point.Y>=lead.Top&&point.Y<lead.Bottom)
-                        return hex?(start+i)/3:start+i;
+                        return hex?((start+i)/5)*2+((start+i)%5)/2:start+i;
                 }
                 start+=text.Length;
             }
@@ -85,7 +85,7 @@ namespace PCManager {
                         if(line==0){
                             int at=i*3;
                             text.Append(i<ascii.Length&&at+2<=bytes.Length?bytes.Substring(at,2):"--");
-                            if(i+1<mask.Length)text.Append(' ');
+                            if(i%2==1&&i+1<mask.Length)text.Append(' ');
                         }else text.Append(i<ascii.Length?ascii[i]:'–');
                     }
                     var run=new Run(text.ToString());

@@ -38,6 +38,7 @@ namespace PCManager {
         List<HexRow> hexRows=new List<HexRow>();
         string resultRootA,resultRootB, resultFileA,resultFileB;
         Button compareFolders,openPair,compareFiles,readHex,previousHex,nextHex,cancelFolders,cancelFiles;
+        Expander fileInputs;
         ComparisonEngine.FileResult compareFileResult;
         long pageStart, pageBytes;
         const int HexPageRows=512;
@@ -167,7 +168,8 @@ namespace PCManager {
             var form=new DockPanel{LastChildFill=false};
             var formScroll=new ScrollViewer{Content=form,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,MaxHeight=310};
-            DockPanel.SetDock(formScroll,Dock.Top);panel.Children.Add(formScroll);
+            fileInputs=new Expander{Header="Karşılaştırılacak dosyalar",Content=formScroll,IsExpanded=true};
+            DockPanel.SetDock(fileInputs,Dock.Top);panel.Children.Add(fileInputs);
             // Keep the results independently scrollable even on small windows.
             panel.SizeChanged+=(s,e)=>formScroll.MaxHeight=Math.Max(54,panel.ActualHeight*0.48);
             var guide=new StackPanel{Margin=new Thickness(0,0,0,12)};
@@ -183,8 +185,8 @@ namespace PCManager {
             var bp=Buttons();DockPanel.SetDock(bp,Dock.Top);form.Children.Add(bp);
             compareFiles=Add(bp,"İçeriği karşılaştır",async(s,e)=>await CompareFiles());
             cancelFiles=Add(bp,"İptal",(s,e)=>compareCancel?.Cancel());
-            DockPanel.SetDock(filesMsg,Dock.Top);form.Children.Add(filesMsg);
-            DockPanel.SetDock(beyondFallbackNotice,Dock.Top);form.Children.Add(beyondFallbackNotice);
+            DockPanel.SetDock(filesMsg,Dock.Top);panel.Children.Add(filesMsg);
+            DockPanel.SetDock(beyondFallbackNotice,Dock.Top);panel.Children.Add(beyondFallbackNotice);
             var metadata=new Expander{Header="Dosya bilgileri",Content=BuildFileMetadata(),IsExpanded=false,
                 Margin=new Thickness(0,1,0,5)};
             DockPanel.SetDock(metadata,Dock.Top);form.Children.Add(metadata);
@@ -215,7 +217,7 @@ namespace PCManager {
             hexForward=Add(hexNav,"Sonraki fark",async(s,e)=>await MoveHexDifference(true));
             hexLast=Add(hexNav,"Son farka git",async(s,e)=>{var result=compareFileResult;if(result!=null&&result.Last>=0)await RevealHex(result.Last);});
             hexNav.Children.Add(hexOnlyDiff);
-            hexBeyond=Add(hexNav,"Beyond Compare’da aç",async(s,e)=>await OpenHexBeyond());
+            hexBeyond=Add(hexBar,"Beyond Compare’da aç",async(s,e)=>await OpenHexBeyond());
             hexBeyond.ToolTip="Bu iki dosyayı Beyond Compare 3/4’ün salt okunur Hex Compare görünümünde aç.";
             DockPanel.SetDock(hexBeyondNotice,Dock.Top);hexPanel.Children.Add(hexBeyondNotice);
             DockPanel.SetDock(hexNavigationNotice,Dock.Top);hexPanel.Children.Add(hexNavigationNotice);
@@ -239,7 +241,7 @@ namespace PCManager {
             hexGrid.Columns.Add(new HexByteColumn("A · Hex / ASCII",true,SelectHexByte));
             hexGrid.Columns.Add(new HexByteColumn("B · Hex / ASCII",false,SelectHexByte));
             hexGrid.Columns.Add(CompareColumn("Fark", "DifferentCount",0.42,HexDifferenceCountStyle()));
-            hexGrid.Columns[0].MinWidth=98;hexGrid.Columns[3].MinWidth=57;
+            hexGrid.Columns[0].MinWidth=94;hexGrid.Columns[3].MinWidth=53;
             hexGrid.RowHeight=36;
             hexGrid.SelectionUnit=DataGridSelectionUnit.FullRow;
             hexGrid.SelectionChanged+=(s,e)=>{
@@ -437,6 +439,10 @@ namespace PCManager {
             if(compareCancel!=null)return;
             resultFileA=resultFileB=null;compareFileResult=null;pageStart=pageBytes=0;hexCursor=-1;
             hexNavigationNotice.Text=hexAddressNotice.Text=hexBeyondNotice.Text="";hexFallbackTried=false;
+            if(fileInputs!=null){
+                fileInputs.Header="Karşılaştırılacak dosyalar";
+                fileInputs.IsExpanded=true;
+            }
             diffRows.Clear();hexRows.Clear();FilterFile();
             filesMsg.Text=hexMsg.Text=beyondFallbackNotice.Text="";
             CompareButtons();
@@ -628,6 +634,11 @@ namespace PCManager {
                 filesMsg.Text=summary+"\nA: "+data.SizeA+" B · "+ComparisonEngine.FormatDate(data.StampA)+"     |     B: "+data.SizeB+
                     " B · "+ComparisonEngine.FormatDate(data.StampB)+textLimit;
                 viewTabs.SelectedIndex=bin||!data.TextAvailable?1:0;
+                if(viewTabs.SelectedIndex==1&&pageBytes>0){
+                    fileInputs.Header=new TextBlock{Text="Dosyaları değiştir · "+Path.GetFileName(left)+" / "+Path.GetFileName(right),TextTrimming=TextTrimming.CharacterEllipsis,
+                        ToolTip=Path.GetFileName(left)+" / "+Path.GetFileName(right)};
+                    fileInputs.IsExpanded=false;
+                }
                 FilterFile();
                 if(pageBytes>0)await LoadHex(0);
                 else hexMsg.Text="İki dosya da boş.";

@@ -198,6 +198,9 @@ internal static class Program {
         pending=(Task)compare.Invoke(screen,null);
         WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"binary byte comparison");pending.GetAwaiter().GetResult();
         var result=RequiredField(screenType,"compareFileResult").GetValue(screen);
+        Pump(screen.Dispatcher);
+        var inputs=(Expander)RequiredField(screenType,"fileInputs").GetValue(screen);
+        Expect(!inputs.IsExpanded&&hex.ActualHeight>=105,"File inputs must yield enough room to view the Hex grid.");
         Expect(views.SelectedIndex==1&&(long)RequiredField(result.GetType(),"Differences").GetValue(result)==5&&
             (long)RequiredField(result.GetType(),"DifferenceRuns").GetValue(result)==4,"Exact byte and range totals must appear.");
         var first=(Button)RequiredField(screenType,"hexFirst").GetValue(screen);
