@@ -124,7 +124,7 @@ namespace PCManager {
                 var x=serializer.Deserialize<Config>(File.ReadAllText(p))??new Config();
                 x.Devices=(x.Devices??new List<Device>()).Where(d=>d!=null && !string.IsNullOrEmpty(d.Address)).ToList();
                 x.DeviceTemplates=DevicePackage.NormalizeTemplates(x.DeviceTemplates);
-                foreach(var d in x.Devices){d.State="Ölçülmedi";d.Latency=null;d.Verification=null;}
+                foreach(var d in x.Devices){d.State="Ölçülmedi";d.Latency=null;d.ObservedMac=null;}
                 return x;
             } catch(Exception) {return new Config();}
         }

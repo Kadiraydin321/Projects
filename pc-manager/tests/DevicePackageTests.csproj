@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="DevicePackageTests.cs" />
+    <Compile Include="../ui/DeviceMac.cs" Link="DeviceMac.cs" />
     <Compile Include="../ui/DevicePackage.cs" Link="DevicePackage.cs" />
   </ItemGroup>
 </Project>

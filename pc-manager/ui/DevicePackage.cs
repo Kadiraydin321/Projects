@@ -41,24 +41,11 @@ namespace PCManager {
             for(int i=0;i<4;i++)if(!TryOctet(p[i],out p[i]))return false;
             address=string.Join(".",p);return true;
         }
-        static bool TryMac(string text,out string mac){
-            mac=(text??"").Trim();
-            if(mac.Length==0)return true;
-            if(mac.Length==17){
-                char sep=mac[2];
-                if(sep!=':'&&sep!='-')return false;
-                var groups=mac.Split(sep);
-                if(groups.Length!=6||groups.Any(g=>g.Length!=2))return false;
-                mac=string.Concat(groups);
-            }
-            if(mac.Length!=12||mac.Any(c=>!Uri.IsHexDigit(c)))return false;
-            mac=mac.ToUpperInvariant();return true;
-        }
         static bool ValidName(string name,int max)=>name.Length<=max&&!name.Any(c=>char.IsControl(c)||char.GetUnicodeCategory(c)==UnicodeCategory.Format);
         internal static bool TryDevice(string name,string rawAddress,string rawMac,out Device device,out string error){
             device=null;error=null;name=(name??"").Trim();
             if(!TryAddress(rawAddress,out string addr)){error="Geçerli bir IPv4 adresi girin.";return false;}
-            if(!TryMac(rawMac,out string mac)){error="Geçerli bir MAC adresi girin (ör. 00:11:22:33:44:55).";return false;}
+            if(!DeviceMac.Normalize(rawMac,out string mac)){error="Geçerli bir MAC adresi girin (ör. 00:11:22:33:44:55).";return false;}
             if(!ValidName(name,120)){error="Cihaz adı en fazla 120 karakter olmalı ve kontrol karakteri içermemeli.";return false;}
             device=new Device{Name=name.Length==0?addr:name,Address=addr,Mac=mac,State="Ölçülmedi",IsChecked=false};
             return true;

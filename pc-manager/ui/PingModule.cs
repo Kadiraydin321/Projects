@@ -14,7 +14,7 @@ using System.Windows.Media;
 namespace PCManager {
     sealed partial class Screen {
         readonly TextBox name=new TextBox(), address=new TextBox(), mac=new TextBox();
-        readonly DataGrid devices=Table(new[]{"Cihaz|Name","IPv4|Address","Beklenen MAC|Mac","Ping|State","Gecikme|Latency","MAC doğrulama|Verification","Son ölçüm|LastCheck"});
+        readonly DataGrid devices=Table(new[]{"Cihaz|Name","IPv4|Address","Beklenen MAC|ExpectedMacDisplay","Ping|State","Gecikme|Latency","Ağdaki MAC|ObservedMacDisplay","Son ölçüm|LastCheck"});
         readonly TextBox pingFilter=new TextBox{MinWidth=210};
         readonly TextBlock pingTotal=new TextBlock(),pingOnline=new TextBlock(),pingNoReply=new TextBlock(),pingPending=new TextBlock();
         readonly TextBlock pingVisibility=new TextBlock{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(10,0,0,0)};
@@ -97,8 +97,8 @@ namespace PCManager {
                 new Binding("IsChecked"){Mode=BindingMode.TwoWay,UpdateSourceTrigger=UpdateSourceTrigger.PropertyChanged});
             template.VisualTree=checkbox;
             devices.Columns.Insert(0,new DataGridTemplateColumn{Header="Seç",CellTemplate=template,Width=43});
-            devices.Columns[1].MinWidth=94;devices.Columns[2].MinWidth=89;devices.Columns[3].MinWidth=85;
-            devices.Columns[4].MinWidth=76;devices.Columns[5].MinWidth=68;devices.Columns[6].MinWidth=102;
+            devices.Columns[1].MinWidth=94;devices.Columns[2].MinWidth=89;devices.Columns[3].MinWidth=122;
+            devices.Columns[4].MinWidth=76;devices.Columns[5].MinWidth=68;devices.Columns[6].MinWidth=167;
             devices.Columns[7].Width=82;
             var row=new Style(typeof(DataGridRow));
             foreach(string measured in new[]{"Yanıt yok","Yanıt var"}){
@@ -144,7 +144,7 @@ namespace PCManager {
         }
         bool PingSearchMatch(object value){
             var d=value as Device;
-            return d!=null&&DeviceSearch.Matches(pingFilter.Text,d.Name,d.Address,d.Mac,d.State);
+            return d!=null&&DeviceSearch.Matches(pingFilter.Text,d.Name,d.Address,d.Mac,d.ExpectedMacDisplay,d.ObservedMac,d.ObservedMacDisplay,d.State);
         }
         void RefreshPingView(bool filter=true,bool configuration=true){
             if(pingDeviceView==null)return;
@@ -314,58 +314,66 @@ namespace PCManager {
             try{
                 await pingSlots.WaitAsync();slot=true;
                 if(!Ready())return null;
-                data=await PingPlatform.Check(d.Address,count,d.Mac,Ready);
+                data=await PingPlatform.Check(d.Address,count,Ready);
                 if(data==null||!Ready())return null;
                 oldState=d.State;wasVisible=PingSearchMatch(d);
-                d.State=data.Count==0?"Yanıt yok":"Yanıt var";
+                d.State=data.Count>0?"Yanıt var":data.Failed?"Ölçülemedi":"Yanıt yok";
                 d.Latency=data.Count==0?"—":string.Join(", ",data.Rtt)+" ms";
-                d.Verification=data.Mac;
+                d.ObservedMac=data.Mac;
             }catch(Exception){
                 if(!Ready())return null;
                 data=new PingCheck{Failed=true};oldState=d.State;wasVisible=PingSearchMatch(d);
-                d.State="Ölçülemedi";d.Latency="—";d.Verification="—";
+                d.State="Ölçülemedi";d.Latency="—";d.ObservedMac=null;
             }finally{
                 pingInProgress.Remove(d);
                 if(slot)pingSlots.Release();
             }
             if(Ready()){
                 d.LastCheck=DateTime.Now.ToString("HH:mm:ss",System.Globalization.CultureInfo.GetCultureInfo("tr-TR"));
-                if(oldState!=d.State)QueuePingView(wasVisible!=PingSearchMatch(d));
+                bool filterChanged=wasVisible!=PingSearchMatch(d);
+                if(oldState!=d.State||filterChanged)QueuePingView(filterChanged);
             }
             return data;
         }
     }
     sealed class PingCheck {
-        public List<long> Rtt=new List<long>(); public string Mac="—"; public int Count=>Rtt.Count;
+        public List<long> Rtt=new List<long>(); public string Mac; public int Count=>Rtt.Count;
         public int Attempted; public bool Failed;
     }
     static class PingPlatform {
         [DllImport("iphlpapi.dll",ExactSpelling=true)] static extern uint GetBestRoute(uint dest,uint source,[Out] uint[] row);
         [DllImport("iphlpapi.dll",ExactSpelling=true)] static extern uint SendARP(uint dest,uint source,[Out] byte[] mac,ref uint length);
-        public static async Task<PingCheck> Check(string target,int count,string mac,Func<bool> allow){
+        public static async Task<PingCheck> Check(string target,int count,Func<bool> allow){
             var ip=IPAddress.Parse(target);var result=new PingCheck();
             using(var p=new Ping()){
                 for(int i=0;i<count;i++){
                     // This continuation returns to the dispatcher; a Stop click invalidates
                     // permission before the next request. An already-sent packet cannot be recalled.
                     if(!allow())return null;
-                    var reply=await p.SendPingAsync(ip,900);
+                    PingReply reply;
+                    try{reply=await p.SendPingAsync(ip,900);}
+                    catch(PingException){result.Failed=true;break;}
                     if(!allow())return null;
                     result.Attempted++;
                     if(reply.Status==IPStatus.Success)result.Rtt.Add(reply.RoundtripTime);
                 }
             }
             if(!allow())return null;
-            if(!string.IsNullOrEmpty(mac))
-                result.Mac=result.Count==0?"Doğrulanamadı (ping yanıtı yok)":await Task.Run(()=>ReadMac(ip,mac));
-            return result;
+            // Resolve only the device's own on-link IPv4, even when ICMP is
+            // filtered. Never present a router's next-hop MAC as the device.
+            result.Mac=await Task.Run(()=>ReadMac(ip));
+            return allow()?result:null;
         }
-        static string ReadMac(IPAddress ip,string wanted){
-            var address=BitConverter.ToUInt32(ip.GetAddressBytes(),0);var route=new uint[14];var got=new byte[8];uint len=6;
-            if(GetBestRoute(address,0,route)!=0||(route[3]!=0&&route[3]!=address)||SendARP(address,0,got,ref len)!=0||len!=6)
-                return "Doğrulanamadı (yerel ağ dışında veya ARP yok)";
-            string x=BitConverter.ToString(got,0,6).Replace("-","");
-            return string.Equals(x,wanted,StringComparison.OrdinalIgnoreCase)?"Eşleşti":"Farklı: "+x;
+        static string ReadMac(IPAddress ip){
+            var bytes=ip.GetAddressBytes();
+            if(bytes.Length!=4||IPAddress.IsLoopback(ip)||bytes[0]==0||bytes[0]>=224)return null;
+            try{
+                var dest=BitConverter.ToUInt32(bytes,0);
+                var route=new uint[14];
+                if(GetBestRoute(dest,0,route)!=0||!DeviceMac.CanResolve(ip,route[5],route[4]))return null;
+                var got=new byte[8];uint length=(uint)got.Length;
+                return SendARP(dest,0,got,ref length)==0?DeviceMac.ReadBytes(got,length):null;
+            }catch(SystemException){return null;}
         }
     }
 }
