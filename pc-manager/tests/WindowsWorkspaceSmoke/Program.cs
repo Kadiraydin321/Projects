@@ -132,6 +132,7 @@ internal static class Program {
                 // pump otherwise resumes its async continuation on the pool.
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(screen.Dispatcher));
                 VerifyMeasurement(screen,screenType,tabs,open,screenshot,Path.GetDirectoryName(exe));
+                VerifyTouchstone(screen,screenType,tabs,open,Path.GetDirectoryName(exe));
             } finally { SynchronizationContext.SetSynchronizationContext(priorContext); }
             Expect(OriginalTabs.All(seen.Contains),"Missing built-in workspace(s): "+string.Join(", ",OriginalTabs.Where(x=>!seen.Contains(x))));
         } finally {
@@ -145,6 +146,56 @@ internal static class Program {
         yield return root;
         for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
             foreach(var child in Visuals(VisualTreeHelper.GetChild(root,i)))yield return child;
+    }
+
+    static void VerifyTouchstone(Window screen,Type screenType,TabControl tabs,MethodInfo open,string folder) {
+        open.Invoke(screen,new object[]{"touchstone"});Pump(screen.Dispatcher);
+        var page=(FrameworkElement)tabs.SelectedContent;
+        var import=(Func<string,Task>)RequiredField(screenType,"touchstoneImport").GetValue(screen);
+        Expect(import!=null,"Touchstone file-picker callback missing.");
+        string path=Path.Combine(folder,"Sentetik-iki-port.s2p");
+        // Touchstone 1.x pair order is S11, S21, S12, S22. Positive S21 tests gain.
+        File.WriteAllText(path,"# MHz S DB R 50\r\n1000 -12 10 3 20 -35 -30 -18 40\r\n1025 -11 11 6 30 -34 -31 -17 41\r\n");
+        var pending=import(path);
+        WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"two-port Touchstone import");
+        pending.GetAwaiter().GetResult();
+        var grid=Visuals(page).OfType<DataGrid>().Single();
+        var picker=Visuals(page).OfType<ComboBox>().Single(c=>
+            System.Windows.Automation.AutomationProperties.GetName(c)=="S parametresi");
+        var metric=Visuals(page).OfType<ComboBox>().Single(c=>
+            System.Windows.Automation.AutomationProperties.GetName(c)=="Grafik ölçüsü");
+        var chart=Visuals(page).Single(x=>x.GetType().Name=="TouchstoneChart");
+        string[] names={"S11","S21","S12","S22"}, magnitudes={"-12","3","-35","-18"}, phases={"10","20","-30","40"};
+        Expect(grid.Items.Count==2&&picker.Items.Count==4,"Two-port import must provide two samples and four parameters.");
+        for(int i=0;i<names.Length;i++){
+            picker.SelectedItem=picker.Items.Cast<object>().Single(item=>item.ToString()==names[i]);
+            Pump(screen.Dispatcher);
+            var row=grid.Items[0];
+            var actual=row.GetType();
+            Expect(Equals(actual.GetProperty("Magnitude",Instance).GetValue(row,null),magnitudes[i])&&
+                Equals(actual.GetProperty("Phase",Instance).GetValue(row,null),phases[i]),names[i]+" magnitude/phase mapping is wrong.");
+            Expect(Equals(grid.Columns[1].Header,names[i]+" (dB)")&&
+                System.Windows.Automation.AutomationProperties.GetName(chart).StartsWith(names[i]+" ",StringComparison.Ordinal),
+                names[i]+" must be used by both table and native plot.");
+            var mode=i==0||i==3?Visibility.Visible:Visibility.Collapsed;
+            Expect(grid.Columns[3].Visibility==mode&&grid.Columns[4].Visibility==mode,
+                "VSWR and return loss controls are reflection-only.");
+        }
+        metric.SelectedIndex=1;Pump(screen.Dispatcher);
+        Expect(System.Windows.Automation.AutomationProperties.GetName(chart)=="S22 faz grafiği","Phase selection must update the native plot.");
+        var view=(FrameworkElement)chart;
+        view.UpdateLayout();Pump(screen.Dispatcher);
+        var render=new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth),(int)Math.Ceiling(view.ActualHeight),96,96,PixelFormats.Pbgra32);
+        render.Render(view);
+
+        string prior=Path.Combine(folder,"Sentetik-tek-port.s1p");
+        File.WriteAllText(prior,"# MHz S DB R 50\r\n1000 -10 0\r\n1025 -11 0\r\n");
+        pending=import(prior);
+        WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"single-port compatibility");
+        pending.GetAwaiter().GetResult();
+        Expect(picker.Items.Count==1&&picker.SelectedItem.ToString()=="S11"&&grid.Items.Count==2,
+            "The single-port S11 reader must still work.");
+        Console.WriteLine("PASS Touchstone import and native S11, S21, S12, S22 magnitude/phase plots; .s1p remains compatible");
     }
 
     static void VerifyMeasurement(Window screen,Type screenType,TabControl tabs,MethodInfo open,string screenshot,string folder) {

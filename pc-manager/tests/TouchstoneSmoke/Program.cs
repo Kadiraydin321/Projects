@@ -25,6 +25,38 @@ static class Program {
             "#\n1 0 0\n.7 0 0","#\n1 0 0\n-2 0 0","# GHz Y RI R 50\n1 0 0","# R 0\n1 0 0","# R\n1 0 0",
             "[Version] 2.0\n#\n1 0 0","#\n1 1,2 0","# MHz kHz\n1 0 0","#\n1e308 0 0","#\n!" + new string('X',16385),"#\n! empty"})
             Check(Bad(invalid),"malformed record rejected");
+        var two=TouchstoneReader.Parse(new StringReader("# GHz S DB R 50 75\n1 -10 12 20 -47 -4 77 -30 -151\n2 -11 0 23 0 -3 0 -22 0"),ports:2);
+        Check(two.Ports==2&&two.Ohms==50&&two.Port2Ohms==75&&two.Points[0].Hz==1e9,"two ports and distinct references");
+        var parameters=new[]{TouchstoneReader.Parameter.S11,TouchstoneReader.Parameter.S21,TouchstoneReader.Parameter.S12,TouchstoneReader.Parameter.S22};
+        Check(parameters.Select(p=>two.Points[0].At(p).Db).SequenceEqual(new[]{-10d,20d,-4d,-30d}),"standard S11/S21/S12/S22 order preserves positive transmission");
+        Check(parameters.Select(p=>two.Points[0].At(p).Phase).SequenceEqual(new[]{12d,-47d,77d,-151d}),"phase retained for all four parameters");
+        Check(two.Lowest(TouchstoneReader.Parameter.S21).Hz==1e9&&two.Highest(TouchstoneReader.Parameter.S21).Hz==2e9&&
+            Near(two.Points[0].At(TouchstoneReader.Parameter.S22).ReturnLoss,30)&&TouchstoneReader.Reflection(TouchstoneReader.Parameter.S22)&&
+            !TouchstoneReader.Reflection(TouchstoneReader.Parameter.S21),"selected parameter extrema and reflection semantics");
+        two=TouchstoneReader.Parse(new StringReader("# kHz S MA R 75\n10 0.5 -30 2 390 .2 100 1 25"),ports:2);
+        Check(two.Port2Ohms==75&&two.Points[0].Hz==10000&&Near(two.Points[0].At(TouchstoneReader.Parameter.S21).Db,6.020599913)&&
+            two.Points[0].At(TouchstoneReader.Parameter.S21).Phase==390,"MA conversion keeps positive gain and unwrapped phase");
+        two=TouchstoneReader.Parse(new StringReader("# MHz S RI\n10 .5 .5 0 -2 -3 0 0 0\n5 .7 .6 60 .4\n9 .8 .4 20 .4"),ports:2);
+        Check(two.NoiseRows==2&&two.Points.Count==1&&Near(two.Points[0].At(TouchstoneReader.Parameter.S11).Phase,45)&&
+            Near(two.Points[0].At(TouchstoneReader.Parameter.S21).Phase,-90)&&Near(two.Points[0].At(TouchstoneReader.Parameter.S12).Phase,180)&&
+            double.IsNaN(two.Points[0].At(TouchstoneReader.Parameter.S22).Phase),"RI conversion, undefined zero phase, ignored legacy noise block");
+        two=TouchstoneReader.Parse(new StringReader("# Hz S RI\n1 1.7e308 1.7e308 0 0 0 0 0 0"),ports:2);
+        Check(two.Points[0].S11>6000&&!double.IsInfinity(two.Points[0].S11),"RI hypot avoids overflow for large finite values");
+        foreach(var invalid in new[]{"#\n1 0 0","#\n1 0 0 0 0 0 0 0","#\n1 0 0 0 0 0 0 0 0 0",
+            "#\n1 0 0 0 0 0 0 0 0\n2 0 0 0 0","# MHz S RI R 50 -2\n1 0 0 0 0 0 0 0 0",
+            "#\n1 0 0 0 0 0 0 0 0\n0 0 0 0 0\n2 0 0 0 0 0 0 0 0","[Version] 2.0\n#\n1 0 0 0 0 0 0 0 0"}){
+            bool rejected=false;
+            try{TouchstoneReader.Parse(new StringReader(invalid),ports:2);}catch(InvalidDataException){rejected=true;}
+            Check(rejected,"malformed/unsupported two-port rejected");
+        }
+        two=TouchstoneReader.Parse(new StringReader("# Hz S DB\n0 -20 0 0 0 -1 0 -20 0\n1 -99 0 40 -80 -1 0 -20 0\n2 -20 0 -5 80 -1 0 -20 0\n3 -20 0 0 0 -1 0 -20 0"),ports:2);
+        Check(TouchstoneReader.Envelope(two.Points,1,TouchstoneReader.Parameter.S21).SequenceEqual(new[]{0,1,2,3})&&
+            TouchstoneReader.Envelope(two.Points,1,TouchstoneReader.Parameter.S21,true).SequenceEqual(new[]{0,1,2,3}),"envelope retains selected magnitude and phase extrema");
+        string path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".S2P");
+        try{
+            File.WriteAllText(path,"# Hz S DB\n1 -10 0 12 0 -30 0 -15 0");
+            Check(TouchstoneReader.Read(path,CancellationToken.None).Points[0].At(TouchstoneReader.Parameter.S21).Db==12,"file import detects .S2P extension");
+        }finally{File.Delete(path);}
         var many=new StringBuilder("# Hz S DB\n");
         for(int i=0;i<100000;i++)many.Append(i).Append(" -23 0\n");
         read=Read(many.ToString());

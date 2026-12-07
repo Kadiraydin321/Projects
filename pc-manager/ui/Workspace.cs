@@ -103,7 +103,7 @@ namespace PCManager {
             RegisterModule(new WorkspaceModule("scpi","Keysight simülatörü","Modeli seç, yerelde başlat ve VISA adresini kopyala.",BuildScpi,LoadScpi,LoadScpi));
             RegisterModule(new WorkspaceModule("measurement","Ölçüm grafiği","Excel’den PA 1 ve PA 2 verilerini aç, dinamik alana göre görüntüle.",BuildMeasurement));
             RegisterModule(new WorkspaceModule("rf-calculator","RF hesaplayıcı","Güç, VSWR ve kablo gecikmesini çevrimdışı hesapla.",BuildRfCalculator));
-            RegisterModule(new WorkspaceModule("touchstone","Touchstone S11","Tek portlu .s1p ölçümlerini incele.",BuildTouchstone));
+            RegisterModule(new WorkspaceModule("touchstone","Touchstone","Tek veya iki portlu ölçüm dosyalarını aç ve S-parametrelerini çiz.",BuildTouchstone));
             RegisterModule(new WorkspaceModule("compare","Karşılaştırma","İki dosyayı veya klasörü seç ya da sürükleyip bırak.",BuildComparison));
             RegisterModule(new WorkspaceModule("lan-share","Ağ paylaşımı","Dosyayı seç, yakındaki bilgisayara gönder.",BuildLanShare,RefreshLanOnOpen));
         }

@@ -1,4 +1,6 @@
-# PC Manager v0.7.35
+# PC Manager v0.7.36
+
+Touchstone: .s1p ve .s2p dosyalarında S11, S21, S12 ve S22 için büyüklük/faz grafikleri. S11/S22 için ayrıca VSWR ve geri dönüş kaybı.
 
 Ölçüm grafiğinde frekansı MHz olarak yazıp Enter’a bas. İlk altı eşleşme tıklanabilir; Tüm frekanslar düğmesi filtreyi kaldırır.
 
@@ -25,7 +27,7 @@ Arka plan yenilemeleri, cihaz izleme, USB listesi, Keysight mesajları ve ağ ak
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.35-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.36-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
@@ -41,7 +43,7 @@ Arka plan yenilemeleri, cihaz izleme, USB listesi, Keysight mesajları ve ağ ak
 | **Keysight simülatörü** | 85 model/seri seçeneği arasından cihazını seç. En fazla 10 kayıt/çalışan cihaz; tüm yeni başlatmalar yereldir ve boş port otomatik atanır. VISA kopyalama, *IDN? testi ve mesaj takibi var. Sunucular pencere kapanınca devam eder; oturum kapanışı veya yeniden başlatmadan sonra yeniden başlatılmaları gerekir. |
 | **Ölçüm grafiği** | .xlsx dosyasını çevrimdışı açar. İlk satır başlıktır: F frekans (MHz), G Pulse Width, I PRI, J PA 1, K PA 2, V dinamik alan. Frekansları 25 MHz adımına yuvarlar. **Tüm frekanslar** PA görünümünde aynı MHz’deki tekrarlar aynı yatay konumda kalır; her tekrar kendi düz bağlantı çizgisinde devam eder. İlk tekrar sonraki frekansın ilk tekrarıyla, ikinci tekrar ikinciyle eşleşir. Araya basamak eklenmez; frekans aralığı Excel’deki ölçümlere göre ayarlanır. En sık görülen tekrar sayısı beklenen sayı kabul edilir (eşitlikte küçük sayı). Eksik tekrar aynı frekanstaki ölçümlerin ortalamasıyla, tek bir eksik frekans da ölçülmüş iki komşusunun ortalamasıyla tahmin edilir. Mor elmas tahmini gösterir, üzerine gelince sayısı görülür; gerçek ve fazla ölçümler silinmez. Bir frekans seçilince aynı frekanstaki bütün satırlar Excel’deki ölçüm sırasına göre çizilir; ortalama alınmaz ve tekrarlar silinmez. aynı PA grafiğinde dinamik alanları ve PA 1/PA 2 çizgilerini ayrı ayrı seçebilirsin. **Darbe ölçümleri**, seçili alanlar için Pulse Width ve PRI değerlerini iki ayrı grafikte gösterir. PA grafiğinin Y ekseni seçili çizgilerin uç değerlerinin her iki yanında 2 birim boşluk bırakır. **Test ayarları** kartı seçili frekansta uygulanan frekans (B), genlik (C), Pulse Width (D) ve PRI (E) değerlerini ayrıca gösterir. Aynı değer bir kez görünür; değerler farklıysa kart bunu belirtir. Excel değiştirilmez. |
 | **RF hesaplayıcı** | dBm, W ve RMS gerilim; VSWR, S11 ve geri dönüş kaybı; kablo gecikmesi ve uzunluğu. Çevrimdışıdır, cihaza komut göndermez. |
-| **Touchstone S11** | Tek portlu Touchstone 1.x `.s1p` dosyasında S11, geri dönüş kaybı ve VSWR. Grafikten veya frekans kutusundan en yakın gerçek ölçüm satırına gidilir. |
+| **Touchstone** | Touchstone 1.x `.s1p` ve `.s2p` için S11/S21/S12/S22, büyüklük ve faz. VSWR ve geri dönüş kaybı yalnız S11/S22’de. Grafikten veya frekans kutusundan en yakın gerçek ölçüme gidilir. |
 | **Karşılaştırma** | Klasör görünümünde tarih biçimi **gg.aa.yyyy - ss:dd**. Eşleşen bir dosya çifti seçilip tablo üstündeki düğmeyle Beyond Compare 4/3 açılır; bulunamazsa iç karşılaştırıcı kullanılır. İç araçta eşit satırlar da gösterilir, yalnızca farklara odaklanmak isteğe bağlıdır. Dosyaların kendisi değiştirilmez. |
 | **Ağ paylaşımı** | Aynı yerel IPv4 ağında yayını açık PC Manager ve LocalSend alıcılarını bulur. Dosya gönderimi şifreli ve alıcı onaylıdır; uzak bilgisayarda dosya tarama veya otomatik kabul yoktur. |
 

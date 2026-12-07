@@ -8,25 +8,59 @@ namespace PCManager {
     internal static class TouchstoneReader {
         internal const int MaxPoints=100000;
         internal const int MaxBytes=16*1024*1024;
+        // Legacy Touchstone order: S11, S21, S12, S22 (IBIS §1-port and 2-port networks).
+        internal enum Parameter { S11,S21,S12,S22 }
+        internal static bool Reflection(Parameter parameter)=>parameter==Parameter.S11||parameter==Parameter.S22;
+        internal struct Value {
+            internal readonly double Db,Phase;
+            internal double ReturnLoss=>-Db;
+            internal double Vswr {
+                get {
+                    if(Db>0)return double.NaN;
+                    double magnitude=Math.Pow(10,Db/20);
+                    return magnitude==1?double.PositiveInfinity:(1+magnitude)/(1-magnitude);
+                }
+            }
+            internal Value(double db,double phase){Db=db;Phase=phase;}
+        }
         internal sealed class Point {
-            internal readonly double Hz, S11, Vswr;
-            internal double ReturnLoss=>-S11;
-            internal Point(double hz,double db,double magnitude){
-                Hz=hz;S11=db;
-                Vswr=magnitude<1?(1+magnitude)/(1-magnitude):
-                    magnitude==1?double.PositiveInfinity:double.NaN;
+            internal readonly double Hz;
+            readonly Value s11,s21,s12,s22;
+            internal double S11=>s11.Db;
+            internal double ReturnLoss=>s11.ReturnLoss;
+            internal double Vswr=>s11.Vswr;
+            internal Point(double hz,Value s11,Value s21,Value s12,Value s22){
+                Hz=hz;this.s11=s11;this.s21=s21;this.s12=s12;this.s22=s22;
+            }
+            internal Value At(Parameter parameter){
+                switch(parameter){
+                    case Parameter.S11:return s11;
+                    case Parameter.S21:return s21;
+                    case Parameter.S12:return s12;
+                    case Parameter.S22:return s22;
+                    default:throw new ArgumentOutOfRangeException(nameof(parameter));
+                }
             }
         }
         internal sealed class Sweep {
-            internal readonly double Ohms;
+            internal readonly double Ohms,Port2Ohms;
+            internal readonly int Ports,NoiseRows;
             internal readonly IReadOnlyList<Point> Points;
-            internal readonly Point Best,Worst;
-            internal Sweep(double ohms,List<Point> points){
-                Ohms=ohms;Points=points.AsReadOnly();
-                Best=Worst=points[0];
-                foreach(var point in points){
-                    if(point.S11<Best.S11)Best=point;
-                    if(point.S11>Worst.S11)Worst=point;
+            readonly Point[] best=new Point[4],worst=new Point[4];
+            internal Point Best=>best[0];
+            internal Point Worst=>worst[0];
+            internal Point Lowest(Parameter parameter)=>best[(int)parameter];
+            internal Point Highest(Parameter parameter)=>worst[(int)parameter];
+            internal Sweep(double ohms,double port2Ohms,int ports,int noiseRows,List<Point> points){
+                Ohms=ohms;Port2Ohms=port2Ohms;Ports=ports;NoiseRows=noiseRows;Points=points.AsReadOnly();
+                int count=ports==1?1:4;
+                for(int i=0;i<count;i++){
+                    var parameter=(Parameter)i;best[i]=worst[i]=points[0];
+                    foreach(var point in points){
+                        double db=point.At(parameter).Db;
+                        if(db<best[i].At(parameter).Db)best[i]=point;
+                        if(db>worst[i].At(parameter).Db)worst[i]=point;
+                    }
                 }
             }
             internal int Nearest(double hz){
@@ -38,7 +72,7 @@ namespace PCManager {
         }
         // Keep the first, last and both extrema in every screen column. Output
         // indices remain in measurement order; no frequency or value is averaged.
-        internal static IReadOnlyList<int> Envelope(IReadOnlyList<Point> points,int columns){
+        internal static IReadOnlyList<int> Envelope(IReadOnlyList<Point> points,int columns,Parameter parameter=Parameter.S11,bool phase=false){
             int n=points.Count;columns=Math.Max(1,Math.Min(columns,4096));
             var kept=new List<int>(Math.Min(n,columns*4));
             if(n==0)return kept;
@@ -52,42 +86,52 @@ namespace PCManager {
                 if(max>first&&max<last&&max!=min)kept.Add(max);
                 if(last>first)kept.Add(last);
             }
+            double Y(int index){var v=points[index].At(parameter);return phase?v.Phase:v.Db;}
             int pixel=Bucket(0);
             for(int i=1;i<n;i++){
                 int next=Bucket(i);
                 if(next!=pixel){Flush(i-1);first=min=max=i;pixel=next;}
                 else{
-                    if(points[i].S11<points[min].S11)min=i;
-                    if(points[i].S11>points[max].S11)max=i;
+                    if(!double.IsNaN(Y(i))&&(double.IsNaN(Y(min))||Y(i)<Y(min)))min=i;
+                    if(!double.IsNaN(Y(i))&&(double.IsNaN(Y(max))||Y(i)>Y(max)))max=i;
                 }
             }
             Flush(n-1);
             return kept;
         }
         internal static Sweep Read(string path,CancellationToken cancel){
+            string extension=Path.GetExtension(path);
+            int ports=string.Equals(extension,".s1p",StringComparison.OrdinalIgnoreCase)?1:
+                string.Equals(extension,".s2p",StringComparison.OrdinalIgnoreCase)?2:0;
+            if(ports==0)throw new InvalidDataException("Bir .s1p veya .s2p dosyası seç.");
             using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,16384,FileOptions.SequentialScan)){
                 if(stream.Length>MaxBytes)throw new InvalidDataException("Dosya 16 MB sınırını aşıyor.");
-                using(var reader=new StreamReader(stream))return Parse(reader,cancel);
+                using(var reader=new StreamReader(stream))return Parse(reader,cancel,ports);
             }
         }
         static InvalidDataException Error(int line,string issue)=>new InvalidDataException("Satır "+line+": "+issue);
         static bool TryNumber(string token,out double value)=>double.TryParse(token,NumberStyles.Float,
             CultureInfo.InvariantCulture,out value)&&Finite(value);
         static bool Finite(double value)=>!double.IsInfinity(value)&&!double.IsNaN(value);
-        static double Magnitude(double a,double b){
-            a=Math.Abs(a);b=Math.Abs(b);
-            double scale=Math.Max(a,b);
-            if(scale==0)return 0;
-            double ratio=Math.Min(a,b)/scale;
-            return scale*Math.Sqrt(1+ratio*ratio);
+        static Value Decode(double a,double b,string mode,int line){
+            if(mode=="DB")return new Value(a,b);
+            if(mode=="MA"){
+                if(a<0)throw Error(line,"S-parametresi büyüklüğü negatif olamaz.");
+                return new Value(a==0?double.NegativeInfinity:20*Math.Log10(a),b);
+            }
+            double scale=Math.Max(Math.Abs(a),Math.Abs(b));
+            if(scale==0)return new Value(double.NegativeInfinity,double.NaN);
+            var ratio=Math.Min(Math.Abs(a),Math.Abs(b))/scale;
+            // Compute dB in the logarithmic domain without overflowing hypot(a,b).
+            return new Value(20*Math.Log10(scale)+10*Math.Log10(1+ratio*ratio),Math.Atan2(b,a)*(180/Math.PI));
         }
-        // IBIS Touchstone 1.x single-port: one frequency and one complex value per row.
-        internal static Sweep Parse(TextReader reader,CancellationToken cancel=default(CancellationToken)){
+        internal static Sweep Parse(TextReader reader,CancellationToken cancel=default(CancellationToken),int ports=1){
+            if(ports!=1&&ports!=2)throw new ArgumentOutOfRangeException(nameof(ports));
             var points=new List<Point>();
             bool options=false;
-            int line=0;
+            int line=0,noiseRows=0;
             long chars=0;
-            double unit=1e9,ohms=50;
+            double unit=1e9,ohms=50,port2Ohms=50,lastNoise=-1;
             string mode="MA",row;
             while((row=reader.ReadLine())!=null){
                 cancel.ThrowIfCancellationRequested();
@@ -97,7 +141,7 @@ namespace PCManager {
                 if(comment>=0)row=row.Substring(0,comment);
                 row=row.Trim();
                 if(row.Length==0)continue;
-                if(row[0]=='[')throw Error(line,"Bu araç yalnızca Touchstone 1.x tek portlu S11 (.s1p) dosyalarını okur.");
+                if(row[0]=='[')throw Error(line,"Yalnız Touchstone 1.x .s1p ve .s2p desteklenir; anahtar sözcüklü Touchstone 2.x dosyaları desteklenmez.");
                 if(row[0]=='#'){
                     if(options)continue; // IBIS: additional option lines are ignored.
                     var tokens=row.Substring(1).Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
@@ -117,7 +161,12 @@ namespace PCManager {
                             case "R":
                                 if(seenOhms||++i==tokens.Length||!TryNumber(tokens[i],out ohms)||ohms<=0)
                                     throw Error(line,"Referans direnci pozitif bir sayı olmalı.");
-                                seenOhms=true;break;
+                                seenOhms=true;port2Ohms=ohms;
+                                if(ports==2&&i+1<tokens.Length&&TryNumber(tokens[i+1],out double reference2)){
+                                    if(reference2<=0)throw Error(line,"İkinci portun referans direnci de pozitif olmalı.");
+                                    ++i;port2Ohms=reference2;
+                                }
+                                break;
                             default:throw Error(line,"Seçenek satırı desteklenmiyor. S-parametresi ve RI, MA veya DB kullan.");
                         }
                     }
@@ -125,24 +174,36 @@ namespace PCManager {
                 }
                 if(!options)throw Error(line,"Ölçümlerden önce # seçenek satırı bulunmalı.");
                 var fields=row.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
-                if(fields.Length!=3||!TryNumber(fields[0],out double f)||!TryNumber(fields[1],out double a)||!TryNumber(fields[2],out double b))
-                    throw Error(line,"Bir frekans ve iki ölçüm değeri bekleniyor. Ondalık ayırıcı olarak nokta kullan.");
+                if(ports==2&&fields.Length==5&&points.Count>0){
+                    double noiseHz=0;
+                    if(!TryNumber(fields[0],out double noise)||!Finite(noiseHz=noise*unit)||noise<0||
+                        (noiseRows==0?noiseHz>points[points.Count-1].Hz:noiseHz<=lastNoise))
+                        throw Error(line,"Gürültü bloğundaki frekans sırası geçersiz.");
+                    for(int i=1;i<fields.Length;i++)
+                        if(!TryNumber(fields[i],out _))throw Error(line,"Gürültü bloğunda geçersiz değer var.");
+                    lastNoise=noiseHz;noiseRows++;continue;
+                }
+                if(noiseRows>0)throw Error(line,"Gürültü bloğundan sonra S-parametresi verisi bulunamaz.");
+                if(fields.Length!=(ports==1?3:9)||!TryNumber(fields[0],out double f))
+                    throw Error(line,ports==1?"Bir frekans ve iki S11 değeri bekleniyor.":
+                        "Bir frekans ve S11, S21, S12, S22 için dört değer çifti bekleniyor.");
                 double hz=f*unit;
                 if(f<0||!Finite(hz)||(points.Count>0&&hz<=points[points.Count-1].Hz))
                     throw Error(line,"Frekanslar sıfır veya pozitif olmalı ve kesin artan sırada bulunmalı.");
-                double magnitude,db;
-                if(mode=="DB"){db=a;magnitude=Math.Pow(10,db/20);}
-                else{
-                    magnitude=mode=="RI"?Magnitude(a,b):a;
-                    if(magnitude<0||!Finite(magnitude))throw Error(line,"Yansıma büyüklüğü geçersiz.");
-                    db=magnitude==0?double.NegativeInfinity:20*Math.Log10(magnitude);
+                if(points.Count>=MaxPoints)throw Error(line,"100.000 nokta sınırı aşıldı.");
+                Value ReadPair(int index){
+                    if(!TryNumber(fields[index],out double a)||!TryNumber(fields[index+1],out double b))
+                        throw Error(line,"Ölçüm değeri geçersiz. Ondalık ayırıcı olarak nokta kullan.");
+                    return Decode(a,b,mode,line);
                 }
-                if(!Finite(magnitude)||points.Count>=MaxPoints)throw Error(line,"Ölçüm aralığı veya 100.000 nokta sınırı aşıldı.");
-                points.Add(new Point(hz,db,magnitude));
+                var s11=ReadPair(1);
+                var missing=new Value(double.NaN,double.NaN);
+                points.Add(ports==1?new Point(hz,s11,missing,missing,missing):
+                    new Point(hz,s11,ReadPair(3),ReadPair(5),ReadPair(7)));
             }
             cancel.ThrowIfCancellationRequested();
-            if(points.Count==0)throw new InvalidDataException("Dosyada S11 ölçümü bulunamadı.");
-            return new Sweep(ohms,points);
+            if(points.Count==0)throw new InvalidDataException("Dosyada S-parametresi ölçümü bulunamadı.");
+            return new Sweep(ohms,port2Ohms,ports,noiseRows,points);
         }
     }
 }
