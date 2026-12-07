@@ -134,6 +134,7 @@ internal static class Program {
                 // pump otherwise resumes its async continuation on the pool.
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(screen.Dispatcher));
                 VerifyMeasurement(screen,screenType,tabs,open,screenshot,Path.GetDirectoryName(exe));
+                VerifyLargeMeasurement(screen,screenType,tabs,Path.GetDirectoryName(exe));
                 VerifyTouchstone(screen,screenType,tabs,open,Path.GetDirectoryName(exe));
                 VerifyCableLoss(screen,screenType,tabs,open,Path.GetDirectoryName(exe));
                 VerifyDeviceMac(screen,tabs,open);
@@ -369,6 +370,55 @@ internal static class Program {
         Console.WriteLine("PASS measurement import, exact PA and applied values, full sweep, Pulse Width and PRI, preserved chart on rejected file");
     }
 
+    // Keep the small screenshot fixture separate from this bench-scale test.
+    static void VerifyLargeMeasurement(Window screen,Type screenType,TabControl tabs,string folder) {
+        const int repeats=120, frequencies=121;
+        var page=(FrameworkElement)tabs.SelectedContent;
+        string path=Path.Combine(folder,"Sentetik-buyuk-olcum.xlsx");
+        CreateWorkbook(path,repeats);
+        var chart=Visuals(page).First(x=>x.GetType().Name=="MeasurementChart");
+        var drawing=RequiredField(chart.GetType(),"frameDrawing");
+        var pa=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"PA karşılaştırması"));
+        var all=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"Tüm frekanslar"));
+        var freq=Visuals(page).OfType<TextBox>().Single(c=>
+            System.Windows.Automation.AutomationProperties.GetName(c)=="Frekans (MHz)");
+        var go=Visuals(page).OfType<Button>().Single(b=>
+            System.Windows.Automation.AutomationProperties.GetName(b)=="Yazılan frekansa git");
+        pa.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(screen.Dispatcher);
+        var import=(Func<string,Task>)RequiredField(screenType,"measurementImport").GetValue(screen);
+        var clock=Stopwatch.StartNew();
+        Task pending=import(path);
+        WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"bench Excel import");
+        pending.GetAwaiter().GetResult();
+        long imported=clock.ElapsedMilliseconds;
+        var timings=new List<long>();
+        for(int trial=0;trial<4;trial++){
+            object prior=Data(chart);
+            clock.Restart();
+            all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            // frameDrawing is populated by OnRender, not by the data preparation task.
+            WaitFor(screen.Dispatcher,()=>!ReferenceEquals(prior,Data(chart))&&drawing.GetValue(chart)!=null&&
+                Series(chart).Count==2&&RequiredField(Series(chart)[0].GetType(),"Sweep").GetValue(Series(chart)[0])!=null,
+                "bench full sweep through WPF render");
+            timings.Add(clock.ElapsedMilliseconds);
+            foreach(var series in Series(chart)){
+                var sweep=RequiredField(series.GetType(),"Sweep").GetValue(series);
+                var tracks=(Array)RequiredField(sweep.GetType(),"Tracks").GetValue(sweep);
+                Expect(tracks.Length==repeats&&tracks.Cast<Array>().All(t=>t.Length==frequencies-1),
+                    "The large native plot did not retain all 120 tracks for a PA channel.");
+            }
+            prior=Data(chart);
+            freq.Text="1000";
+            go.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            WaitFor(screen.Dispatcher,()=>!ReferenceEquals(prior,Data(chart))&&drawing.GetValue(chart)!=null&&
+                Series(chart).Count==2&&RequiredField(Series(chart)[0].GetType(),"Sweep").GetValue(Series(chart)[0])==null,
+                "bench return to one frequency");
+        }
+        Console.WriteLine("PASS native PA benchmark {0} rows: import {1} ms; first sweep {2} ms; warm sweeps {3} ms",
+            repeats*frequencies,imported,timings[0],string.Join(", ",timings.Skip(1)));
+    }
+
     static object Data(DependencyObject chart){return RequiredField(chart.GetType(),"data").GetValue(chart);}
     static IList Series(DependencyObject chart){
         object frame=Data(chart);return (IList)RequiredField(frame.GetType(),"Series").GetValue(frame);
@@ -428,7 +478,7 @@ internal static class Program {
     static void ZipText(ZipArchive zip,string name,string value){
         using(var writer=new StreamWriter(zip.CreateEntry(name).Open(),new UTF8Encoding(false)))writer.Write(value);
     }
-    static void CreateWorkbook(string path){
+    static void CreateWorkbook(string path,int repeats=2){
         using(var fs=File.Create(path))
         using(var zip=new ZipArchive(fs,ZipArchiveMode.Create)){
             ZipText(zip,"[Content_Types].xml","<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'><Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/><Override PartName='/xl/workbook.xml' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml'/><Override PartName='/xl/worksheets/sheet1.xml' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml'/></Types>");
@@ -444,7 +494,7 @@ internal static class Program {
             for(int i=0;i<columns.Length;i++)xml.Append(Cell(columns[i],1,headings[i],true));
             xml.Append("</row>");
             int row=1;
-            for(int frequency=1000;frequency<=4000;frequency+=25)for(int repeat=0;repeat<2;repeat++){
+            for(int frequency=1000;frequency<=4000;frequency+=25)for(int repeat=0;repeat<repeats;repeat++){
                 row++;int bin=(frequency-1000)/25;
                 xml.Append("<row r='").Append(row).Append("'>");
                 string[] values={Number(frequency),"-12","2.5","200",Number(frequency-0.02),
