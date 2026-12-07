@@ -15,6 +15,7 @@ using Channel=PCManager.MeasurementPlotData.Channel;
 namespace PCManager {
     sealed partial class Screen {
         Func<string,Task> measurementImport;
+        Func<string,Task<bool>> measurementExport;
         UIElement BuildMeasurement(){
             var root=new Grid{Margin=new Thickness(14,8,14,12)};
             root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
@@ -28,6 +29,11 @@ namespace PCManager {
             var pulseView=new Button{Content="Darbe ölçümleri",IsEnabled=false,Margin=new Thickness(0,0,6,6)};
             bar.Children.Add(paView);bar.Children.Add(pulseView);
             var frequencyPicker=new MeasurementFrequencyPicker(bar,controls);
+            var export=new Button{Content="PNG olarak kaydet…",IsEnabled=false,Margin=new Thickness(0,0,6,6),
+                ToolTip="Görünen ölçüm grafiklerini PNG olarak kaydet"};
+            bar.Children.Add(export);
+            var exportNotice=new InlineNotice();
+            controls.Children.Add(exportNotice);
             var notice=new InlineNotice("Başlamak için bir .xlsx dosyası seç.");controls.Children.Add(notice);
             var filters=new WrapPanel{Visibility=Visibility.Collapsed};controls.Children.Add(filters);
             var areas=new WrapPanel{Margin=new Thickness(0,0,12,0)};
@@ -55,6 +61,42 @@ namespace PCManager {
             List<PlotData.Request> lastSweepRequests=null;
             bool showPulse=false, loadingControls=false;
             CancellationTokenSource preparing=null,importing=null;
+            bool exportReady=false,exportBusy=false;
+            void UpdateExportButton()=>export.IsEnabled=exportReady&&!exportBusy&&importing==null;
+            measurementExport=async path=>{
+                if(!export.IsEnabled||closing)return false;
+                // Snapshot the current drawing on the dispatcher, then encode and write off it.
+                bool replace=File.Exists(path);
+                exportBusy=true;UpdateExportButton();
+                try{
+                    root.UpdateLayout();
+                    var plotsNow=showPulse?new[]{width,pri}:new[]{pa};
+                    var bitmap=MeasurementPng.Capture(plotsNow,Palette.Input);
+                    exportNotice.Text="Grafik kaydediliyor…";
+                    await Task.Run(()=>MeasurementPng.Save(bitmap,path,replace));
+                    if(!closing)exportNotice.Success("Grafik kaydedildi: "+Path.GetFileName(path));
+                    return true;
+                }catch(InvalidOperationException){
+                    if(!closing)exportNotice.Error("Grafik görüntüsü alınamadı. Pencereyi büyütüp tekrar dene.");
+                    return false;
+                }catch(Exception ex) when(ex is IOException||ex is UnauthorizedAccessException||
+                    ex is System.Security.SecurityException||ex is ArgumentException||ex is NotSupportedException){
+                    if(!closing)exportNotice.Error("PNG kaydedilemedi. Yazılabilir başka bir klasör seçip tekrar dene.");
+                    return false;
+                }finally{exportBusy=false;UpdateExportButton();}
+            };
+            export.Click+=async(s,e)=>{
+                if(!export.IsEnabled)return;
+                var picker=new Microsoft.Win32.SaveFileDialog{Title="Ölçüm grafiğini kaydet",
+                    Filter="PNG görüntüsü (*.png)|*.png",DefaultExt=".png",AddExtension=true,OverwritePrompt=true,
+                    FileName=showPulse?"PC-Manager-Darbe-Olcumleri.png":"PC-Manager-PA-Grafigi.png"};
+                try{if(picker.ShowDialog(this)!=true)return;}
+                catch(SystemException){
+                    exportNotice.Error("Dosya kaydetme penceresi açılamadı.");
+                    return;
+                }
+                await measurementExport(picker.FileName);
+            };
             var graphStatus=new InlineNotice{FontSize=12,HorizontalAlignment=HorizontalAlignment.Right,
                 VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(12,12,15,0),IsHitTestVisible=false};
             graphStatus.SetResourceReference(TextBlock.BackgroundProperty,"PingSoft");
@@ -63,6 +105,8 @@ namespace PCManager {
             async void Refresh(){
                 if(loadingControls||closing)return;
                 preparing?.Cancel();
+                exportReady=false;UpdateExportButton();
+                if(!exportBusy)exportNotice.Text="";
                 var work=new CancellationTokenSource();
                 preparing=work;
                 var chosen=items.Select((x,i)=>new{x,i}).Where(x=>x.x.Item1.IsChecked==true).ToList();
@@ -120,6 +164,8 @@ namespace PCManager {
                         width.Set("Pulse Width",workbook?.PulseWidthLabel??"Pulse Width",main,f,hint);
                         pri.Set("PRI",workbook?.PRILabel??"PRI",extra??new PlotData.Frame(),f,hint);
                     }else pa.Set("PA karşılaştırması","Genlik",main,f,first.Count==0&&chosen.Count>0?"PA 1 veya PA 2’yi seç.":hint);
+                    exportReady=main.Series.Count>0||(extra!=null&&extra.Series.Count>0);
+                    UpdateExportButton();
                     graphStatus.Text="";
                 }catch(OperationCanceledException){
                     // Superseded by a newer selection or window close.
@@ -155,7 +201,7 @@ namespace PCManager {
                 if(!choose.IsEnabled||closing)return;
                 bool committing=false;
                 var import=importing=new CancellationTokenSource();
-                choose.IsEnabled=false;notice.Text="Excel dosyası okunuyor…";
+                choose.IsEnabled=false;UpdateExportButton();notice.Text="Excel dosyası okunuyor…";
                 try{
                     var imported=await Task.Run(()=>{
                         var data=MeasurementWorkbook.Read(path,import.Token);
@@ -195,7 +241,7 @@ namespace PCManager {
                         loadingControls=false;Refresh();
                     }
                     notice.Error(ex is InvalidDataException?ex.Message:"Excel dosyası okunamadı. Dosyanın geçerli bir .xlsx olduğundan ve erişilebildiğinden emin ol.");
-                }finally{importing=null;import.Dispose();choose.IsEnabled=true;}
+                }finally{importing=null;import.Dispose();choose.IsEnabled=true;UpdateExportButton();}
             };
             Refresh();return root;
         }
@@ -264,7 +310,8 @@ namespace PCManager {
         double X(double value)=>plot.Left+(value-from)/(to-from)*plot.Width;
         double Y(double value)=>plot.Bottom-(value-low)/(high-low)*plot.Height;
 
-        protected override void OnRender(DrawingContext dc){
+        protected override void OnRender(DrawingContext dc)=>dc.DrawDrawing(SnapshotDrawing());
+        internal DrawingGroup SnapshotDrawing(){
             var dpi=VisualTreeHelper.GetDpi(this).PixelsPerDip;
             if(frameDrawing==null||frameSize!=RenderSize||frameDpi!=dpi){
                 ClearHover();
@@ -291,7 +338,7 @@ namespace PCManager {
                 }
                 frameSize=RenderSize;frameDpi=dpi;
             }
-            dc.DrawDrawing(frameDrawing);
+            return frameDrawing;
         }
         void DrawFrame(DrawingContext dc){
             var p=palette();var ink=BrushOf(p.Ink);var muted=BrushOf(p.Muted);

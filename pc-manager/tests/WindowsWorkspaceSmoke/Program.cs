@@ -318,6 +318,10 @@ internal static class Program {
     static void VerifyMeasurement(Window screen,Type screenType,TabControl tabs,MethodInfo open,Action<string> capture,string folder) {
         open.Invoke(screen,new object[]{"measurement"});Pump(screen.Dispatcher);
         var page=(FrameworkElement)tabs.SelectedContent;
+        var export=(Func<string,Task<bool>>)RequiredField(screenType,"measurementExport").GetValue(screen);
+        string empty=Path.Combine(folder,"Olcum-yok.png");
+        Expect(export!=null&&!export(empty).GetAwaiter().GetResult()&&!File.Exists(empty),
+            "An empty chart must not write a PNG.");
         string path=Path.Combine(folder,"Sentetik-olcum.xlsx");
         CreateWorkbook(path);
         var import=(Func<string,Task>)RequiredField(screenType,"measurementImport").GetValue(screen);
@@ -367,6 +371,10 @@ internal static class Program {
         var track=(Array)RequiredField(sweep.GetType(),"Tracks").GetValue(sweep);
         Expect(track.Length==2&&((Array)track.GetValue(0)).Length==120,"PA sweep did not retain both repeat tracks across 121 frequencies.");
         if(capture!=null)capture("PA-Karsilastirmasi");
+        string exportPA=Path.Combine(folder,"Sentetik-PA.png");
+        VerifyMeasurementPng(export,exportPA,screen.Dispatcher);
+        File.WriteAllText(exportPA,"Overwrite fixture");
+        VerifyMeasurementPng(export,exportPA,screen.Dispatcher);
         freq.Text="1000 MHz";
         go.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         Expect(freq.Text=="1000"&&fields[0].Text=="1000 MHz","Exact MHz input did not select the requested frequency.");
@@ -375,6 +383,14 @@ internal static class Program {
         WaitFor(screen.Dispatcher,()=>Series(charts[1]).Count==1&&Series(charts[2]).Count==1,"Pulse Width and PRI charts");
         Expect(FirstValue(charts[1],0)==2.25&&FirstValue(charts[2],0)==201.25,"Pulse Width/PRI must use measured G/I rather than applied D/E.");
         if(capture!=null)capture("Darbe-Olcumleri");
+        VerifyMeasurementPng(export,Path.Combine(folder,"Sentetik-Darbe.png"),screen.Dispatcher);
+        string badTarget=Path.Combine(folder,"Grafik-olmayan-dosya.txt");
+        File.WriteAllText(badTarget,"Keep");
+        var denied=export(badTarget);
+        WaitFor(screen.Dispatcher,()=>denied.IsCompleted,"non-PNG target rejection");
+        Expect(!denied.GetAwaiter().GetResult()&&File.ReadAllText(badTarget)=="Keep",
+            "The PNG action must not replace a different file type.");
+        Console.WriteLine("PASS measurement PNG export for PA and Pulse Width/PRI, approved replacement and empty/invalid targets");
         string invalid=Path.Combine(folder,"Gecersiz-ornek.xlsx");
         File.WriteAllText(invalid,"Not a workbook");
         object priorWidth=Data(charts[1]);
@@ -384,6 +400,19 @@ internal static class Program {
         Expect(ReferenceEquals(priorWidth,Data(charts[1]))&&expected.SequenceEqual(fields.Select(f=>f.Text)),
             "A rejected workbook cleared the previous measurement.");
         Console.WriteLine("PASS measurement import, exact PA and applied values, full sweep, Pulse Width and PRI, preserved chart on rejected file");
+    }
+
+    static BitmapSource VerifyMeasurementPng(Func<string,Task<bool>> export,string path,Dispatcher dispatcher){
+        Task<bool> saved=export(path);
+        WaitFor(dispatcher,()=>saved.IsCompleted,"measurement PNG export");
+        Expect(saved.GetAwaiter().GetResult()&&File.Exists(path)&&new FileInfo(path).Length>=1500,
+            "The exported measurement PNG is missing or empty.");
+        using(var file=File.OpenRead(path)){
+            var image=new PngBitmapDecoder(file,BitmapCreateOptions.None,BitmapCacheOption.OnLoad).Frames[0];
+            Expect(image.PixelWidth>=300&&image.PixelWidth<=3200&&image.PixelHeight>=135&&image.PixelHeight<=2000,
+                "The exported PNG dimensions are outside the supported range.");
+            return image;
+        }
     }
 
     // Keep the small screenshot fixture separate from this bench-scale test.
