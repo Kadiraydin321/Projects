@@ -146,6 +146,7 @@ internal static class Program {
                 VerifyDeviceMac(screen,tabs,open,capture);
                 open.Invoke(screen,new object[]{"compare"});Pump(screen.Dispatcher);
                 if(capture!=null){capture("Karsilastirma");SavePanels(samples.ToArray(),screenshot);}
+                VerifyFileComparison(screen,screenType,Path.GetDirectoryName(exe));
                 open.Invoke(screen,new object[]{"measurement"});Pump(screen.Dispatcher);
                 VerifyLargeMeasurement(screen,screenType,tabs,Path.GetDirectoryName(exe));
             } finally { SynchronizationContext.SetSynchronizationContext(priorContext); }
@@ -155,6 +156,60 @@ internal static class Program {
             app.Shutdown();
         }
         if(dispatcherFailure!=null)throw new InvalidOperationException("WPF dispatcher error",dispatcherFailure);
+    }
+
+    static void VerifyFileComparison(Window screen,Type screenType,string folder){
+        var groups=(TabControl)RequiredField(screenType,"cmpTabs").GetValue(screen);
+        var views=(TabControl)RequiredField(screenType,"viewTabs").GetValue(screen);
+        var a=(TextBox)RequiredField(screenType,"fileA").GetValue(screen);
+        var b=(TextBox)RequiredField(screenType,"fileB").GetValue(screen);
+        var compare=screenType.GetMethod("CompareFiles",Instance);
+        var hex=(DataGrid)RequiredField(screenType,"hexGrid").GetValue(screen);
+        var lines=(DataGrid)RequiredField(screenType,"textGrid").GetValue(screen);
+        var cursor=(TextBox)RequiredField(screenType,"hexOffset").GetValue(screen);
+        groups.SelectedIndex=1;Pump(screen.Dispatcher);
+
+        a.Text=Path.Combine(folder,"Referans.txt");
+        b.Text=Path.Combine(folder,"Karsi.txt");
+        var original=Enumerable.Range(0,95).Select(i=>"line-"+i).ToArray();
+        File.WriteAllLines(a.Text,original);
+        File.WriteAllLines(b.Text,original.Take(30).Concat(Enumerable.Range(0,40).Select(i=>"insert-"+i)).Concat(original.Skip(30)));
+        Task pending=(Task)compare.Invoke(screen,null);
+        WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"text diff alignment");pending.GetAwaiter().GetResult();
+        Expect(views.SelectedIndex==0&&lines.Items.Count==135,"All reference and inserted lines must stay visible.");
+        var row=lines.Items[70];
+        Expect(Equals(row.GetType().GetProperty("LineA").GetValue(row,null),"31")&&
+            Equals(row.GetType().GetProperty("LineB").GetValue(row,null),"71")&&
+            Equals(row.GetType().GetProperty("Flag").GetValue(row,null),"="),
+            "A long insertion must not misalign the following matching text.");
+        var moveLine=(Button)RequiredField(screenType,"textForward").GetValue(screen);
+        moveLine.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        row=lines.SelectedItem;
+        Expect(row!=null&&Equals(row.GetType().GetProperty("Flag").GetValue(row,null),"+"),"Next line difference should select the inserted line.");
+
+        a.Text=Path.Combine(folder,"Referans.bin");b.Text=Path.Combine(folder,"Karsi.bin");
+        var bytes=new byte[19000];
+        File.WriteAllBytes(a.Text,bytes);
+        bytes[5]=65;bytes[9001]=66;bytes[9002]=67;bytes[18020]=68;
+        File.WriteAllBytes(b.Text,bytes);
+        pending=(Task)compare.Invoke(screen,null);
+        WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"binary byte comparison");pending.GetAwaiter().GetResult();
+        var result=RequiredField(screenType,"compareFileResult").GetValue(screen);
+        Expect(views.SelectedIndex==1&&(long)RequiredField(result.GetType(),"Differences").GetValue(result)==4&&
+            (long)RequiredField(result.GetType(),"DifferenceRuns").GetValue(result)==3,"Exact byte and range totals must appear.");
+        var first=(Button)RequiredField(screenType,"hexFirst").GetValue(screen);
+        var next=(Button)RequiredField(screenType,"hexForward").GetValue(screen);
+        var previous=(Button)RequiredField(screenType,"hexBack").GetValue(screen);
+        first.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>cursor.Text=="0x5","first byte difference");
+        next.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>cursor.Text=="0x2329","cross-page next byte difference");
+        row=hex.SelectedItem;
+        Expect(row!=null&&((string)row.GetType().GetProperty("AsciiB").GetValue(row,null)).Contains("BC"),
+            "Selected hex row must show the ASCII for both changed bytes.");
+        previous.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>cursor.Text=="0x5","cross-page previous byte difference");
+        Console.WriteLine("PASS native text insertion alignment and hex navigation across pages, exact ranges and ASCII");
     }
 
     static void VerifyWorkspaceAccordion(Window screen,Type screenType,TabControl tabs,MethodInfo open) {

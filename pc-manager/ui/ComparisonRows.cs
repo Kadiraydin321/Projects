@@ -23,10 +23,14 @@ namespace PCManager {
         public string TextB {get;set;}
     }
     public sealed class HexRow {
+        public long Address {get;set;}
         public string Offset {get;set;}
         public string BytesA {get;set;}
         public string BytesB {get;set;}
         public string Marks {get;set;}
+        public string AsciiA {get;set;}
+        public string AsciiB {get;set;}
+        public int DifferentCount {get;set;}
     }
 
 }
