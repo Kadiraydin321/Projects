@@ -215,12 +215,18 @@ namespace PCManager {
         DrawingGroup frameDrawing;
         Size frameSize;
         double frameDpi;
-        // Keep just the most recently drawn full sweep, not every filter combination.
-        DrawingGroup sweepDrawing;
+        // Keep at most two sizes for the last sweep, including intermediate
+        // layout sizes while the Test Ayarları card expands or collapses.
+        sealed class SweepDrawing {
+            internal DrawingGroup Drawing;
+            internal Rect Plot;
+            internal Size Size;
+            internal double Dpi;
+            internal bool Fits(Size size,double dpi)=>Dpi==dpi&&
+                Math.Abs(Size.Width-size.Width)<0.05&&Math.Abs(Size.Height-size.Height)<0.05;
+        }
+        SweepDrawing sweepDrawing,previousSweepDrawing;
         PlotData.Frame sweepData;
-        Size sweepSize;
-        double sweepDpi;
-        Rect sweepPlot;
         string title="", axisTitle="",hint="";
         Rect plot;
         double? hover,selectedFrequency;
@@ -240,7 +246,7 @@ namespace PCManager {
             if(index!=0||crosshair==null)throw new ArgumentOutOfRangeException(nameof(index));
             return crosshair;
         }
-        internal void ForgetSweep(){sweepDrawing=null;sweepData=null;}
+        internal void ForgetSweep(){sweepDrawing=previousSweepDrawing=null;sweepData=null;}
         internal void RefreshAppearance(){ClearHover();ForgetSweep();frameDrawing=null;InvalidateVisual();}
         internal void Set(string title,string axisTitle,PlotData.Frame frame,double? frequency,string hint){
             ClearHover();
@@ -262,8 +268,15 @@ namespace PCManager {
             var dpi=VisualTreeHelper.GetDpi(this).PixelsPerDip;
             if(frameDrawing==null||frameSize!=RenderSize||frameDpi!=dpi){
                 ClearHover();
-                if(overlay&&ReferenceEquals(sweepData,data)&&sweepSize==RenderSize&&sweepDpi==dpi){
-                    frameDrawing=sweepDrawing;plot=sweepPlot;
+                SweepDrawing saved=null;
+                if(overlay&&ReferenceEquals(sweepData,data)){
+                    if(sweepDrawing!=null&&sweepDrawing.Fits(RenderSize,dpi))saved=sweepDrawing;
+                    else if(previousSweepDrawing!=null&&previousSweepDrawing.Fits(RenderSize,dpi)){
+                        saved=previousSweepDrawing;previousSweepDrawing=sweepDrawing;sweepDrawing=saved;
+                    }
+                }
+                if(saved!=null){
+                    frameDrawing=saved.Drawing;plot=saved.Plot;
                 }else{
                     plot=Rect.Empty;
                     var updated=new DrawingGroup();
@@ -271,7 +284,9 @@ namespace PCManager {
                     updated.Freeze();
                     frameDrawing=updated;
                     if(overlay&&!plot.IsEmpty){
-                        sweepDrawing=updated;sweepData=data;sweepSize=RenderSize;sweepDpi=dpi;sweepPlot=plot;
+                        previousSweepDrawing=ReferenceEquals(sweepData,data)?sweepDrawing:null;
+                        sweepDrawing=new SweepDrawing{Drawing=updated,Plot=plot,Size=RenderSize,Dpi=dpi};
+                        sweepData=data;
                     }
                 }
                 frameSize=RenderSize;frameDpi=dpi;

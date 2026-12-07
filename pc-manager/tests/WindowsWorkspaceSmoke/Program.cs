@@ -400,6 +400,11 @@ internal static class Program {
         long imported=clock.ElapsedMilliseconds;
         WaitFor(screen.Dispatcher,()=>drawing.GetValue(chart)!=null&&Series(chart).Count==2,
             "first frequency after the large import");
+        // Fix the graph viewport for timing: the settings card has different
+        // heights in single-frequency and full-sweep mode.
+        chart.Width=chart.ActualWidth;
+        chart.Height=Math.Max(176,chart.ActualHeight);
+        Pump(screen.Dispatcher);
         var timings=new List<long>();
         object firstFrame=null,firstDrawing=null;
         for(int trial=0;trial<4;trial++){
@@ -436,6 +441,10 @@ internal static class Program {
         WaitFor(screen.Dispatcher,()=>drawing.GetValue(chart)!=null&&!ReferenceEquals(firstDrawing,drawing.GetValue(chart)),
             "appearance change rebuilds retained sweep drawing");
         Expect(ReferenceEquals(firstFrame,Data(chart)),"Changing appearance should preserve measurement data.");
+        var beforeResize=drawing.GetValue(chart);
+        chart.Width-=24;
+        WaitFor(screen.Dispatcher,()=>drawing.GetValue(chart)!=null&&!ReferenceEquals(beforeResize,drawing.GetValue(chart)),
+            "different viewport rebuilds retained sweep drawing");
         var pa2=Visuals(page).OfType<CheckBox>().Single(c=>Equals(c.Content,"PA 2"));
         pa2.IsChecked=false;
         WaitFor(screen.Dispatcher,()=>Series(chart).Count==1&&drawing.GetValue(chart)!=null,"PA 1-only selection invalidates the cached sweep");
