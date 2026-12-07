@@ -126,7 +126,13 @@ internal static class Program {
                 if(dispatcherFailure!=null)throw new InvalidOperationException("WPF error while rendering "+id,dispatcherFailure);
                 Console.WriteLine("PASS workspace {0} ({1}x{2})",id,w,h);
             }
-            VerifyMeasurement(screen,screenType,tabs,open,screenshot,Path.GetDirectoryName(exe));
+            var priorContext=SynchronizationContext.Current;
+            try {
+                // Model a WPF click; directly invoking a delegate after an idle
+                // pump otherwise resumes its async continuation on the pool.
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(screen.Dispatcher));
+                VerifyMeasurement(screen,screenType,tabs,open,screenshot,Path.GetDirectoryName(exe));
+            } finally { SynchronizationContext.SetSynchronizationContext(priorContext); }
             Expect(OriginalTabs.All(seen.Contains),"Missing built-in workspace(s): "+string.Join(", ",OriginalTabs.Where(x=>!seen.Contains(x))));
         } finally {
             if(screen!=null)screen.Close();
@@ -170,12 +176,13 @@ internal static class Program {
         var sweep=RequiredField(Series(charts[0])[0].GetType(),"Sweep").GetValue(Series(charts[0])[0]);
         var track=(Array)RequiredField(sweep.GetType(),"Tracks").GetValue(sweep);
         Expect(track.Length==2&&((Array)track.GetValue(0)).Length==120,"PA sweep did not retain both repeat tracks across 121 frequencies.");
+        var shot2=screenshot==null?null:Capture(page);
         freq.SelectedIndex=1;
         var pulse=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"Darbe ölçümleri"));
         pulse.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         WaitFor(screen.Dispatcher,()=>Series(charts[1]).Count==1&&Series(charts[2]).Count==1,"Pulse Width and PRI charts");
         Expect(FirstValue(charts[1],0)==2.25&&FirstValue(charts[2],0)==201.25,"Pulse Width/PRI must use measured G/I rather than applied D/E.");
-        if(screenshot!=null)SavePair(shot1,Capture(page),screenshot);
+        if(screenshot!=null)SavePanels(new[]{shot2,shot1,Capture(page)},screenshot);
         string invalid=Path.Combine(folder,"Gecersiz-ornek.xlsx");
         File.WriteAllText(invalid,"Not a workbook");
         object priorWidth=Data(charts[1]);
@@ -220,14 +227,17 @@ internal static class Program {
         }
         image.Render(drawing);return image;
     }
-    static void SavePair(BitmapSource pa,BitmapSource pulse,string path) {
+    static void SavePanels(BitmapSource[] panels,string path) {
         const int gap=12;
-        int width=Math.Max(pa.PixelWidth,pulse.PixelWidth), height=pa.PixelHeight+pulse.PixelHeight+gap;
+        int width=panels.Max(p=>p.PixelWidth),height=panels.Sum(p=>p.PixelHeight)+gap*(panels.Length-1);
         var drawing=new DrawingVisual();
         using(var db=drawing.RenderOpen()){
             db.DrawRectangle(Brushes.Gainsboro,null,new Rect(0,0,width,height));
-            db.DrawImage(pa,new Rect(0,0,pa.PixelWidth,pa.PixelHeight));
-            db.DrawImage(pulse,new Rect(0,pa.PixelHeight+gap,pulse.PixelWidth,pulse.PixelHeight));
+            int y=0;
+            foreach(var panel in panels){
+                db.DrawImage(panel,new Rect(0,y,panel.PixelWidth,panel.PixelHeight));
+                y+=panel.PixelHeight+gap;
+            }
         }
         var image=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);image.Render(drawing);
         var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
