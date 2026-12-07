@@ -179,7 +179,8 @@ internal static class Program {
                     samples.Add(shot);
                     Console.WriteLine("SAMPLE PANEL "+name+" "+shot.PixelWidth+" "+shot.PixelHeight);
                 };
-                if(capture!=null){screen.Width=1250;screen.Height=850;Pump(screen.Dispatcher);}
+                // The PNG tests require a usable chart canvas even without a screenshot.
+                screen.Width=1250;screen.Height=850;Pump(screen.Dispatcher);
                 VerifyMeasurement(screen,screenType,tabs,open,capture,Path.GetDirectoryName(exe));
                 VerifyTouchstone(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
                 VerifyPrnConversion(screen,tabs,Path.GetDirectoryName(exe));
