@@ -393,6 +393,7 @@ internal static class Program {
         pending.GetAwaiter().GetResult();
         long imported=clock.ElapsedMilliseconds;
         var timings=new List<long>();
+        object firstFrame=null,firstDrawing=null;
         for(int trial=0;trial<4;trial++){
             object prior=Data(chart);
             clock.Restart();
@@ -402,6 +403,9 @@ internal static class Program {
                 Series(chart).Count==2&&RequiredField(Series(chart)[0].GetType(),"Sweep").GetValue(Series(chart)[0])!=null,
                 "bench full sweep through WPF render");
             timings.Add(clock.ElapsedMilliseconds);
+            if(trial==0){firstFrame=Data(chart);firstDrawing=drawing.GetValue(chart);}
+            else Expect(ReferenceEquals(firstFrame,Data(chart))&&ReferenceEquals(firstDrawing,drawing.GetValue(chart)),
+                "Repeated full sweep should reuse both the prepared frame and the drawing.");
             foreach(var series in Series(chart)){
                 var sweep=RequiredField(series.GetType(),"Sweep").GetValue(series);
                 var tracks=(Array)RequiredField(sweep.GetType(),"Tracks").GetValue(sweep);
@@ -415,6 +419,18 @@ internal static class Program {
                 Series(chart).Count==2&&RequiredField(Series(chart)[0].GetType(),"Sweep").GetValue(Series(chart)[0])==null,
                 "bench return to one frequency");
         }
+        all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>ReferenceEquals(firstDrawing,drawing.GetValue(chart)),"retained sweep rendering");
+        chart.GetType().GetMethod("RefreshAppearance",Instance).Invoke(chart,null);
+        WaitFor(screen.Dispatcher,()=>drawing.GetValue(chart)!=null&&!ReferenceEquals(firstDrawing,drawing.GetValue(chart)),
+            "appearance change rebuilds retained sweep drawing");
+        Expect(ReferenceEquals(firstFrame,Data(chart)),"Changing appearance should preserve measurement data.");
+        var pa2=Visuals(page).OfType<CheckBox>().Single(c=>Equals(c.Content,"PA 2"));
+        pa2.IsChecked=false;
+        WaitFor(screen.Dispatcher,()=>Series(chart).Count==1&&drawing.GetValue(chart)!=null,"PA 1-only selection invalidates the cached sweep");
+        pa2.IsChecked=true;
+        WaitFor(screen.Dispatcher,()=>Series(chart).Count==2&&drawing.GetValue(chart)!=null,"Restoring PA 2");
+        Expect(!ReferenceEquals(firstFrame,Data(chart)),"Changed channel filters should not reuse the wrong prepared frame.");
         Console.WriteLine("PASS native PA benchmark {0} rows: import {1} ms; first sweep {2} ms; warm sweeps {3} ms",
             repeats*frequencies,imported,timings[0],string.Join(", ",timings.Skip(1)));
     }

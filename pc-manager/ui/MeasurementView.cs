@@ -51,6 +51,8 @@ namespace PCManager {
             Grid.SetColumn(pri,2);pulse.Children.Add(width);pulse.Children.Add(pri);plots.Children.Add(pulse);
             var items=new List<Tuple<CheckBox,MeasurementWorkbook.Group>>();
             MeasurementWorkbook.Result current=null;
+            PlotData.Frame lastSweep=null;
+            List<PlotData.Request> lastSweepRequests=null;
             bool showPulse=false, loadingControls=false;
             CancellationTokenSource preparing=null,importing=null;
             var graphStatus=new InlineNotice{FontSize=12,HorizontalAlignment=HorizontalAlignment.Right,
@@ -95,10 +97,17 @@ namespace PCManager {
                     MeasurementWorkbook.FrequencyRange(points,f.Value,out int start,out int end);return end-start;
                 })+" ölçüm satırı";
                 var working=first.Count>0;
-                graphStatus.Text=working?"Grafik hazırlanıyor…":"";
+                bool sweep=working&&!pulseMode&&!f.HasValue;
+                bool reuse=sweep&&lastSweep!=null&&first.Count==lastSweepRequests.Count;
+                for(int i=0;reuse&&i<first.Count;i++){
+                    var a=first[i];var b=lastSweepRequests[i];
+                    reuse=ReferenceEquals(a.Group,b.Group)&&a.Kind==b.Kind&&a.Color==b.Color;
+                }
+                graphStatus.Text=working&&!reuse?"Grafik hazırlanıyor…":"";
                 try{
                     PlotData.Frame main,extra=null;
-                    if(working){
+                    if(reuse)main=lastSweep;
+                    else if(working){
                         await Task.Delay(25,work.Token); // coalesce rapid filter changes
                         var result=await Task.Run(()=>Tuple.Create(
                             PlotData.Prepare(first,!pulseMode,f,work.Token),
@@ -106,6 +115,7 @@ namespace PCManager {
                         main=result.Item1;extra=result.Item2;
                     }else main=new PlotData.Frame();
                     if(closing||work.IsCancellationRequested||preparing!=work)return;
+                    if(sweep&&!reuse){lastSweep=main;lastSweepRequests=first;}
                     if(pulseMode){
                         width.Set("Pulse Width",workbook?.PulseWidthLabel??"Pulse Width",main,f,hint);
                         pri.Set("PRI",workbook?.PRILabel??"PRI",extra??new PlotData.Frame(),f,hint);
@@ -163,6 +173,7 @@ namespace PCManager {
                     if(closing)return;
                     committing=true;loadingControls=true;
                     current=result; showPulse=false;
+                    lastSweep=null;lastSweepRequests=null;pa.ForgetSweep();
                     foreach(var chart in new[]{pa,width,pri})chart.Set("","",new PlotData.Frame(),null,"Grafik hazırlanıyor…");
                     areas.Children.Clear();items.Clear();
                     foreach(var g in result.Groups){
@@ -204,6 +215,12 @@ namespace PCManager {
         DrawingGroup frameDrawing;
         Size frameSize;
         double frameDpi;
+        // Keep just the most recently drawn full sweep, not every filter combination.
+        DrawingGroup sweepDrawing;
+        PlotData.Frame sweepData;
+        Size sweepSize;
+        double sweepDpi;
+        Rect sweepPlot;
         string title="", axisTitle="",hint="";
         Rect plot;
         double? hover,selectedFrequency;
@@ -223,7 +240,8 @@ namespace PCManager {
             if(index!=0||crosshair==null)throw new ArgumentOutOfRangeException(nameof(index));
             return crosshair;
         }
-        internal void RefreshAppearance(){ClearHover();frameDrawing=null;InvalidateVisual();}
+        internal void ForgetSweep(){sweepDrawing=null;sweepData=null;}
+        internal void RefreshAppearance(){ClearHover();ForgetSweep();frameDrawing=null;InvalidateVisual();}
         internal void Set(string title,string axisTitle,PlotData.Frame frame,double? frequency,string hint){
             ClearHover();
             data=frame;
@@ -244,11 +262,19 @@ namespace PCManager {
             var dpi=VisualTreeHelper.GetDpi(this).PixelsPerDip;
             if(frameDrawing==null||frameSize!=RenderSize||frameDpi!=dpi){
                 ClearHover();
-                plot=Rect.Empty;
-                var updated=new DrawingGroup();
-                using(var drawing=updated.Open())DrawFrame(drawing);
-                updated.Freeze();
-                frameDrawing=updated;frameSize=RenderSize;frameDpi=dpi;
+                if(overlay&&ReferenceEquals(sweepData,data)&&sweepSize==RenderSize&&sweepDpi==dpi){
+                    frameDrawing=sweepDrawing;plot=sweepPlot;
+                }else{
+                    plot=Rect.Empty;
+                    var updated=new DrawingGroup();
+                    using(var drawing=updated.Open())DrawFrame(drawing);
+                    updated.Freeze();
+                    frameDrawing=updated;
+                    if(overlay&&!plot.IsEmpty){
+                        sweepDrawing=updated;sweepData=data;sweepSize=RenderSize;sweepDpi=dpi;sweepPlot=plot;
+                    }
+                }
+                frameSize=RenderSize;frameDpi=dpi;
             }
             dc.DrawDrawing(frameDrawing);
         }
