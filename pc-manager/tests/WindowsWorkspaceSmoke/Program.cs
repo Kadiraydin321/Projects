@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
+using System.Collections;
+using System.Globalization;
+using System.Threading.Tasks;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -24,11 +28,11 @@ internal static class Program {
     [STAThread]
     static int Main(string[] args) {
         try {
-            Expect(args.Length==1,"Supply the path to the staged PCManager.exe.");
+            Expect(args.Length==1||args.Length==2,"Supply the path to the staged PCManager.exe.");
             string exe=Path.GetFullPath(args[0]);
             Expect(File.Exists(exe),"Staged PCManager.exe does not exist.");
             VerifyExecutable(exe);
-            VerifyWorkspaces(exe);
+            VerifyWorkspaces(exe,args.Length==2?args[1]:null);
             Console.WriteLine("Windows workspace smoke passed.");
             return 0;
         } catch(Exception e) {
@@ -73,7 +77,7 @@ internal static class Program {
         }
     }
 
-    static void VerifyWorkspaces(string exe) {
+    static void VerifyWorkspaces(string exe,string screenshot) {
         var assembly=Assembly.LoadFrom(exe);
         var screenType=assembly.GetType("PCManager.Screen",true);
         var ctor=screenType.GetConstructor(Instance,null,new[]{typeof(bool)},null);
@@ -122,12 +126,150 @@ internal static class Program {
                 if(dispatcherFailure!=null)throw new InvalidOperationException("WPF error while rendering "+id,dispatcherFailure);
                 Console.WriteLine("PASS workspace {0} ({1}x{2})",id,w,h);
             }
+            VerifyMeasurement(screen,screenType,tabs,open,screenshot,Path.GetDirectoryName(exe));
             Expect(OriginalTabs.All(seen.Contains),"Missing built-in workspace(s): "+string.Join(", ",OriginalTabs.Where(x=>!seen.Contains(x))));
         } finally {
             if(screen!=null)screen.Close();
             app.Shutdown();
         }
         if(dispatcherFailure!=null)throw new InvalidOperationException("WPF dispatcher error",dispatcherFailure);
+    }
+
+    static IEnumerable<DependencyObject> Visuals(DependencyObject root) {
+        yield return root;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+            foreach(var child in Visuals(VisualTreeHelper.GetChild(root,i)))yield return child;
+    }
+
+    static void VerifyMeasurement(Window screen,Type screenType,TabControl tabs,MethodInfo open,string screenshot,string folder) {
+        open.Invoke(screen,new object[]{"measurement"});Pump(screen.Dispatcher);
+        var page=(FrameworkElement)tabs.SelectedContent;
+        string path=Path.Combine(folder,"Sentetik-olcum.xlsx");
+        CreateWorkbook(path);
+        var import=(Func<string,Task>)RequiredField(screenType,"measurementImport").GetValue(screen);
+        Expect(import!=null,"Measurement file-picker callback missing.");
+        Task pending=import(path);
+        WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"Excel import");
+        pending.GetAwaiter().GetResult();
+        var card=Visuals(page).Single(x=>x.GetType().Name=="AppliedSettingsCard");
+        var fields=(TextBlock[])RequiredField(card.GetType(),"values").GetValue(card);
+        string[] expected={"1000 MHz","-12 dBm","2,5 us","200 us"};
+        Expect(expected.SequenceEqual(fields.Select(f=>f.Text)),"Applied settings are not the expected B:E values: "+string.Join(", ",fields.Select(f=>f.Text)));
+        var charts=Visuals(page).Where(x=>x.GetType().Name=="MeasurementChart").ToArray();
+        Expect(charts.Length==3,"PA, width and PRI charts were not all built.");
+        WaitFor(screen.Dispatcher,()=>Series(charts[0]).Count==2,"PA chart");
+        Expect(FirstValue(charts[0],0)==-20&&FirstValue(charts[0],1)==-21,"PA chart must use J and K measured amplitudes.");
+        var shot1=screenshot==null?null:Capture(page);
+
+        var freq=Visuals(page).OfType<ComboBox>().Single(c=>
+            System.Windows.Automation.AutomationProperties.GetName(c)=="Frekans (MHz)");
+        Expect(freq.Items.Count==122&&freq.SelectedIndex==1,"121 nominal frequencies and the repeated 1000 MHz selection expected.");
+        object prior=Data(charts[0]);
+        freq.SelectedIndex=0;
+        WaitFor(screen.Dispatcher,()=>!ReferenceEquals(prior,Data(charts[0]))&&Series(charts[0]).Count==2,"PA sweep");
+        var sweep=RequiredField(Series(charts[0])[0].GetType(),"Sweep").GetValue(Series(charts[0])[0]);
+        var track=(Array)RequiredField(sweep.GetType(),"Tracks").GetValue(sweep);
+        Expect(track.Length==2&&((Array)track.GetValue(0)).Length==120,"PA sweep did not retain both repeat tracks across 121 frequencies.");
+        freq.SelectedIndex=1;
+        var pulse=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"Darbe ölçümleri"));
+        pulse.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>Series(charts[1]).Count==1&&Series(charts[2]).Count==1,"Pulse Width and PRI charts");
+        Expect(FirstValue(charts[1],0)==2.25&&FirstValue(charts[2],0)==201.25,"Pulse Width/PRI must use measured G/I rather than applied D/E.");
+        if(screenshot!=null)SavePair(shot1,Capture(page),screenshot);
+        string invalid=Path.Combine(folder,"Gecersiz-ornek.xlsx");
+        File.WriteAllText(invalid,"Not a workbook");
+        object priorWidth=Data(charts[1]);
+        Task rejected=import(invalid);
+        WaitFor(screen.Dispatcher,()=>rejected.IsCompleted,"invalid workbook");
+        rejected.GetAwaiter().GetResult();
+        Expect(ReferenceEquals(priorWidth,Data(charts[1]))&&expected.SequenceEqual(fields.Select(f=>f.Text)),
+            "A rejected workbook cleared the previous measurement.");
+        Console.WriteLine("PASS measurement import, exact PA and applied values, full sweep, Pulse Width and PRI, preserved chart on rejected file");
+    }
+
+    static object Data(DependencyObject chart){return RequiredField(chart.GetType(),"data").GetValue(chart);}
+    static IList Series(DependencyObject chart){
+        object frame=Data(chart);return (IList)RequiredField(frame.GetType(),"Series").GetValue(frame);
+    }
+    static double FirstValue(DependencyObject chart,int index) {
+        object series=Series(chart)[index];
+        var request=RequiredField(series.GetType(),"Request").GetValue(series);
+        object group=RequiredField(request.GetType(),"Group").GetValue(request);
+        var points=(IList)RequiredField(group.GetType(),"Points").GetValue(group);
+        var first=(int)RequiredField(series.GetType(),"First").GetValue(series);
+        return (double)request.GetType().GetMethod("Read",Instance).Invoke(request,new[]{points[first]});
+    }
+    static void WaitFor(Dispatcher dispatcher,Func<bool> condition,string label) {
+        var clock=Stopwatch.StartNew();
+        while(!condition()) {
+            Expect(clock.Elapsed<TimeSpan.FromSeconds(12),"Timed out: "+label);
+            Pump(dispatcher);Thread.Sleep(10);
+        }
+        Pump(dispatcher);
+    }
+    static BitmapSource Capture(FrameworkElement page) {
+        page.UpdateLayout();
+        Pump(page.Dispatcher);
+        int width=(int)Math.Ceiling(page.ActualWidth), height=(int)Math.Ceiling(page.ActualHeight);
+        var image=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+        var drawing=new DrawingVisual();
+        using(var db=drawing.RenderOpen()) {
+            var bounds=new Rect(0,0,width,height);
+            db.DrawRectangle(Brushes.White,null,bounds);
+            db.DrawRectangle(new VisualBrush(page){Stretch=Stretch.None,AlignmentX=AlignmentX.Left,AlignmentY=AlignmentY.Top},null,bounds);
+        }
+        image.Render(drawing);return image;
+    }
+    static void SavePair(BitmapSource pa,BitmapSource pulse,string path) {
+        const int gap=12;
+        int width=Math.Max(pa.PixelWidth,pulse.PixelWidth), height=pa.PixelHeight+pulse.PixelHeight+gap;
+        var drawing=new DrawingVisual();
+        using(var db=drawing.RenderOpen()){
+            db.DrawRectangle(Brushes.Gainsboro,null,new Rect(0,0,width,height));
+            db.DrawImage(pa,new Rect(0,0,pa.PixelWidth,pa.PixelHeight));
+            db.DrawImage(pulse,new Rect(0,pa.PixelHeight+gap,pulse.PixelWidth,pulse.PixelHeight));
+        }
+        var image=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);image.Render(drawing);
+        var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
+        using(var stream=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))encoder.Save(stream);
+        Expect(new FileInfo(path).Length>4000,"Native screenshot appears empty.");
+        Console.WriteLine("PASS native synthetic measurement PNG: "+Path.GetFileName(path));
+    }
+    static string Number(double n){return n.ToString("0.######",CultureInfo.InvariantCulture);}
+    static string Cell(string column,int row,string value,bool text){
+        string address=column+row.ToString(CultureInfo.InvariantCulture);
+        return text?"<c r='"+address+"' t='inlineStr'><is><t>"+value+"</t></is></c>":"<c r='"+address+"'><v>"+value+"</v></c>";
+    }
+    static void ZipText(ZipArchive zip,string name,string value){
+        using(var writer=new StreamWriter(zip.CreateEntry(name).Open(),new UTF8Encoding(false)))writer.Write(value);
+    }
+    static void CreateWorkbook(string path){
+        using(var fs=File.Create(path))
+        using(var zip=new ZipArchive(fs,ZipArchiveMode.Create)){
+            ZipText(zip,"[Content_Types].xml","<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'><Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/><Override PartName='/xl/workbook.xml' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml'/><Override PartName='/xl/worksheets/sheet1.xml' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml'/></Types>");
+            const string rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+            const string relNs="http://schemas.openxmlformats.org/package/2006/relationships";
+            const string sheetNs="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            ZipText(zip,"_rels/.rels","<Relationships xmlns='"+relNs+"'><Relationship Id='r1' Type='"+rel+"officeDocument' Target='xl/workbook.xml'/></Relationships>");
+            ZipText(zip,"xl/workbook.xml","<workbook xmlns='"+sheetNs+"' xmlns:r='"+rel.TrimEnd('/')+"'><sheets><sheet name='Sentetik ölçüm' sheetId='1' r:id='r1'/></sheets></workbook>");
+            ZipText(zip,"xl/_rels/workbook.xml.rels","<Relationships xmlns='"+relNs+"'><Relationship Id='r1' Type='"+rel+"worksheet' Target='worksheets/sheet1.xml'/></Relationships>");
+            string[] columns={"B","C","D","E","F","G","I","J","K","V"};
+            string[] headings={"Frekans (MHz)","Genlik (dBm)","Pulse Width (us)","PRI (us)","Frekans","Pulse Width (us)","PRI (us)","PA 1","PA 2","Dinamik alan"};
+            var xml=new StringBuilder("<worksheet xmlns='"+sheetNs+"'><sheetData><row r='1'>");
+            for(int i=0;i<columns.Length;i++)xml.Append(Cell(columns[i],1,headings[i],true));
+            xml.Append("</row>");
+            int row=1;
+            for(int frequency=1000;frequency<=4000;frequency+=25)for(int repeat=0;repeat<2;repeat++){
+                row++;int bin=(frequency-1000)/25;
+                xml.Append("<row r='").Append(row).Append("'>");
+                string[] values={Number(frequency),"-12","2.5","200",Number(frequency-0.02),
+                    Number(2.25+repeat*.11+Math.Sin(bin*.11)*.021),Number(201.25+repeat*.45+Math.Sin(bin*.14)*.2),
+                    Number(-20-repeat*.1+Math.Sin(bin*.17)*1.1),Number(-21-repeat*.2+Math.Sin(bin*.13)*.8),"Sentetik Alan A"};
+                for(int i=0;i<columns.Length;i++)xml.Append(Cell(columns[i],row,values[i],i==9));
+                xml.Append("</row>");
+            }
+            ZipText(zip,"xl/worksheets/sheet1.xml",xml.Append("</sheetData></worksheet>").ToString());
+        }
     }
 
     static FieldInfo RequiredField(Type type,string name) {

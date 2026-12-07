@@ -18,6 +18,7 @@ namespace PCManager {
             public double? Value {get;set;}
             public string Label=>Value.HasValue?Value.Value.ToString("0",CultureInfo.GetCultureInfo("tr-TR"))+" MHz":"Tüm frekanslar";
         }
+        Func<string,Task> measurementImport;
         UIElement BuildMeasurement(){
             var root=new Grid{Margin=new Thickness(14,8,14,12)};
             root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
@@ -150,12 +151,16 @@ namespace PCManager {
                     notice.Error("Dosya seçici açılamadı. Excel dosyasını yerel bir klasörden tekrar seçmeyi dene.");
                     return;
                 }
+                await measurementImport(dialog.FileName);
+            };
+            measurementImport=async path=>{
+                if(!choose.IsEnabled||closing)return;
                 bool committing=false;
                 var import=importing=new CancellationTokenSource();
                 choose.IsEnabled=false;notice.Text="Excel dosyası okunuyor…";
                 try{
                     var imported=await Task.Run(()=>{
-                        var data=MeasurementWorkbook.Read(dialog.FileName,import.Token);
+                        var data=MeasurementWorkbook.Read(path,import.Token);
                         var values=new SortedSet<double>();
                         double? repeated=null;
                         foreach(var g in data.Groups)for(int i=0;i<g.Points.Count;i++){
@@ -181,7 +186,7 @@ namespace PCManager {
                     opts.AddRange(imported.Item2.Select(x=>new FrequencyChoice{Value=x}));
                     frequencies.ItemsSource=opts;frequencies.SelectedItem=opts.FirstOrDefault(o=>o.Value==imported.Item3)??opts[0];
                     frequencies.IsEnabled=true;
-                    var label=Path.GetFileName(dialog.FileName)+" · "+result.Sheet;
+                    var label=Path.GetFileName(path)+" · "+result.Sheet;
                     if(result.Skipped>0)notice.Warn(label+" · Geçerli frekans, dinamik alan veya ölçüm içermeyen "+result.Skipped+" satır çizilmedi.");
                     else notice.Text=label;
                     loadingControls=false;Refresh();
