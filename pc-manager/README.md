@@ -1,4 +1,6 @@
-# PC Manager v0.7.47
+# PC Manager v0.7.48
+
+PC Manager artık .NET Framework 4.7.2, 4.8 veya 4.8.1 üzerinde aynı EXE ile açılır. Açılış denetimi, kurulu çalışma zamanı yeterliyse görünmez; eksikse çevrimdışı kurulum yolunu gösterir. Windows 10 1803 ve 1809’da 4.7.2, 1903 ve sonrasında 4.8 kutudan çıkar. Windows 10 1507/1511 uyumlu .NET’i kuramaz; bu iki sürümde önce Windows güncellenmelidir. 32 bit Windows desteklenmez.
 
 Hex görünümünde bir bayta tıklayarak tam adresi ve A/B değerlerini gör, ayrıntıları tek tuşla kopyala. Sayfa göstergesi ve ilk/son farka atlama eklendi.
 
@@ -45,13 +47,14 @@ Sol menü, sayfa başlıkları ve açık/koyu temalar yenilendi. Ölçüm grafi�
 İlk açılışta önce Genel bakış gösterilir. Diğer araçlar gerektiğinde yüklenir; açılış hatasında yerel bir tanı dosyası yazılır.
 Arka plan yenilemeleri, cihaz izleme, USB listesi, Keysight mesajları ve ağ aktarım göstergesi daha az iş yapacak şekilde düzenlendi.
 
-14 çalışma ekranı bulunan 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
+14 çalışma ekranı bulunan 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.7.2. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.47-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Çevrimdışı .NET:** Eksikse çalışma zamanı kurucusunu interneti olan bilgisayardan [Microsoft’tan](https://dotnet.microsoft.com/download/dotnet-framework) indirip taşı. “Runtime” paketini seç; uygulamanın ZIP’ine .NET dahil değildir. Sadece denetlemek için komut satırından `PCManager.exe --runtime-check`: 0 uyumlu, 3 uyumsuz, 4 denetim yapılamadı.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.48-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
-- x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
+- x64 Windows ve .NET Framework 4.7.2+ gereklidir. 4.8/4.8.1 zaten varsa bir şey kurma. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
 | Bölüm | Davranış |
 | --- | --- |
@@ -182,7 +185,7 @@ PC Manager penceresi kapanınca çalışan simülatörler açık kalır; Windows
 
 ## Derleme
 
-Bir Windows geliştirme bilgisayarında .NET SDK ve .NET Framework 4.8 hedefleme paketini kur, ardından **build.ps1** çalıştır. Tek uygulama dosyası **portable/PCManager.exe**’dir. NSIS 3.x kuruluysa **build-setup.ps1** ile Windows kurulumunu üret. Yeni modüller **ui/Workspace.cs** içindeki modül kaydına eklenir; harici DLL otomatik yüklenmez.
+Bir Windows geliştirme bilgisayarında .NET SDK ve .NET Framework 4.7.2 hedefleme paketini kur, ardından **build.ps1** çalıştır. Tek uygulama dosyası **portable/PCManager.exe**’dir. NSIS 3.x kuruluysa **build-setup.ps1** ile Windows kurulumunu üret. Yeni modüller **ui/Workspace.cs** içindeki modül kaydına eklenir; harici DLL otomatik yüklenmez.
 
 Cihaz izleme ve kural planı testleri için `dotnet run --project tests/DevicePingSmoke` ve `dotnet run --project tests/DeviceFirewallSmoke` çalıştır. Ağ aktarımı testleri .NET 8 ile `dotnet run --project tests/LanShareSmoke`, cihaz paketi testleri `dotnet run --project tests/DevicePackageTests.csproj -- examples/ornek-cihaz-paketi.json` komutuyla çalışır. Keysight kapasite, port atama ve TCP oturumu için `dotnet run --project tests/ScpiPortsSmoke`, model kataloğu için `dotnet run --project tests/ScpiCatalogSmoke` çalıştır. LocalSend için `dotnet run --project tests/LocalSendReceiverSmoke` ve `dotnet run --project tests/LocalSendClientSmoke` çalıştır. WPF arayüzü, Windows Güvenlik Duvarı ve iki fiziksel cihazla LocalSend keşfi için canlı deneme ayrıca gerekir.
 

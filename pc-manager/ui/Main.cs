@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -143,6 +144,17 @@ namespace PCManager {
     }
     static class Entry {
         [STAThread] public static int Main(string[] args){
+            // Keep WPF and newer framework methods out of the preflight JIT path.
+            int runtime=RuntimeCompatibility.Check();
+            if(args.Length==1&&args[0]=="--runtime-check")return runtime;
+            if(runtime!=0){
+                if(args.Length==0||args.Length==1&&args[0]=="--update")RuntimeCompatibility.ShowProblem(runtime);
+                return runtime;
+            }
+            return RunChecked(args);
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static int RunChecked(string[] args){
             if(args.Length>0&&args[0]=="--admin-session")return AdminSession.Run(args);
             if(args.Length>0&&args[0]=="--scpi-worker")return ScpiPlatform.RunWorker(args.Skip(1).ToArray());
             if(args.Length>0&&args[0]==DeviceFirewall.Command)return DeviceFirewall.Run(args);

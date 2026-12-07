@@ -5,7 +5,7 @@ Unicode true
 !include "WinVer.nsh"
 
 !ifndef VERSION
-  !define VERSION "0.7.47"
+  !define VERSION "0.7.48"
 !endif
 !ifndef PAYLOAD
   !define PAYLOAD "..\portable"
@@ -97,8 +97,14 @@ Function .onInit
   ${If} ${Errors}
     StrCpy $0 0
   ${EndIf}
-  ${If} $0 < 528040
-    MessageBox MB_OK|MB_ICONSTOP ".NET Framework 4.8 veya daha yenisi gerekli. Microsoft'un resmi .NET Framework 4.8 çalışma zamanını kurup bu paketi yeniden aç.$\r$\nhttps://dotnet.microsoft.com/download/dotnet-framework/net48" /SD IDOK
+  ${If} $0 < 461808
+    ReadRegStr $1 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
+    ${If} $1 == "10240"
+    ${OrIf} $1 == "10586"
+      MessageBox MB_OK|MB_ICONSTOP "Bu eski Windows 10 sürümü .NET Framework 4.7.2’yi desteklemiyor. Önce Windows’u güncelle." /SD IDOK
+    ${Else}
+      MessageBox MB_OK|MB_ICONSTOP ".NET Framework 4.7.2 veya daha yenisi gerekli. Gerekirse Microsoft’un çevrimdışı çalışma zamanı paketini kur ve tekrar aç.$\r$\nhttps://dotnet.microsoft.com/download/dotnet-framework" /SD IDOK
+    ${EndIf}
     SetErrorLevel 3
     Abort
   ${EndIf}

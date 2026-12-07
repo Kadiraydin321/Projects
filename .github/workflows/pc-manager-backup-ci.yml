@@ -24,6 +24,14 @@ jobs:
           persist-credentials: false
       - name: Build x64 Portable
         run: ./build.ps1
+      - name: Verify installer builds with the same minimum
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (Test-Path -LiteralPath $nsis -PathType Leaf) {
+            ./build-setup.ps1 -MakeNsis $nsis
+          } else {
+            Write-Warning 'NSIS is not installed on this runner; skipped the installer build.'
+          }
       - name: Check clean startup, menus and synthetic Excel in native WPF
         run: ./tests/WindowsWorkspaceSmoke/Run.ps1 -Executable ./portable/PCManager.exe -Screenshot ./PC-Manager-Olcum-Ornegi.png
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -33,6 +33,7 @@ internal static class Program {
             Expect(args.Length==1||args.Length==2,"Supply the path to the staged PCManager.exe.");
             string exe=Path.GetFullPath(args[0]);
             Expect(File.Exists(exe),"Staged PCManager.exe does not exist.");
+            VerifyRuntimeCheck(exe);
             VerifyExecutable(exe);
             VerifyWorkspaces(exe,args.Length==2?args[1]:null);
             Console.WriteLine("Windows workspace smoke passed.");
@@ -41,6 +42,33 @@ internal static class Program {
             Console.Error.WriteLine(e);
             return 1;
         }
+    }
+
+    static void VerifyRuntimeCheck(string exe) {
+        using(var probe=Process.Start(new ProcessStartInfo(exe,"--runtime-check"){
+            UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(exe)})){
+            Expect(probe!=null,"The runtime probe did not start.");
+            try{
+                Expect(probe.WaitForExit(8000)&&probe.ExitCode==0,"The installed modern 4.x Framework must pass without showing a window.");
+            } finally {
+                if(!probe.HasExited){probe.Kill();probe.WaitForExit(1000);}
+            }
+        }
+        var assembly=Assembly.LoadFrom(exe);
+        var target=(System.Runtime.Versioning.TargetFrameworkAttribute)Attribute.GetCustomAttribute(
+            assembly,typeof(System.Runtime.Versioning.TargetFrameworkAttribute));
+        Expect(target!=null&&target.FrameworkName==".NETFramework,Version=v4.7.2","Portable must compile against the 4.7.2 API baseline.");
+        var runtime=assembly.GetType("PCManager.RuntimeCompatibility",true);
+        var classify=runtime.GetMethod("Classify",BindingFlags.Static|BindingFlags.NonPublic);
+        var releases=new object[]{null,394802,461308,461807,461808,461814,528040,533320,"4.8.1",-1};
+        var expected=new[]{3,3,3,3,0,0,0,0,4,4};
+        for(int i=0;i<releases.Length;i++)
+            Expect((int)classify.Invoke(null,new object[]{releases[i]})==expected[i],"Unexpected .NET Release decision: "+releases[i]);
+        var old=runtime.GetMethod("OlderWindows10",BindingFlags.Static|BindingFlags.NonPublic);
+        Expect((bool)old.Invoke(null,new object[]{new Version(10,0,10240)})&&
+            (bool)old.Invoke(null,new object[]{new Version(10,0,10586)})&&
+            !(bool)old.Invoke(null,new object[]{new Version(10,0,14393)}),"Legacy Windows versions must receive the appropriate guidance.");
+        Console.WriteLine("PASS .NET 4.7.2 target, registry thresholds and real current Windows preflight.");
     }
 
     static void VerifyExecutable(string exe) {
