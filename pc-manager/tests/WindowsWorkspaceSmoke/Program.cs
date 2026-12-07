@@ -376,7 +376,13 @@ internal static class Program {
         var page=(FrameworkElement)tabs.SelectedContent;
         string path=Path.Combine(folder,"Sentetik-buyuk-olcum.xlsx");
         CreateWorkbook(path,repeats);
-        var chart=Visuals(page).First(x=>x.GetType().Name=="MeasurementChart");
+        var chart=(FrameworkElement)Visuals(page).First(x=>x.GetType().Name=="MeasurementChart");
+        // Use a desktop-sized viewport; the default small CI work area can
+        // show only the background when the measurement controls are expanded.
+        screen.Width=1050;
+        screen.Height=780;
+        Pump(screen.Dispatcher);
+        var plot=RequiredField(chart.GetType(),"plot");
         var drawing=RequiredField(chart.GetType(),"frameDrawing");
         var pa=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"PA karşılaştırması"));
         var all=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"Tüm frekanslar"));
@@ -392,6 +398,8 @@ internal static class Program {
         WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"bench Excel import");
         pending.GetAwaiter().GetResult();
         long imported=clock.ElapsedMilliseconds;
+        WaitFor(screen.Dispatcher,()=>drawing.GetValue(chart)!=null&&Series(chart).Count==2,
+            "first frequency after the large import");
         var timings=new List<long>();
         object firstFrame=null,firstDrawing=null;
         for(int trial=0;trial<4;trial++){
@@ -403,9 +411,12 @@ internal static class Program {
                 Series(chart).Count==2&&RequiredField(Series(chart)[0].GetType(),"Sweep").GetValue(Series(chart)[0])!=null,
                 "bench full sweep through WPF render");
             timings.Add(clock.ElapsedMilliseconds);
+            var bounds=(Rect)plot.GetValue(chart);
+            Expect(!bounds.IsEmpty,"Benchmark needs the measured plot, not only the chart background: "+chart.RenderSize);
             if(trial==0){firstFrame=Data(chart);firstDrawing=drawing.GetValue(chart);}
             else Expect(ReferenceEquals(firstFrame,Data(chart))&&ReferenceEquals(firstDrawing,drawing.GetValue(chart)),
-                "Repeated full sweep should reuse both the prepared frame and the drawing.");
+                "Repeated full sweep reuse: frame="+ReferenceEquals(firstFrame,Data(chart))+
+                ", drawing="+ReferenceEquals(firstDrawing,drawing.GetValue(chart))+", viewport="+chart.RenderSize);
             foreach(var series in Series(chart)){
                 var sweep=RequiredField(series.GetType(),"Sweep").GetValue(series);
                 var tracks=(Array)RequiredField(sweep.GetType(),"Tracks").GetValue(sweep);
