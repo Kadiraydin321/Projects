@@ -133,11 +133,21 @@ internal static class Program {
                 // Model a WPF click; directly invoking a delegate after an idle
                 // pump otherwise resumes its async continuation on the pool.
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(screen.Dispatcher));
-                VerifyMeasurement(screen,screenType,tabs,open,screenshot,Path.GetDirectoryName(exe));
-                VerifyLargeMeasurement(screen,screenType,tabs,Path.GetDirectoryName(exe));
+                var samples=new List<BitmapSource>();
+                Action<string> capture=screenshot==null?(Action<string>)null:name=>{
+                    var shot=Capture((FrameworkElement)screen.Content);
+                    samples.Add(shot);
+                    Console.WriteLine("SAMPLE PANEL "+name+" "+shot.PixelWidth+" "+shot.PixelHeight);
+                };
+                if(capture!=null){screen.Width=1250;screen.Height=850;Pump(screen.Dispatcher);}
+                VerifyMeasurement(screen,screenType,tabs,open,capture,Path.GetDirectoryName(exe));
                 VerifyTouchstone(screen,screenType,tabs,open,Path.GetDirectoryName(exe));
-                VerifyCableLoss(screen,screenType,tabs,open,Path.GetDirectoryName(exe));
-                VerifyDeviceMac(screen,tabs,open);
+                VerifyCableLoss(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
+                VerifyDeviceMac(screen,tabs,open,capture);
+                open.Invoke(screen,new object[]{"compare"});Pump(screen.Dispatcher);
+                if(capture!=null){capture("Karsilastirma");SavePanels(samples.ToArray(),screenshot);}
+                open.Invoke(screen,new object[]{"measurement"});Pump(screen.Dispatcher);
+                VerifyLargeMeasurement(screen,screenType,tabs,Path.GetDirectoryName(exe));
             } finally { SynchronizationContext.SetSynchronizationContext(priorContext); }
             Expect(OriginalTabs.All(seen.Contains),"Missing built-in workspace(s): "+string.Join(", ",OriginalTabs.Where(x=>!seen.Contains(x))));
         } finally {
@@ -182,14 +192,16 @@ internal static class Program {
             foreach(var child in Visuals(VisualTreeHelper.GetChild(root,i)))yield return child;
     }
 
-    static void VerifyDeviceMac(Window screen,TabControl tabs,MethodInfo open){
+    static void VerifyDeviceMac(Window screen,TabControl tabs,MethodInfo open,Action<string> capture){
         open.Invoke(screen,new object[]{"ping"});Pump(screen.Dispatcher);
         var page=(FrameworkElement)tabs.SelectedContent;
         var grid=Visuals(page).OfType<DataGrid>().Single();
         var rowType=screen.GetType().Assembly.GetType("PCManager.Device",true);
         Func<string,string,object> sample=(expected,actual)=>{
             var row=Activator.CreateInstance(rowType);
-            rowType.GetProperty("Name").SetValue(row,"Sentetik cihaz",null);
+            var known=!string.IsNullOrEmpty(expected);
+            rowType.GetProperty("Name").SetValue(row,known?"Örnek analizör":"Örnek test bilgisayarı",null);
+            rowType.GetProperty("Address").SetValue(row,known?"192.0.2.10":"192.0.2.11",null);
             rowType.GetProperty("Mac").SetValue(row,expected,null);
             rowType.GetProperty("ObservedMac").SetValue(row,actual,null);
             return row;
@@ -212,11 +224,15 @@ internal static class Program {
                 "The matching MAC should stay visible with colon formatting.");
             Expect(cell(expected,unconfigured)==""&&cell(actual,unconfigured)==observed,
                 "With no expected MAC, only the detected value should appear.");
+            if(capture!=null){
+                grid.ScrollIntoView(match,grid.Columns[0]);grid.UpdateLayout();Pump(screen.Dispatcher);
+                capture("Cihaz-Izleme");
+            }
             Console.WriteLine("PASS native device MAC cells: formatted observed address with and without an expected value");
         }finally{grid.ItemsSource=previous;}
     }
 
-    static void VerifyCableLoss(Window screen,Type screenType,TabControl tabs,MethodInfo open,string folder){
+    static void VerifyCableLoss(Window screen,Type screenType,TabControl tabs,MethodInfo open,string folder,Action<string> capture){
         open.Invoke(screen,new object[]{"cable-loss"});Pump(screen.Dispatcher);
         var page=(FrameworkElement)tabs.SelectedContent;
         var import=(Func<string,Task>)RequiredField(screenType,"cableLossImport").GetValue(screen);
@@ -239,6 +255,7 @@ internal static class Program {
         render.Render(chart);
         var plot=(Rect)RequiredField(chart.GetType(),"plot").GetValue(chart);
         Expect(!plot.IsEmpty,"Native cable loss chart failed to draw its plot.");
+        if(capture!=null)capture("Kablo-Kaybi");
         string truncated=Path.Combine(folder,"Sentetik-eksik.xml");
         File.WriteAllText(truncated,"<Kablo_Kaybı><Frekans0>800</Frekans0>");
         pending=import(truncated);
@@ -298,7 +315,7 @@ internal static class Program {
         Console.WriteLine("PASS Touchstone import and native S11, S21, S12, S22 magnitude/phase plots; .s1p remains compatible");
     }
 
-    static void VerifyMeasurement(Window screen,Type screenType,TabControl tabs,MethodInfo open,string screenshot,string folder) {
+    static void VerifyMeasurement(Window screen,Type screenType,TabControl tabs,MethodInfo open,Action<string> capture,string folder) {
         open.Invoke(screen,new object[]{"measurement"});Pump(screen.Dispatcher);
         var page=(FrameworkElement)tabs.SelectedContent;
         string path=Path.Combine(folder,"Sentetik-olcum.xlsx");
@@ -316,7 +333,6 @@ internal static class Program {
         Expect(charts.Length==3,"PA, width and PRI charts were not all built.");
         WaitFor(screen.Dispatcher,()=>Series(charts[0]).Count==2,"PA chart");
         Expect(FirstValue(charts[0],0)==-20&&FirstValue(charts[0],1)==-21,"PA chart must use J and K measured amplitudes.");
-        var shot1=screenshot==null?null:Capture(page);
 
         var freq=Visuals(page).OfType<TextBox>().Single(c=>
             System.Windows.Automation.AutomationProperties.GetName(c)=="Frekans (MHz)");
@@ -350,7 +366,7 @@ internal static class Program {
         var sweep=RequiredField(Series(charts[0])[0].GetType(),"Sweep").GetValue(Series(charts[0])[0]);
         var track=(Array)RequiredField(sweep.GetType(),"Tracks").GetValue(sweep);
         Expect(track.Length==2&&((Array)track.GetValue(0)).Length==120,"PA sweep did not retain both repeat tracks across 121 frequencies.");
-        var shot2=screenshot==null?null:Capture(page);
+        if(capture!=null)capture("PA-Karsilastirmasi");
         freq.Text="1000 MHz";
         go.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         Expect(freq.Text=="1000"&&fields[0].Text=="1000 MHz","Exact MHz input did not select the requested frequency.");
@@ -358,7 +374,7 @@ internal static class Program {
         pulse.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         WaitFor(screen.Dispatcher,()=>Series(charts[1]).Count==1&&Series(charts[2]).Count==1,"Pulse Width and PRI charts");
         Expect(FirstValue(charts[1],0)==2.25&&FirstValue(charts[2],0)==201.25,"Pulse Width/PRI must use measured G/I rather than applied D/E.");
-        if(screenshot!=null)SavePanels(new[]{shot2,shot1,Capture(page)},screenshot);
+        if(capture!=null)capture("Darbe-Olcumleri");
         string invalid=Path.Combine(folder,"Gecersiz-ornek.xlsx");
         File.WriteAllText(invalid,"Not a workbook");
         object priorWidth=Data(charts[1]);
