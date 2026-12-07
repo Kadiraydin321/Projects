@@ -141,7 +141,7 @@ internal static class Program {
                 };
                 if(capture!=null){screen.Width=1250;screen.Height=850;Pump(screen.Dispatcher);}
                 VerifyMeasurement(screen,screenType,tabs,open,capture,Path.GetDirectoryName(exe));
-                VerifyTouchstone(screen,screenType,tabs,open,Path.GetDirectoryName(exe));
+                VerifyTouchstone(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
                 VerifyCableLoss(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
                 VerifyDeviceMac(screen,tabs,open,capture);
                 open.Invoke(screen,new object[]{"compare"});Pump(screen.Dispatcher);
@@ -265,7 +265,7 @@ internal static class Program {
         Console.WriteLine("PASS XML cable loss import, numbered matching, native graph and malformed-file recovery");
     }
 
-    static void VerifyTouchstone(Window screen,Type screenType,TabControl tabs,MethodInfo open,string folder) {
+    static void VerifyTouchstone(Window screen,Type screenType,TabControl tabs,MethodInfo open,string folder,Action<string> capture) {
         open.Invoke(screen,new object[]{"touchstone"});Pump(screen.Dispatcher);
         var page=(FrameworkElement)tabs.SelectedContent;
         var import=(Func<string,Task>)RequiredField(screenType,"touchstoneImport").GetValue(screen);
@@ -305,6 +305,23 @@ internal static class Program {
         var render=new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth),(int)Math.Ceiling(view.ActualHeight),96,96,PixelFormats.Pbgra32);
         render.Render(view);
 
+        if(capture!=null){
+            string preview=Path.Combine(folder,"Ornek-ag-analizoru.s2p");
+            var values=new StringBuilder("# MHz S DB R 50\r\n");
+            for(int i=0;i<=120;i++){
+                values.Append(Number(1000+25*i)).Append(' ').Append(Number(-15+2.1*Math.Sin(i*0.21)))
+                    .Append(" 15 ").Append(Number(-0.9-i*.016+0.23*Math.Sin(i*.31))).Append(' ')
+                    .Append(Number(-i*2.1)).Append(" -38 -20 -17 14\r\n");
+            }
+            File.WriteAllText(preview,values.ToString());
+            pending=import(preview);
+            WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"Touchstone screenshot sample import");
+            pending.GetAwaiter().GetResult();
+            picker.SelectedItem=picker.Items.Cast<object>().Single(item=>item.ToString()=="S21");
+            metric.SelectedIndex=0;Pump(screen.Dispatcher);
+            Expect(grid.Items.Count==121,"Screenshot fixture must contain 121 measured frequencies.");
+            capture("Touchstone");
+        }
         string prior=Path.Combine(folder,"Sentetik-tek-port.s1p");
         File.WriteAllText(prior,"# MHz S DB R 50\r\n1000 -10 0\r\n1025 -11 0\r\n");
         pending=import(prior);
