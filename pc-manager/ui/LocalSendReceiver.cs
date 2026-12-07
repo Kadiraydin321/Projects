@@ -235,6 +235,7 @@ namespace PCManager {
             if(file==null){req.Respond(403);return;}
             string temp=null;
             bool committed=false;
+            int response=200;
             try{
                 string path=Path.Combine(session.Directory,".pcmanager-"+Guid.NewGuid().ToString("N")+".part");
                 var clock=System.Diagnostics.Stopwatch.StartNew();long last=-300;
@@ -254,22 +255,23 @@ namespace PCManager {
                     if(file.Sha!=null){
                         hash.TransformFinalBlock(Array.Empty<byte>(),0,0);
                         if(!string.Equals(file.Sha,Hex(hash.Hash),StringComparison.OrdinalIgnoreCase)){
-                            req.Respond(422);return;
+                            response=422;
                         }
                     }
-                    output.Flush(true);
+                    if(response==200)output.Flush(true);
                 }
-                LanShareProtocol.MarkAsDownloaded(temp);
-                lock(gate){
-                    if(active!=session||disposed||session.Stop.IsCancellationRequested)throw new OperationCanceledException();
-                    MoveUnique(temp,session.Directory,file.Name);committed=true;
-                    session.LastActivity=DateTime.UtcNow;file.State=2;
+                if(response==200){
+                    LanShareProtocol.MarkAsDownloaded(temp);
+                    lock(gate){
+                        if(active!=session||disposed||session.Stop.IsCancellationRequested)throw new OperationCanceledException();
+                        MoveUnique(temp,session.Directory,file.Name);committed=true;
+                        session.LastActivity=DateTime.UtcNow;file.State=2;
+                    }
                 }
-                req.Respond(200);
-            }catch(InvalidDataException){req.Respond(400);}
-            catch(OperationCanceledException){if(!lifetime.IsCancellationRequested)req.Respond(403);}
+            }catch(InvalidDataException){response=400;}
+            catch(OperationCanceledException){response=lifetime.IsCancellationRequested?0:403;}
             catch(Exception e)when(e is IOException||e is UnauthorizedAccessException){
-                if(!committed){notify?.Invoke("LocalSend dosyası kaydedilemedi.");try{req.Respond(500);}catch(IOException){}}
+                response=500;notify?.Invoke("LocalSend dosyası kaydedilemedi.");
             }finally{
                 if(!committed&&temp!=null)try{File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){}
                 lock(gate){
@@ -280,6 +282,9 @@ namespace PCManager {
                     }
                 }
             }
+            // A response is terminal: the receiver has already closed and cleaned
+            // its temporary file, and the session state is safe for the next request.
+            if(response!=0)req.Respond(response);
         }
         static void MoveUnique(string temp,string folder,string filename){
             for(int i=0;i<1000;i++){

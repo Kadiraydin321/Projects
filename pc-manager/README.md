@@ -1,4 +1,6 @@
-# PC Manager v0.7.32
+# PC Manager v0.7.33
+
+LocalSend: hatalı dosyanın geçici kopyası, alıcı sonucu bildirmeden önce temizlenir.
 
 Touchstone S11 grafiği: frekans tepkisini gör; grafikte tıklayarak gerçek ölçüm satırına git.
 
@@ -15,23 +17,27 @@ Sol menü, sayfa başlıkları ve açık/koyu temalar yenilendi. Ölçüm grafi�
 İlk açılışta önce Genel bakış gösterilir. Diğer araçlar gerektiğinde yüklenir; açılış hatasında yerel bir tanı dosyası yazılır.
 Arka plan yenilemeleri, cihaz izleme, USB listesi, Keysight mesajları ve ağ aktarım göstergesi daha az iş yapacak şekilde düzenlendi.
 
-Dokuz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
+13 çalışma ekranı bulunan 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işlemleri C#/.NET Framework 4.8. Rust, ayrı arka uç EXE’si ve çalışma zamanında PowerShell gerektirmez.
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.32-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.33-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
 | Bölüm | Davranış |
 | --- | --- |
 | **Genel bakış** | Bilgisayar ve oturum adı, etkin IPv4/IPv6 adresleri, yerel RDP durumu, Windows oturum hesabının yönetici üyeliği, işlemci/RAM eğilimleri ve disk doluluğu. |
+| **Sistem envanteri** | Windows, işlemci, bellek, ekran kartı ve yerel sabit diskler. İstenirse kullanıcı seçtiği konuma metin raporu kaydedebilir. |
+| **Klasör boyutu** | Seçilen yerel klasörü salt okunur tarar. En çok yer kaplayan 50 dosya ve doğrudan alt klasörleri gösterir. Klasör bağlantılarını izlemez; iptalde sonuçların kısmi olduğu belirtilir. |
 | **Ethernet** | DHCP, manuel tekli ve manuel çoklu IPv4 modları var. Windows’a kayıtlı IPv4/maskeler ve varsayılan ağ geçidi, anlık etkin adreslerden ayrı gösterilir. Yeni statik adresin alt ağ maskesi varsayılan olarak **255.255.255.0**’dır. Özel DNS ayarı kaldırıldı; uygulama DNS yazmaz. Bağlantı hızı/dupleks seçenekleri sürücüden okunur. Ağ değişikliği bağlantıyı geçici olarak kesebilir ve yönetici izni gerektirir. |
 | **Cihaz izleme** | Üstte kayıtlı/yanıt veren/yanıt vermeyen sayıları; listede hızlı arama ve son ölçüm saati var. Her cihazın yanında işlem için bir kutu var. **Hepsini seç** ve **Seçimi kaldır** bu kutuları değiştirir. **Ping’i durdur / başlat** sürekli izlemeyi yönetir; açıkken kayıtlı ve yeni eklenen cihazlar izlenir. Durdurma durumu kaydedilir. Satır kutuları dört ping ve silme içindir. **İşaretlilere 4 ping**, sürekli izleme kapalıyken de çalışır ve onu yeniden açmaz. Ping yanıtının olmaması, cihazın kapalı olduğunu kanıtlamaz. |
 | **USB Portları** | Yalnızca bağlı aygıtlar, kısa Hub - Port değeri ve Windows aygıt adıyla listelenir. Arama ile bu değerler veya VID:PID hızlıca süzülebilir. Güvenle eşleşen video/görüntüleme ve yazıcı aygıtları devre dışı bırakılıp tekrar etkinleştirilebilir. Bu, port elektriğini kesmez. Uygun video aygıtları sıfırlanabilir; depolama, giriş aygıtları, hub’lar ve belirlenemeyen aygıtlar korunur. |
 | **COM Portları** | Windows’un gördüğü fiziksel veya sanal seri portları ve bağlanma/ayrılma olaylarını gösterir. Seri porta bağlanmaz ve bayt okumaz. Uzak donanımın fiziksel bağlantısını bazı sürücüler Windows’a bildirmez; olaylar Windows’un port durumunu yansıtır. NPort Administrator INI’leri kurulum/ayar konumlarında ve yaygın kullanıcı klasörlerinde aranır; isteğe bağlı geniş yerel disk araması vardır. Yalnızca açıkça eşleşen COM/IP kayıtları alınır. Yalnızca yapılandırmada bulunan bir COM, Windows’ta bağlı gibi gösterilmez. Kaynak bulunamazsa **NPort eşlemesini aç…** ile uygun INI veya **COM Mapping → Export COM Mapping** çıktısını seç. |
 | **Keysight simülatörü** | 85 model/seri seçeneği arasından cihazını seç. En fazla 10 kayıt/çalışan cihaz; tüm yeni başlatmalar yereldir ve boş port otomatik atanır. VISA kopyalama, *IDN? testi ve mesaj takibi var. Sunucular pencere kapanınca devam eder; oturum kapanışı veya yeniden başlatmadan sonra yeniden başlatılmaları gerekir. |
 | **Ölçüm grafiği** | .xlsx dosyasını çevrimdışı açar. İlk satır başlıktır: F frekans (MHz), G Pulse Width, I PRI, J PA 1, K PA 2, V dinamik alan. Frekansları 25 MHz adımına yuvarlar. **Tüm frekanslar** PA görünümünde aynı MHz’deki tekrarlar aynı yatay konumda kalır; her tekrar kendi düz bağlantı çizgisinde devam eder. İlk tekrar sonraki frekansın ilk tekrarıyla, ikinci tekrar ikinciyle eşleşir. Araya basamak eklenmez; frekans aralığı Excel’deki ölçümlere göre ayarlanır. En sık görülen tekrar sayısı beklenen sayı kabul edilir (eşitlikte küçük sayı). Eksik tekrar aynı frekanstaki ölçümlerin ortalamasıyla, tek bir eksik frekans da ölçülmüş iki komşusunun ortalamasıyla tahmin edilir. Mor elmas tahmini gösterir, üzerine gelince sayısı görülür; gerçek ve fazla ölçümler silinmez. Bir frekans seçilince aynı frekanstaki bütün satırlar Excel’deki ölçüm sırasına göre çizilir; ortalama alınmaz ve tekrarlar silinmez. aynı PA grafiğinde dinamik alanları ve PA 1/PA 2 çizgilerini ayrı ayrı seçebilirsin. **Darbe ölçümleri**, seçili alanlar için Pulse Width ve PRI değerlerini iki ayrı grafikte gösterir. PA grafiğinin Y ekseni seçili çizgilerin uç değerlerinin her iki yanında 2 birim boşluk bırakır. **Test ayarları** kartı seçili frekansta uygulanan frekans (B), genlik (C), Pulse Width (D) ve PRI (E) değerlerini ayrıca gösterir. Aynı değer bir kez görünür; değerler farklıysa kart bunu belirtir. Excel değiştirilmez. |
+| **RF hesaplayıcı** | dBm, W ve RMS gerilim; VSWR, S11 ve geri dönüş kaybı; kablo gecikmesi ve uzunluğu. Çevrimdışıdır, cihaza komut göndermez. |
+| **Touchstone S11** | Tek portlu Touchstone 1.x `.s1p` dosyasında S11, geri dönüş kaybı ve VSWR. Grafikten veya frekans kutusundan en yakın gerçek ölçüm satırına gidilir. |
 | **Karşılaştırma** | Klasör görünümünde tarih biçimi **gg.aa.yyyy - ss:dd**. Eşleşen bir dosya çifti seçilip tablo üstündeki düğmeyle Beyond Compare 4/3 açılır; bulunamazsa iç karşılaştırıcı kullanılır. İç araçta eşit satırlar da gösterilir, yalnızca farklara odaklanmak isteğe bağlıdır. Dosyaların kendisi değiştirilmez. |
 | **Ağ paylaşımı** | Aynı yerel IPv4 ağında yayını açık PC Manager ve LocalSend alıcılarını bulur. Dosya gönderimi şifreli ve alıcı onaylıdır; uzak bilgisayarda dosya tarama veya otomatik kabul yoktur. |
 
