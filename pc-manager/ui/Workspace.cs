@@ -67,6 +67,7 @@ namespace PCManager {
         static Path WorkspaceIcon(string id,double size){
             string path;
             switch(id){
+                case "inventory":path="M4,2 H14 V16 H4 Z M6,5 H12 M6,8 H12 M6,11 H10";break;
                 case "dashboard":path="M1,1 H7 V7 H1 Z M11,1 H17 V7 H11 Z M1,11 H7 V17 H1 Z M11,11 H17 V17 H11 Z";break;
                 case "ethernet":path="M1,2 H17 V12 H1 Z M9,12 V16 M5,16 H13 M4,9 H14";break;
                 case "ping":path="M1,9 H4 L6.5,4 10,14 13,7 15,9 H17";break;
@@ -89,6 +90,7 @@ namespace PCManager {
         }
         void RegisterBuiltInModules(){
             RegisterModule(new WorkspaceModule("dashboard","Genel bakış","Windows oturumu, kaynak kullanımı ve ağ durumu.",BuildDashboard,RefreshDashboard,RefreshDashboard));
+            RegisterModule(new WorkspaceModule("inventory","Sistem envanteri","Windows, donanım ve yerel disk bilgilerini gör; istersen metin raporu kaydet.",BuildSystemInventory));
             RegisterModule(new WorkspaceModule("ethernet","Ethernet","Adaptörünü seç; kayıtlı ve etkin IP adreslerini ayrı gör.",BuildEthernet,
                 ()=>SelectedEthernet==null?LoadEthernet(null):RefreshEthernetLive(),RefreshEthernetLive));
             RegisterModule(new WorkspaceModule("ping","Cihaz izleme","Cihaz ekle, aramayla bul ve ping durumunu izle.",BuildPing,
