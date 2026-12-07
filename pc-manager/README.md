@@ -1,4 +1,6 @@
-# PC Manager v0.7.27
+# PC Manager v0.7.28
+
+RF hesaplayıcı: dBm/W/RMS, VSWR/S11 ve kablo gecikmesi/uzunluğu dönüşümleri.
 
 Sol menü, sayfa başlıkları ve açık/koyu temalar yenilendi. Ölçüm grafiği ve diğer araçların çalışma biçimi değişmedi.
 Ölçüm grafiği: filtreler arka planda hazırlanır; fareyle gezinirken çizgiler yeniden çizilmez.
@@ -9,7 +11,7 @@ Dokuz modüllü, 64 bit Windows aracı. Arayüz WPF, uygulama ve arka plan işle
 
 ## Kurulum
 
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.27-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.28-Setup-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - x64 Windows ve .NET Framework 4.8+ gereklidir. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
