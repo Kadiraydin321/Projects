@@ -165,6 +165,12 @@ namespace PCManager {
                 finally{reading?.Dispose();reading=null;if(!closing)open.IsEnabled=true;}
             };
             open.Tag="primary";
+            Add(toolbar,"PRN → S2P…",async(s,e)=>{
+                if(closing||reading!=null)return;
+                var converter=new PrnConvertDialog(this);
+                converter.ShowDialog();
+                if(!closing&&converter.OutputPath!=null)await touchstoneImport(converter.OutputPath);
+            });
             return root;
         }
     }

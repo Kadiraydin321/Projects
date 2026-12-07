@@ -142,6 +142,7 @@ internal static class Program {
                 if(capture!=null){screen.Width=1250;screen.Height=850;Pump(screen.Dispatcher);}
                 VerifyMeasurement(screen,screenType,tabs,open,capture,Path.GetDirectoryName(exe));
                 VerifyTouchstone(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
+                VerifyPrnConversion(screen,tabs,Path.GetDirectoryName(exe));
                 VerifyCableLoss(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
                 VerifyDeviceMac(screen,tabs,open,capture);
                 open.Invoke(screen,new object[]{"compare"});Pump(screen.Dispatcher);
@@ -417,6 +418,40 @@ internal static class Program {
         Expect(picker.Items.Count==1&&picker.SelectedItem.ToString()=="S11"&&grid.Items.Count==2,
             "The single-port S11 reader must still work.");
         Console.WriteLine("PASS Touchstone import and native S11, S21, S12, S22 magnitude/phase plots; .s1p remains compatible");
+    }
+
+    static void VerifyPrnConversion(Window screen,TabControl tabs,string folder){
+        var page=(FrameworkElement)tabs.SelectedContent;
+        Expect(Visuals(page).OfType<Button>().Any(b=>Equals(b.Content,"PRN → S2P…")),
+            "The converter should be reachable from Touchstone.");
+        var type=screen.GetType().Assembly.GetType("PCManager.PrnConvertDialog",true);
+        var dialog=(Window)type.GetConstructor(Instance,null,new[]{typeof(Window)},null).Invoke(new object[]{screen});
+        try{
+            var load=type.GetMethod("LoadAsync",Instance);
+            var save=type.GetMethod("SaveAsync",Instance);
+            string file=Path.Combine(folder,"Ornek-PRN.prn");
+            string dest=Path.Combine(folder,"Donusturulen-PRN.s2p");
+            File.WriteAllText(file,"Frequency (Hz);S11;S21;S12;S22;S11 Phase\n1000000000;-12;-2;-8;-17;34\n");
+            var task=(Task<bool>)load.Invoke(dialog,new object[]{file});
+            WaitFor(screen.Dispatcher,()=>task.IsCompleted,"PRN column recognition");
+            Expect(task.GetAwaiter().GetResult(),"Native PRN dialog could not read the example.");
+            task=(Task<bool>)save.Invoke(dialog,new object[]{dest,false});
+            WaitFor(screen.Dispatcher,()=>task.IsCompleted,"PRN conversion");
+            Expect(task.GetAwaiter().GetResult()&&File.ReadAllLines(dest).SequenceEqual(new[]{
+                "# MHz S DB R 50","1000 -12 34 -2 0 -8 0 -17 0"}),
+                "The converted S2P must preserve measured gains and included phase, and default only absent phases to 0.");
+            File.WriteAllText(file,"Frequency (Hz);S11;S21;S12;S22\n1000000000;-12;-2;;-17\n");
+            task=(Task<bool>)load.Invoke(dialog,new object[]{file});
+            WaitFor(screen.Dispatcher,()=>task.IsCompleted,"corrupted PRN header recognition");
+            Expect(task.GetAwaiter().GetResult(),"Corrupted fixture must reach cell-level validation.");
+            string denied=Path.Combine(folder,"Bozuk-PRN.s2p");
+            task=(Task<bool>)save.Invoke(dialog,new object[]{denied,false});
+            WaitFor(screen.Dispatcher,()=>task.IsCompleted,"corrupted PRN rejection");
+            var notice=(TextBlock)RequiredField(type,"status").GetValue(dialog);
+            Expect(!task.GetAwaiter().GetResult()&&!File.Exists(denied)&&notice.Text.Contains("Veri bozuk"),
+                "Missing measured data must show Veri bozuk and create no S2P.");
+            Console.WriteLine("PASS native PRN mapping and output, missing phases 0 and corrupt measured value rejected");
+        }finally{dialog.Close();}
     }
 
     static void VerifyMeasurement(Window screen,Type screenType,TabControl tabs,MethodInfo open,Action<string> capture,string folder) {
