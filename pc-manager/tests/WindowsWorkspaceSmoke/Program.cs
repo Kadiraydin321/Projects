@@ -167,19 +167,42 @@ internal static class Program {
         Expect(FirstValue(charts[0],0)==-20&&FirstValue(charts[0],1)==-21,"PA chart must use J and K measured amplitudes.");
         var shot1=screenshot==null?null:Capture(page);
 
-        var freq=Visuals(page).OfType<ComboBox>().Single(c=>
+        var freq=Visuals(page).OfType<TextBox>().Single(c=>
             System.Windows.Automation.AutomationProperties.GetName(c)=="Frekans (MHz)");
-        Expect(freq.Items.Count==122&&freq.SelectedIndex==1,"121 nominal frequencies and the repeated 1000 MHz selection expected.");
-        Expect(Visuals(freq).OfType<TextBlock>().Any(t=>t.Text=="1000 MHz"),"Selected ComboBox caption is not 1000 MHz.");
+        var selectAll=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"Tüm frekanslar"));
+        var go=Visuals(page).OfType<Button>().Single(b=>
+            System.Windows.Automation.AutomationProperties.GetName(b)=="Yazılan frekansa git");
+        Expect(freq.Text=="1000","The repeated 1000 MHz selection must appear in the input.");
         object prior=Data(charts[0]);
-        freq.SelectedIndex=0;
+        freq.Text="10";Pump(screen.Dispatcher);
+        Expect(Visuals(page).OfType<Button>().Count(b=>Equals(b.Tag,"frequency-suggestion"))==4,
+            "Typing a partial frequency must show matching samples.");
+        go.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Expect(ReferenceEquals(prior,Data(charts[0])),"An ambiguous prefix must not change the plot.");
+
+        freq.Text="10";freq.Text="1010";
+        go.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Expect(ReferenceEquals(prior,Data(charts[0])),"A missing frequency must not change the plot.");
+
+        freq.Text="40";
+        var enter=new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(freq),Environment.TickCount,System.Windows.Input.Key.Enter);
+        enter.RoutedEvent=System.Windows.Input.Keyboard.PreviewKeyDownEvent;
+        freq.RaiseEvent(enter);
+        WaitFor(screen.Dispatcher,()=>freq.Text=="4000"&&fields[0].Text=="4000 MHz","unique typed frequency selection");
+        Expect(enter.Handled,"Enter should apply the typed frequency.");
+
+        prior=Data(charts[0]);
+        selectAll.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         WaitFor(screen.Dispatcher,()=>!ReferenceEquals(prior,Data(charts[0]))&&Series(charts[0]).Count==2,"PA sweep");
-        Expect(Visuals(freq).OfType<TextBlock>().Any(t=>t.Text=="Tüm frekanslar"),"The all-frequency option is not rendered as a readable caption.");
+        Expect(freq.Text==""&&Equals(selectAll.Tag,"primary"),"The all-frequency button should clear the input and be selected.");
         var sweep=RequiredField(Series(charts[0])[0].GetType(),"Sweep").GetValue(Series(charts[0])[0]);
         var track=(Array)RequiredField(sweep.GetType(),"Tracks").GetValue(sweep);
         Expect(track.Length==2&&((Array)track.GetValue(0)).Length==120,"PA sweep did not retain both repeat tracks across 121 frequencies.");
         var shot2=screenshot==null?null:Capture(page);
-        freq.SelectedIndex=1;
+        freq.Text="1000 MHz";
+        go.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Expect(freq.Text=="1000"&&fields[0].Text=="1000 MHz","Exact MHz input did not select the requested frequency.");
         var pulse=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"Darbe ölçümleri"));
         pulse.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         WaitFor(screen.Dispatcher,()=>Series(charts[1]).Count==1&&Series(charts[2]).Count==1,"Pulse Width and PRI charts");

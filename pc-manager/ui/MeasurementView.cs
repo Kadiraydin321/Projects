@@ -14,11 +14,6 @@ using Channel=PCManager.MeasurementPlotData.Channel;
 
 namespace PCManager {
     sealed partial class Screen {
-        sealed class FrequencyChoice {
-            public double? Value {get;set;}
-            public string Label=>Value.HasValue?Value.Value.ToString("0",CultureInfo.GetCultureInfo("tr-TR"))+" MHz":"Tüm frekanslar";
-            public override string ToString()=>Label;
-        }
         Func<string,Task> measurementImport;
         UIElement BuildMeasurement(){
             var root=new Grid{Margin=new Thickness(14,8,14,12)};
@@ -32,15 +27,7 @@ namespace PCManager {
             var paView=new Button{Content="PA karşılaştırması",IsEnabled=false,Margin=new Thickness(0,0,6,6)};
             var pulseView=new Button{Content="Darbe ölçümleri",IsEnabled=false,Margin=new Thickness(0,0,6,6)};
             bar.Children.Add(paView);bar.Children.Add(pulseView);
-            var frequencyLabel=new TextBlock{Text="Frekans",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,6,0)};
-            bar.Children.Add(frequencyLabel);
-            var frequencies=new ComboBox{MinWidth=145,IsEnabled=false,DisplayMemberPath="Label",Margin=new Thickness(0,0,0,6)};
-            System.Windows.Automation.AutomationProperties.SetName(frequencies,"Frekans (MHz)");
-            frequencies.ItemsPanel=new ItemsPanelTemplate(new FrameworkElementFactory(typeof(VirtualizingStackPanel)));
-            VirtualizingPanel.SetIsVirtualizing(frequencies,true);
-            VirtualizingPanel.SetVirtualizationMode(frequencies,VirtualizationMode.Recycling);
-            ScrollViewer.SetCanContentScroll(frequencies,true);
-            bar.Children.Add(frequencies);
+            var frequencyPicker=new MeasurementFrequencyPicker(bar,controls);
             var notice=new InlineNotice("Başlamak için bir .xlsx dosyası seç.");controls.Children.Add(notice);
             var filters=new WrapPanel{Visibility=Visibility.Collapsed};controls.Children.Add(filters);
             var areas=new WrapPanel{Margin=new Thickness(0,0,12,0)};
@@ -77,7 +64,7 @@ namespace PCManager {
                 var work=new CancellationTokenSource();
                 preparing=work;
                 var chosen=items.Select((x,i)=>new{x,i}).Where(x=>x.x.Item1.IsChecked==true).ToList();
-                var f=(frequencies.SelectedItem as FrequencyChoice)?.Value;
+                double? f=frequencyPicker.Selected;
                 var workbook=current;
                 var pulseMode=showPulse;
                 settingCard.Update(workbook,chosen.Select(x=>x.x.Item2).ToList(),f);
@@ -133,7 +120,7 @@ namespace PCManager {
                     work.Dispose();
                 }
             }
-            frequencies.SelectionChanged+=(s,e)=>Refresh();
+            frequencyPicker.Changed+=Refresh;
             paView.Click+=(s,e)=>{showPulse=false;Refresh();};
             pulseView.Click+=(s,e)=>{showPulse=true;Refresh();};
             theme.SelectionChanged+=(s,e)=>{
@@ -162,15 +149,15 @@ namespace PCManager {
                 try{
                     var imported=await Task.Run(()=>{
                         var data=MeasurementWorkbook.Read(path,import.Token);
-                        var values=new SortedSet<double>();
-                        double? repeated=null;
+                        var values=new SortedSet<int>();
+                        int? repeated=null;
                         foreach(var g in data.Groups)for(int i=0;i<g.Points.Count;i++){
                             if((i&1023)==0)import.Token.ThrowIfCancellationRequested();
-                            var frequency=g.Points[i].Frequency;
+                            var frequency=(int)g.Points[i].Frequency;
                             values.Add(frequency);
                             if(!repeated.HasValue&&i>0&&frequency==g.Points[i-1].Frequency)repeated=frequency;
                         }
-                        return Tuple.Create(data,values,repeated);
+                        return Tuple.Create(data,values.ToArray(),repeated);
                     },import.Token);
                     var result=imported.Item1;
                     if(closing)return;
@@ -183,10 +170,7 @@ namespace PCManager {
                         option.Checked+=(sender,eventArgs)=>Refresh();option.Unchecked+=(sender,eventArgs)=>Refresh();
                         items.Add(Tuple.Create(option,g));areas.Children.Add(option);
                     }
-                    var opts=new List<FrequencyChoice>{new FrequencyChoice()};
-                    opts.AddRange(imported.Item2.Select(x=>new FrequencyChoice{Value=x}));
-                    frequencies.ItemsSource=opts;frequencies.SelectedItem=opts.FirstOrDefault(o=>o.Value==imported.Item3)??opts[0];
-                    frequencies.IsEnabled=true;
+                    frequencyPicker.Reset(imported.Item2,imported.Item3);
                     var label=Path.GetFileName(path)+" · "+result.Sheet;
                     if(result.Skipped>0)notice.Warn(label+" · Geçerli frekans, dinamik alan veya ölçüm içermeyen "+result.Skipped+" satır çizilmedi.");
                     else notice.Text=label;
@@ -195,7 +179,7 @@ namespace PCManager {
                     if(closing)return;
                     if(committing){
                         loadingControls=true;
-                        current=null;showPulse=false;areas.Children.Clear();items.Clear();frequencies.ItemsSource=null;frequencies.IsEnabled=false;
+                        current=null;showPulse=false;areas.Children.Clear();items.Clear();frequencyPicker.Reset(Array.Empty<int>(),null);
                         foreach(var chart in new[]{width,pri})chart.Set("","",new PlotData.Frame(),null,"");
                         loadingControls=false;Refresh();
                     }

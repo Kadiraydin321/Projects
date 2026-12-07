@@ -179,7 +179,16 @@ static class Program {
                 try{MeasurementPlotData.Prepare(requests,true,null,cancelled.Token);}catch(OperationCanceledException){stopped=true;}
                 Check(stopped,"superseded graph preparation can be cancelled");
             }
-            Console.WriteLine("Excel measurements: 35 checks passed.");
+            var picks=new[]{0,1000,1025,1050,1075,1100,999975,1000000000};
+            Check(FrequencyLookup.TryQuery(" 1025 MHz ",out int selected,out bool unit)&&selected==1025&&unit,"typed MHz accepted");
+            Check(FrequencyLookup.TryQuery(" 100 ",out selected,out unit)&&selected==100&&!unit&&
+                !FrequencyLookup.TryQuery("1,025",out _,out _)&&!FrequencyLookup.TryQuery("2 GHz",out _,out _),"require unambiguous integer MHz");
+            Check(FrequencyLookup.Suggest(picks,10,7).SequenceEqual(new[]{1000,1025,1050,1075,1000000000}),"prefix covers variable-length frequencies");
+            Check(FrequencyLookup.Suggest(picks,10,2).SequenceEqual(new[]{1000,1025})&&FrequencyLookup.Suggest(picks,0,7).SequenceEqual(new[]{0}),"bounded and zero prefix");
+            Check(FrequencyLookup.Suggest(picks,101,7).Length==0&&!FrequencyLookup.Contains(picks,1010)&&FrequencyLookup.Contains(picks,1000),"do not guess missing frequencies");
+            var many=Enumerable.Range(0,100000).Select(i=>i*25).ToArray();
+            Check(FrequencyLookup.Suggest(many,1,7).Length==7&&FrequencyLookup.Suggest(many,24999,7).Length>0,"large frequency table remains searchable");
+            Console.WriteLine("Excel measurements: 41 checks passed.");
             LargeSweep();
 
         }finally{if(File.Exists(path))File.Delete(path);}
