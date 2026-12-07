@@ -31,13 +31,12 @@ static class Program {
                 if(chunked){
                     Write(Encoding.ASCII.GetBytes(body.Length.ToString("X")+"\r\n"));Write(body);
                     Write(Encoding.ASCII.GetBytes("\r\n0\r\n\r\n"));
-                }else Write(body);
+                }else if(body.Length>0)Write(body);
                 tls.Flush();
-                using(var reader=new StreamReader(tls,Encoding.UTF8)){
-                    string response=reader.ReadToEnd();
-                    int br=response.IndexOf("\r\n\r\n",StringComparison.Ordinal);
-                    return Tuple.Create(int.Parse(response.Split(' ')[1]),response.Substring(br+4));
-                }
+                // HTTP defines the body length. Do not wait for the TCP/TLS peer
+                // to close after a complete response (not equivalent on Schannel).
+                var fields=LocalSendClient.ReadResponse(tls,out int status);
+                return Tuple.Create(status,Encoding.UTF8.GetString(LocalSendClient.ReadBody(tls,fields)));
                 void Write(byte[] b){tls.Write(b,0,b.Length);}
             }
         }

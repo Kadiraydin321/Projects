@@ -163,7 +163,7 @@ namespace PCManager {
                 default:return new IOException("LocalSend HTTP isteğini kabul etmedi: "+status.ToString(CultureInfo.InvariantCulture));
             }
         }
-        static Dictionary<string,string> ReadResponse(Stream stream,out int status){
+        internal static Dictionary<string,string> ReadResponse(Stream stream,out int status){
             for(int loop=0;loop<4;loop++){
                 var first=ReadLine(stream,1024).Split(' ');
                 if(first.Length<2||(first[0]!="HTTP/1.1"&&first[0]!="HTTP/1.0")
@@ -195,7 +195,7 @@ namespace PCManager {
             }
             throw new IOException("LocalSend HTTP satırı çok uzun.");
         }
-        static byte[] ReadBody(Stream stream,Dictionary<string,string> fields){
+        internal static byte[] ReadBody(Stream stream,Dictionary<string,string> fields){
             const int max=65536;
             using(var output=new MemoryStream()){
                 if(fields.TryGetValue("Transfer-Encoding",out var te)){
