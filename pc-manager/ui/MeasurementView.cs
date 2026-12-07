@@ -213,7 +213,7 @@ namespace PCManager {
                 channels.Visibility=pulseMode?Visibility.Collapsed:Visibility.Visible;
                 actions.Visibility=footer.Visibility=workbook!=null?Visibility.Visible:Visibility.Collapsed;
                 if(workbook==null){ShowFilters(false);ShowSettings(false);}
-                filterToggle.Content=workbook==null?"Filtreler":"Filtreler · "+chosen.Count+"/"+items.Count+" alan";
+                filterToggle.ToolTip=chosen.Count+"/"+items.Count+" dinamik alan seçili · PA çizgileri ve MHz aralığı";
                 allAreas.IsEnabled=chosen.Count<items.Count;
                 System.Windows.Automation.AutomationProperties.SetItemStatus(paView,!pulseMode?"Seçili":"");
                 System.Windows.Automation.AutomationProperties.SetItemStatus(pulseView,pulseMode?"Seçili":"");
@@ -529,11 +529,22 @@ namespace PCManager {
             }
             {
                 var unit=selectedFrequency.HasValue?1:25;
-                var xstep=unit*Math.Max(1,Math.Ceiling((to-from)/(unit*Math.Max(1,Math.Floor(plot.Width/70)))));
-                for(double tick=Math.Ceiling(from/xstep)*xstep;tick<=to;tick+=xstep){
-                    double x=X(tick);dc.DrawLine(grid,new System.Windows.Point(x,plot.Top),new System.Windows.Point(x,plot.Bottom));
-                    var mark=Format(tick.ToString("0",Tr),muted);dc.DrawText(mark,new System.Windows.Point(x-mark.Width/2,plot.Bottom+6));
+                var slots=Math.Max(1,Math.Floor(plot.Width/68));
+                var minStep=Math.Max(unit,(to-from)/slots);
+                var decade=Math.Pow(10,Math.Floor(Math.Log10(minStep)));
+                double xstep=unit*Math.Ceiling(new[]{1.0,2,2.5,5,10,20}.First(v=>v*decade>=minStep)*decade/unit);
+                void Tick(double value){
+                    double x=X(value);
+                    dc.DrawLine(grid,new System.Windows.Point(x,plot.Top),new System.Windows.Point(x,plot.Bottom));
+                    var mark=Format(value.ToString("0",Tr),muted,11);
+                    double label=Math.Max(3,Math.Min(ActualWidth-3-mark.Width,x-mark.Width/2));
+                    dc.DrawText(mark,new System.Windows.Point(label,plot.Bottom+6));
                 }
+                double first=Math.Ceiling(from/unit)*unit,last=Math.Floor(to/unit)*unit;
+                if(first<=last)Tick(first);
+                for(double tick=Math.Ceiling(from/xstep)*xstep;tick<=to;tick+=xstep)
+                    if(tick>first&&tick<last&&X(tick)-X(first)>=37&&X(last)-X(tick)>=37)Tick(tick);
+                if(last>first&&X(last)-X(first)>=36)Tick(last);
             }
             dc.DrawLine(new Pen(muted,1),plot.BottomLeft,plot.BottomRight);
             dc.DrawLine(new Pen(muted,1),plot.TopLeft,plot.BottomLeft);
