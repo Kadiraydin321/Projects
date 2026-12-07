@@ -147,8 +147,9 @@ internal static class Program {
                 VerifyCableLoss(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
                 VerifyDeviceMac(screen,tabs,open,capture);
                 open.Invoke(screen,new object[]{"compare"});Pump(screen.Dispatcher);
-                if(capture!=null){capture("Karsilastirma");SavePanels(samples.ToArray(),screenshot);}
+                if(capture!=null)capture("Karsilastirma");
                 VerifyFileComparison(screen,screenType,Path.GetDirectoryName(exe));
+                if(capture!=null){capture("Hex");SavePanels(samples.ToArray(),screenshot);}
                 open.Invoke(screen,new object[]{"measurement"});Pump(screen.Dispatcher);
                 VerifyLargeMeasurement(screen,screenType,tabs,Path.GetDirectoryName(exe));
             } finally { SynchronizationContext.SetSynchronizationContext(priorContext); }
@@ -191,14 +192,14 @@ internal static class Program {
 
         a.Text=Path.Combine(folder,"Referans.bin");b.Text=Path.Combine(folder,"Karsi.bin");
         var bytes=new byte[19000];
-        File.WriteAllBytes(a.Text,bytes);
+        File.WriteAllBytes(a.Text,new byte[18999]);
         bytes[5]=65;bytes[9001]=66;bytes[9002]=67;bytes[18020]=68;
         File.WriteAllBytes(b.Text,bytes);
         pending=(Task)compare.Invoke(screen,null);
         WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"binary byte comparison");pending.GetAwaiter().GetResult();
         var result=RequiredField(screenType,"compareFileResult").GetValue(screen);
-        Expect(views.SelectedIndex==1&&(long)RequiredField(result.GetType(),"Differences").GetValue(result)==4&&
-            (long)RequiredField(result.GetType(),"DifferenceRuns").GetValue(result)==3,"Exact byte and range totals must appear.");
+        Expect(views.SelectedIndex==1&&(long)RequiredField(result.GetType(),"Differences").GetValue(result)==5&&
+            (long)RequiredField(result.GetType(),"DifferenceRuns").GetValue(result)==4,"Exact byte and range totals must appear.");
         var first=(Button)RequiredField(screenType,"hexFirst").GetValue(screen);
         var next=(Button)RequiredField(screenType,"hexForward").GetValue(screen);
         var previous=(Button)RequiredField(screenType,"hexBack").GetValue(screen);
@@ -212,6 +213,20 @@ internal static class Program {
         previous.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         WaitFor(screen.Dispatcher,()=>cursor.Text=="0x5","cross-page previous byte difference");
         VerifyHexHighlight(screen,screenType,hex);
+        VerifyHexBytePick(screen,screenType,hex,cursor);
+        var last=(Button)RequiredField(screenType,"hexLast").GetValue(screen);
+        last.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>cursor.Text=="0x4A37","last byte difference");
+        var info=(TextBlock)RequiredField(screenType,"hexSelectionStatus").GetValue(screen);
+        Expect(info.Text.Contains("A: Eksik")&&info.Text.Contains("B: 00"),"Inspecting the tail must distinguish an absent byte from zero.");
+        var page=(TextBlock)RequiredField(screenType,"hexMsg").GetValue(screen);
+        Expect(page.Text.StartsWith("Sayfa 3 / 3",StringComparison.Ordinal),"Last page must show its number and the total.");
+        var copy=(Button)RequiredField(screenType,"hexCopy").GetValue(screen);
+        Expect(copy.IsEnabled,"A selected byte must be copyable.");
+        copy.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Expect(Clipboard.GetText()==info.Text,"Copied details must match the selected address and both values.");
+        first.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>cursor.Text=="0x5","first byte after last");
         var theme=(ComboBox)RequiredField(screenType,"theme").GetValue(screen);
         int originalTheme=theme.SelectedIndex;
         theme.SelectedIndex=1-originalTheme;Pump(screen.Dispatcher);
@@ -233,6 +248,24 @@ internal static class Program {
         Expect(((Button)RequiredField(screenType,"hexBeyond").GetValue(screen)).IsEnabled,
             "A completed file pair should offer a manual Hex Compare handoff.");
         Console.WriteLine("PASS native text alignment, hex navigation, both themes and read-only handoff arguments");
+    }
+
+    static void VerifyHexBytePick(Window screen,Type screenType,DataGrid hex,TextBox cursor){
+        var first=hex.Items[0];hex.ScrollIntoView(first);hex.UpdateLayout();Pump(screen.Dispatcher);
+        var row=(DataGridRow)hex.ItemContainerGenerator.ContainerFromItem(first);
+        var cell=Visuals(row).OfType<TextBlock>().Last(c=>c.GetType().Name=="HexByteText");
+        var marked=cell.Inlines.OfType<Run>().Where(r=>r.FontWeight==FontWeights.Bold).ToArray();
+        foreach(var run in marked){
+            Rect from=run.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+            Rect until=run.ContentStart.GetPositionAtOffset(1).GetCharacterRect(LogicalDirection.Backward);
+            var point=new Point((from.X+until.X)/2,(from.Top+from.Bottom)/2);
+            int index=(int)cell.GetType().GetMethod("ByteAtPoint",Instance).Invoke(cell,new object[]{point});
+            Expect(index==5,"Mouse coordinates over both Hex and ASCII must map to the same exact byte.");
+            var picked=(Delegate)cell.GetType().GetProperty("BytePicked",Instance).GetValue(cell,null);
+            picked.DynamicInvoke(first,index);
+            var info=(TextBlock)RequiredField(screenType,"hexSelectionStatus").GetValue(screen);
+            Expect(cursor.Text=="0x5"&&info.Text.Contains("A: 00")&&info.Text.Contains("B: 41"),"Clicking a byte must inspect both values.");
+        }
     }
 
     static void VerifyHexHighlight(Window screen,Type screenType,DataGrid hex){

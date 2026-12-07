@@ -29,7 +29,8 @@ namespace PCManager {
         readonly DataGrid textGrid=Table(new string[0]);
         readonly DataGrid hexGrid=Table(new string[0]);
         readonly InlineNotice textStatus=new InlineNotice(),hexSelectionStatus=new InlineNotice(),hexNavigationNotice=new InlineNotice();
-        Button textBack,textForward,hexBack,hexForward,hexFirst,clearCompareFilters,hexBeyond;
+        Button textBack,textForward,hexBack,hexForward,hexFirst,hexLast,clearCompareFilters,hexBeyond,hexCopy;
+        readonly InlineNotice hexCopyNotice=new InlineNotice();
         long hexCursor=-1;
         bool selectingHex,refreshingFilters,hexBeyondBusy,hexFallbackTried;
         List<FolderRow> folderRows=new List<FolderRow>();
@@ -201,17 +202,18 @@ namespace PCManager {
             SearchBar(bar,"Sonuçlarda ara",filterFile);
             DockPanel.SetDock(bar,Dock.Top);panel.Children.Add(bar);
             var hexPanel=new DockPanel {Margin=new Thickness(5)};
-            var hexBar=Buttons();DockPanel.SetDock(hexBar,Dock.Top);hexPanel.Children.Add(hexBar);
+            var hexBar=Buttons();hexBar.Margin=new Thickness(0,3,0,0);DockPanel.SetDock(hexBar,Dock.Top);hexPanel.Children.Add(hexBar);
             hexBar.Children.Add(new TextBlock{Text="Hex adresi",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,7,0)});
             hexOffset.Margin=new Thickness(0,0,6,6);hexBar.Children.Add(hexOffset);
             readHex=Add(hexBar,"Adrese git",async(s,e)=>await LoadHex());
             previousHex=Add(hexBar,"Önceki sayfa",async(s,e)=>await LoadHex(Math.Max(0,pageStart-HexPageBytes)));
             nextHex=Add(hexBar,"Sonraki sayfa",async(s,e)=>await LoadHex(pageStart+HexPageBytes));
             hexOffset.KeyDown+=async(s,e)=>{if(e.Key==System.Windows.Input.Key.Enter&&readHex.IsEnabled){e.Handled=true;await LoadHex();}};
-            var hexNav=Buttons();DockPanel.SetDock(hexNav,Dock.Top);hexPanel.Children.Add(hexNav);
+            var hexNav=Buttons();hexNav.Margin=new Thickness(0);DockPanel.SetDock(hexNav,Dock.Top);hexPanel.Children.Add(hexNav);
             hexFirst=Add(hexNav,"İlk farka git",async(s,e)=>{var result=compareFileResult;if(result!=null&&result.First>=0)await RevealHex(result.First);});
-            hexBack=Add(hexNav,"Önceki bayt farkı",async(s,e)=>await MoveHexDifference(false));
-            hexForward=Add(hexNav,"Sonraki bayt farkı",async(s,e)=>await MoveHexDifference(true));
+            hexBack=Add(hexNav,"Önceki fark",async(s,e)=>await MoveHexDifference(false));
+            hexForward=Add(hexNav,"Sonraki fark",async(s,e)=>await MoveHexDifference(true));
+            hexLast=Add(hexNav,"Son farka git",async(s,e)=>{var result=compareFileResult;if(result!=null&&result.Last>=0)await RevealHex(result.Last);});
             hexNav.Children.Add(hexOnlyDiff);
             hexBeyond=Add(hexNav,"Beyond Compare’da aç",async(s,e)=>await OpenHexBeyond());
             hexBeyond.ToolTip="Bu iki dosyayı Beyond Compare 3/4’ün salt okunur Hex Compare görünümünde aç.";
@@ -220,14 +222,25 @@ namespace PCManager {
             DockPanel.SetDock(hexAddressNotice,Dock.Top);hexPanel.Children.Add(hexAddressNotice);
             hexAddressNotice.ClearOnEdit(hexOffset);
             DockPanel.SetDock(hexMsg,Dock.Top);hexPanel.Children.Add(hexMsg);
-            DockPanel.SetDock(hexSelectionStatus,Dock.Top);hexPanel.Children.Add(hexSelectionStatus);
+            var detailTools=Buttons();detailTools.Margin=new Thickness(0);
+            hexSelectionStatus.Margin=new Thickness(0,4,12,4);
+            hexSelectionStatus.VerticalAlignment=VerticalAlignment.Center;
+            detailTools.Children.Add(hexSelectionStatus);
+            hexCopy=Add(detailTools,"Bayt bilgilerini kopyala",(s,e)=>CopyHexSelection());
+            hexCopy.Margin=new Thickness(0,0,8,0);
+            detailTools.Children.Add(hexCopyNotice);
+            var detailCard=new Border {Padding=new Thickness(8,4,8,4),CornerRadius=new CornerRadius(8),
+                BorderThickness=new Thickness(1),Margin=new Thickness(0,0,0,6),Child=detailTools};
+            detailCard.SetResourceReference(Border.BackgroundProperty,"PingSoft");
+            detailCard.SetResourceReference(Border.BorderBrushProperty,"PingEdge");
+            DockPanel.SetDock(detailCard,Dock.Top);hexPanel.Children.Add(detailCard);
             var mono=CellStyle(null,null,null,true);
             hexGrid.Columns.Add(CompareColumn("Adres","Offset",0.85,mono));
-            hexGrid.Columns.Add(new HexByteColumn("A · Hex / ASCII",true));
-            hexGrid.Columns.Add(new HexByteColumn("B · Hex / ASCII",false));
-            hexGrid.Columns.Add(CompareColumn("Fark işareti","Marks",0.95,mono));
-            hexGrid.Columns.Add(CompareColumn("Fark adedi","DifferentCount",0.60,HexDifferenceCountStyle()));
-            hexGrid.Columns[0].MinWidth=120;hexGrid.Columns[3].MinWidth=124;hexGrid.Columns[4].MinWidth=74;
+            hexGrid.Columns.Add(new HexByteColumn("A · Hex / ASCII",true,SelectHexByte));
+            hexGrid.Columns.Add(new HexByteColumn("B · Hex / ASCII",false,SelectHexByte));
+            hexGrid.Columns.Add(CompareColumn("Fark", "DifferentCount",0.42,HexDifferenceCountStyle()));
+            hexGrid.Columns[0].MinWidth=98;hexGrid.Columns[3].MinWidth=57;
+            hexGrid.RowHeight=36;
             hexGrid.SelectionUnit=DataGridSelectionUnit.FullRow;
             hexGrid.SelectionChanged+=(s,e)=>{
                 var row=hexGrid.SelectedItem as HexRow;
@@ -235,6 +248,7 @@ namespace PCManager {
                     int mark=row.Marks.IndexOf('^');
                     hexCursor=row.Address+(mark<0?0:mark);
                     hexNavigationNotice.Text="";
+                    hexOffset.Text=HexAddress(hexCursor);
                 }
                 ShowHexSelection(row);
             };
@@ -255,7 +269,7 @@ namespace PCManager {
             System.Windows.Automation.AutomationProperties.SetName(textGrid,"Metin karşılaştırma tablosu");
             System.Windows.Automation.AutomationProperties.SetName(hexGrid,"Hex karşılaştırma tablosu");
             System.Windows.Automation.AutomationProperties.SetName(clearCompareFilters,"Karşılaştırma filtrelerini temizle");
-            foreach(var tool in new[]{hexFirst,hexBack,hexForward,previousHex,nextHex,textBack,textForward,readHex})
+            foreach(var tool in new[]{hexFirst,hexBack,hexForward,hexLast,previousHex,nextHex,textBack,textForward,readHex})
                 System.Windows.Automation.AutomationProperties.SetName(tool,(string)tool.Content);
             viewTabs.Items.Add(new TabItem {Header="Metin",Content=textPanel});
             viewTabs.Items.Add(new TabItem {Header="Hex",Content=hexPanel});
@@ -337,9 +351,40 @@ namespace PCManager {
             }
             textStatus.Text=forward?"Bu yönde başka görünür satır farkı yok.":"Bu yönde önceki görünür satır farkı yok.";
         }
+        void SelectHexByte(HexRow row,int index){
+            if(compareCancel!=null||row==null||index<0||index>=row.Marks.Length||!hexGrid.Items.Contains(row))return;
+            selectingHex=true;
+            try{
+                hexCursor=row.Address+index;
+                hexGrid.SelectedItem=row;hexGrid.Focus();
+                hexOffset.Text=HexAddress(hexCursor);
+                ShowHexSelection(row);
+                hexNavigationNotice.Text="";
+            }finally{selectingHex=false;}
+        }
+        static string DescribeByte(string bytes,string ascii,int index){
+            if(index>=ascii.Length)return "Eksik";
+            string hex=bytes.Substring(index*3,2);
+            byte value=byte.Parse(hex,NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture);
+            return value>=32&&value<=126?hex+" (‘"+(value==32?"boşluk":ascii[index].ToString())+"’)":hex+" (yazdırılamaz)";
+        }
+        string HexSelectionDetails(HexRow row){
+            if(row==null||hexCursor<row.Address||hexCursor-row.Address>=row.Marks.Length)return null;
+            int i=(int)(hexCursor-row.Address);
+            return HexAddress(hexCursor)+" · A: "+DescribeByte(row.BytesA,row.AsciiA,i)+" → B: "+DescribeByte(row.BytesB,row.AsciiB,i)+
+                " · "+(row.Marks[i]=='^'?"Farklı":"Aynı");
+        }
         void ShowHexSelection(HexRow row){
-            hexSelectionStatus.Text=row==null?"":row.Offset+" · "+row.DifferentCount+" farklı bayt"+(hexCursor>=row.Address&&hexCursor-row.Address<16?
-                " · Odak: "+HexAddress(hexCursor):"");
+            string details=HexSelectionDetails(row);
+            if(hexCopy!=null)hexCopy.IsEnabled=details!=null&&compareCancel==null;
+            hexCopyNotice.Text="";
+            hexSelectionStatus.Text=details??"A ve B değerlerini görmek için bir bayta tıkla.";
+        }
+        void CopyHexSelection(){
+            var details=HexSelectionDetails(hexGrid.SelectedItem as HexRow);
+            if(details==null||compareCancel!=null)return;
+            try{Clipboard.SetText(details);hexCopyNotice.Success("Kopyalandı.");}
+            catch(System.Runtime.InteropServices.ExternalException){hexCopyNotice.Warn("Pano meşgul; tekrar dene.");}
         }
         static string HexAddress(long offset)=>"0x"+offset.ToString("X",CultureInfo.InvariantCulture);
         void UpdateHexPageStatus(){
@@ -347,8 +392,9 @@ namespace PCManager {
             if(pageBytes==0){hexMsg.Text="İki dosya da boş.";return;}
             if(hexRows.Count==0)return;
             long end=pageStart+Math.Min(pageBytes-pageStart,HexPageBytes)-1;
-            hexMsg.Text=HexAddress(pageStart)+"–"+HexAddress(end)+" · "+hexGrid.Items.Count+" / "+hexRows.Count+
-                " satır · Kırmızı: farklı bayt · --: eksik bayt. Arama yalnız bu sayfada.";
+            hexMsg.Text="Sayfa "+(pageStart/HexPageBytes+1)+" / "+((pageBytes-1)/HexPageBytes+1)+" · "+
+                HexAddress(pageStart)+"–"+HexAddress(end)+" · "+hexGrid.Items.Count+" / "+hexRows.Count+
+                " satır · Kırmızı: fark · --: eksik. Arama bu sayfayla sınırlı.";
         }
         async Task MoveHexDifference(bool forward){
             if(compareCancel!=null||compareFileResult==null||compareFileResult.Differences==0)return;
@@ -403,7 +449,8 @@ namespace PCManager {
             readHex.IsEnabled=idle&&resultFileA!=null&&pageBytes>0;
             previousHex.IsEnabled=readHex.IsEnabled&&pageStart>0;
             nextHex.IsEnabled=readHex.IsEnabled&&pageStart<pageBytes-HexPageBytes;
-            if(hexFirst!=null)hexFirst.IsEnabled=hexBack.IsEnabled=hexForward.IsEnabled=readHex.IsEnabled&&compareFileResult.Differences>0;
+            if(hexFirst!=null)hexFirst.IsEnabled=hexBack.IsEnabled=hexForward.IsEnabled=hexLast.IsEnabled=readHex.IsEnabled&&compareFileResult.Differences>0;
+            if(hexCopy!=null)hexCopy.IsEnabled=idle&&HexSelectionDetails(hexGrid.SelectedItem as HexRow)!=null;
             if(textBack!=null)textBack.IsEnabled=textForward.IsEnabled=idle&&compareFileResult!=null&&compareFileResult.TextAvailable&&compareFileResult.Differences>0;
             if(hexBeyond!=null)hexBeyond.IsEnabled=idle&&!hexBeyondBusy&&!string.IsNullOrWhiteSpace(fileA.Text)&&!string.IsNullOrWhiteSpace(fileB.Text);
             if(clearCompareFilters!=null)clearCompareFilters.IsEnabled=filterFile.Text.Length!=0||textOnlyDiff.IsChecked==true||hexOnlyDiff.IsChecked==true;
