@@ -25,7 +25,6 @@ namespace PCManager {
             AutomationProperties.SetHelpText(input,"Frekansı MHz olarak yaz; Enter ile grafiğe git.");
             AutomationProperties.SetName(go,"Yazılan frekansa git");
             input.ToolTip="Örnek: 1025. Enter ile grafiğe git.";
-            all.ToolTip="Frekans filtresini kaldır ve tüm ölçümleri göster.";
             bar.Children.Add(label);bar.Children.Add(input);bar.Children.Add(go);bar.Children.Add(all);
             controls.Children.Add(results);controls.Children.Add(notice);
             input.TextChanged+=(s,e)=>ShowSuggestions();
@@ -40,8 +39,11 @@ namespace PCManager {
             all.Click+=(s,e)=>SetSelection(null);
             Reset(Array.Empty<int>(),null);
         }
-        internal void Reset(int[] frequencies,int? selected){
+        internal void Reset(int[] frequencies,int? selected,bool withinRange=false){
             values=frequencies;
+            all.Content=withinRange?"Aralıktaki tüm ölçümler":"Tüm frekanslar";
+            all.ToolTip=withinRange?"Tek frekans seçimini kaldır, yalnız uygulanan aralığı göster.":
+                "Tek frekans seçimini kaldır ve tüm ölçümleri göster.";
             label.IsEnabled=input.IsEnabled=go.IsEnabled=all.IsEnabled=values.Length>0;
             SetSelection(selected);
         }

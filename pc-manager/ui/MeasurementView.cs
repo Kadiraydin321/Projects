@@ -32,6 +32,26 @@ namespace PCManager {
             var export=new Button{Content="PNG olarak kaydet…",IsEnabled=false,Margin=new Thickness(0,0,6,6),
                 ToolTip="Görünen ölçüm grafiklerini PNG olarak kaydet"};
             bar.Children.Add(export);
+            var rangeBar=new WrapPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(0,2,0,3)};
+            var rangeStartLabel=new TextBlock{Text="Başlangıç (MHz)",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,6,4)};
+            var rangeEndLabel=new TextBlock{Text="Bitiş (MHz)",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,6,4)};
+            var rangeStart=new TextBox{Width=92,MaxLength=20,Margin=new Thickness(0,0,10,4)};
+            var rangeEnd=new TextBox{Width=92,MaxLength=20,Margin=new Thickness(0,0,8,4)};
+            var applyRange=new Button{Content="Aralığı uygula",Margin=new Thickness(0,0,6,4),
+                ToolTip="Girilen sınırlar dahil; boş sınır serbest. Uygula, tek frekanstan aralık görünümüne geçer."};
+            var clearRange=new Button{Content="Aralığı temizle",IsEnabled=false,Margin=new Thickness(0,0,6,4)};
+            System.Windows.Automation.AutomationProperties.SetName(rangeStart,"Başlangıç frekansı (MHz)");
+            System.Windows.Automation.AutomationProperties.SetName(rangeEnd,"Bitiş frekansı (MHz)");
+            System.Windows.Automation.AutomationProperties.SetName(applyRange,"Frekans aralığını uygula");
+            System.Windows.Automation.AutomationProperties.SetName(clearRange,"Frekans aralığını temizle");
+            System.Windows.Automation.AutomationProperties.SetLabeledBy(rangeStart,rangeStartLabel);
+            System.Windows.Automation.AutomationProperties.SetLabeledBy(rangeEnd,rangeEndLabel);
+            rangeStart.ToolTip=rangeEnd.ToolTip="MHz. Boş bırakılırsa bu yönde sınır uygulanmaz.";
+            rangeBar.Children.Add(rangeStartLabel);rangeBar.Children.Add(rangeStart);
+            rangeBar.Children.Add(rangeEndLabel);rangeBar.Children.Add(rangeEnd);
+            rangeBar.Children.Add(applyRange);rangeBar.Children.Add(clearRange);
+            controls.Children.Add(rangeBar);
+            var rangeNotice=new InlineNotice();controls.Children.Add(rangeNotice);
             var exportNotice=new InlineNotice();
             controls.Children.Add(exportNotice);
             var notice=new InlineNotice("Başlamak için bir .xlsx dosyası seç.");controls.Children.Add(notice);
@@ -57,6 +77,8 @@ namespace PCManager {
             Grid.SetColumn(pri,2);pulse.Children.Add(width);pulse.Children.Add(pri);plots.Children.Add(pulse);
             var items=new List<Tuple<CheckBox,MeasurementWorkbook.Group>>();
             MeasurementWorkbook.Result current=null;
+            int[] workbookFrequencies=Array.Empty<int>();
+            double? activeStart=null,activeEnd=null,lastSweepStart=null,lastSweepEnd=null;
             PlotData.Frame lastSweep=null;
             List<PlotData.Request> lastSweepRequests=null;
             bool showPulse=false, loadingControls=false;
@@ -111,6 +133,7 @@ namespace PCManager {
                 preparing=work;
                 var chosen=items.Select((x,i)=>new{x,i}).Where(x=>x.x.Item1.IsChecked==true).ToList();
                 double? f=frequencyPicker.Selected;
+                var start=activeStart;var end=activeEnd;bool hasRange=start.HasValue||end.HasValue;
                 var workbook=current;
                 var pulseMode=showPulse;
                 settingCard.Update(workbook,chosen.Select(x=>x.x.Item2).ToList(),f);
@@ -127,22 +150,25 @@ namespace PCManager {
                     }
                 }
                 var hint=workbook==null?"Grafiği görmek için bir Excel dosyası aç.":chosen.Count==0?
-                    "En az bir dinamik alan seç.":"Seçili ölçümlerde çizilebilir değer yok.";
+                    "En az bir dinamik alan seç.":hasRange?"Bu aralıkta çizilebilir ölçüm yok.":"Seçili ölçümlerde çizilebilir değer yok.";
                 foreach(var item in items.Select((x,i)=>new{x,i}))
                     item.x.Item1.Foreground=MeasurementChart.SeriesBrush(Palette,item.i);
                 pa.Visibility=pulseMode?Visibility.Collapsed:Visibility.Visible;
                 pulse.Visibility=pulseMode?Visibility.Visible:Visibility.Collapsed;
                 paView.IsEnabled=workbook!=null&&pulseMode;pulseView.IsEnabled=workbook!=null&&!pulseMode;
                 filters.Visibility=workbook!=null&&!pulseMode?Visibility.Visible:Visibility.Collapsed;
-                caption.Visibility=areaBox.Visibility=workbook!=null?Visibility.Visible:Visibility.Collapsed;
-                meta.Text=chosen.Count==0?"":chosen.Count+" dinamik alan · "+chosen.Sum(x=>{
-                    var points=x.x.Item2.Points;
-                    if(!f.HasValue)return points.Count;
-                    MeasurementWorkbook.FrequencyRange(points,f.Value,out int start,out int end);return end-start;
+                caption.Visibility=areaBox.Visibility=rangeBar.Visibility=workbook!=null?Visibility.Visible:Visibility.Collapsed;
+                string rangeText=!hasRange?"":start.HasValue&&end.HasValue?
+                    start.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR"))+"–"+end.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR"))+" MHz":
+                    (start.HasValue?"≥ "+start.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR")):"≤ "+end.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR")))+" MHz";
+                string count=chosen.Count==0?"":chosen.Count+" dinamik alan · "+chosen.Sum(x=>{
+                    PlotData.PointRange(x.x.Item2.Points,f,start,end,out int firstRow,out int afterLastRow);
+                    return afterLastRow-firstRow;
                 })+" ölçüm satırı";
+                meta.Text=rangeText.Length==0?count:"Frekans aralığı: "+rangeText+(count.Length==0?"":" · "+count);
                 var working=first.Count>0;
                 bool sweep=working&&!pulseMode&&!f.HasValue;
-                bool reuse=sweep&&lastSweep!=null&&first.Count==lastSweepRequests.Count;
+                bool reuse=sweep&&lastSweep!=null&&start==lastSweepStart&&end==lastSweepEnd&&first.Count==lastSweepRequests.Count;
                 for(int i=0;reuse&&i<first.Count;i++){
                     var a=first[i];var b=lastSweepRequests[i];
                     reuse=ReferenceEquals(a.Group,b.Group)&&a.Kind==b.Kind&&a.Color==b.Color;
@@ -154,12 +180,12 @@ namespace PCManager {
                     else if(working){
                         await Task.Delay(25,work.Token); // coalesce rapid filter changes
                         var result=await Task.Run(()=>Tuple.Create(
-                            PlotData.Prepare(first,!pulseMode,f,work.Token),
-                            pulseMode?PlotData.Prepare(second,false,f,work.Token):null),work.Token);
+                            PlotData.Prepare(first,!pulseMode,f,work.Token,start,end),
+                            pulseMode?PlotData.Prepare(second,false,f,work.Token,start,end):null),work.Token);
                         main=result.Item1;extra=result.Item2;
                     }else main=new PlotData.Frame();
                     if(closing||work.IsCancellationRequested||preparing!=work)return;
-                    if(sweep&&!reuse){lastSweep=main;lastSweepRequests=first;}
+                    if(sweep&&!reuse){lastSweep=main;lastSweepRequests=first;lastSweepStart=start;lastSweepEnd=end;}
                     if(pulseMode){
                         width.Set("Pulse Width",workbook?.PulseWidthLabel??"Pulse Width",main,f,hint);
                         pri.Set("PRI",workbook?.PRILabel??"PRI",extra??new PlotData.Frame(),f,hint);
@@ -176,6 +202,44 @@ namespace PCManager {
                     work.Dispose();
                 }
             }
+            void UpdateRangeButton(){
+                clearRange.IsEnabled=activeStart.HasValue||activeEnd.HasValue||
+                    rangeStart.Text.Length>0||rangeEnd.Text.Length>0;
+            }
+            void ChangeRange(double? start,double? end){
+                // Applying bounds is an explicit switch to the sweep. The
+                // single-frequency picker stays available inside the range.
+                activeStart=start;activeEnd=end;
+                bool active=start.HasValue||end.HasValue;
+                var allowed=active?workbookFrequencies.Where(f=>
+                    (!start.HasValue||f>=start.Value)&&(!end.HasValue||f<=end.Value)).ToArray():workbookFrequencies;
+                loadingControls=true;
+                try{frequencyPicker.Reset(allowed,null,active);}
+                finally{loadingControls=false;}
+                rangeNotice.Text="";UpdateRangeButton();Refresh();
+            }
+            void ApplyRange(){
+                if(current==null||loadingControls)return;
+                if(!PlotData.TryBound(rangeStart.Text,out var start)){
+                    rangeNotice.FieldError(rangeStart,"Başlangıcı MHz olarak yaz ya da boş bırak. Örnek: 1025 veya 1025,5.");return;
+                }
+                if(!PlotData.TryBound(rangeEnd.Text,out var end)){
+                    rangeNotice.FieldError(rangeEnd,"Bitişi MHz olarak yaz ya da boş bırak. Örnek: 4000 veya 4000,5.");return;
+                }
+                if(start.HasValue&&end.HasValue&&start.Value>end.Value){
+                    rangeNotice.FieldError(rangeEnd,"Bitiş frekansı başlangıçtan küçük olamaz.");return;
+                }
+                ChangeRange(start,end);
+            }
+            applyRange.Click+=(s,e)=>ApplyRange();
+            clearRange.Click+=(s,e)=>{
+                if(current==null||loadingControls)return;
+                rangeStart.Clear();rangeEnd.Clear();ChangeRange(null,null);
+            };
+            rangeStart.TextChanged+=(s,e)=>{rangeNotice.Text="";UpdateRangeButton();};
+            rangeEnd.TextChanged+=(s,e)=>{rangeNotice.Text="";UpdateRangeButton();};
+            KeyEventHandler rangeKey=(s,e)=>{if(e.Key==Key.Enter){e.Handled=true;ApplyRange();}};
+            rangeStart.PreviewKeyDown+=rangeKey;rangeEnd.PreviewKeyDown+=rangeKey;
             frequencyPicker.Changed+=Refresh;
             paView.Click+=(s,e)=>{showPulse=false;Refresh();};
             pulseView.Click+=(s,e)=>{showPulse=true;Refresh();};
@@ -219,6 +283,8 @@ namespace PCManager {
                     if(closing)return;
                     committing=true;loadingControls=true;
                     current=result; showPulse=false;
+                    workbookFrequencies=imported.Item2;activeStart=activeEnd=null;
+                    rangeStart.Clear();rangeEnd.Clear();rangeNotice.Text="";UpdateRangeButton();
                     lastSweep=null;lastSweepRequests=null;pa.ForgetSweep();
                     foreach(var chart in new[]{pa,width,pri})chart.Set("","",new PlotData.Frame(),null,"Grafik hazırlanıyor…");
                     areas.Children.Clear();items.Clear();
@@ -236,7 +302,10 @@ namespace PCManager {
                     if(closing)return;
                     if(committing){
                         loadingControls=true;
-                        current=null;showPulse=false;areas.Children.Clear();items.Clear();frequencyPicker.Reset(Array.Empty<int>(),null);
+                        current=null;showPulse=false;areas.Children.Clear();items.Clear();
+                        workbookFrequencies=Array.Empty<int>();activeStart=activeEnd=null;
+                        rangeStart.Clear();rangeEnd.Clear();rangeNotice.Text="";UpdateRangeButton();
+                        frequencyPicker.Reset(workbookFrequencies,null);
                         foreach(var chart in new[]{width,pri})chart.Set("","",new PlotData.Frame(),null,"");
                         loadingControls=false;Refresh();
                     }
@@ -299,7 +368,7 @@ namespace PCManager {
             data=frame;
             selectedFrequency=frequency;
             this.title=frequency.HasValue?title+" · "+frequency.Value.ToString("0",Tr)+" MHz":title;
-            if(overlay)this.title+=" · Tüm frekanslar";
+            if(overlay)this.title+=data.RangeActive?" · Seçili aralık":" · Tüm frekanslar";
             this.axisTitle=axisTitle;this.hint=hint;
             System.Windows.Automation.AutomationProperties.SetName(this,title);
             frameDrawing=null;InvalidateVisual();
@@ -470,9 +539,9 @@ namespace PCManager {
             // Keep individual real endpoints readable, including unpaired extra repeats.
             var pixels=new HashSet<int>();
             var markers=new StreamGeometry{FillRule=FillRule.Nonzero};
-            var radius=s.Sweep.Trace.Blocks.Count<=30?1.65:0.85;
+            var radius=s.Sweep.Blocks.Count<=30?1.65:0.85;
             using(var dots=markers.Open()){
-                foreach(var block in s.Sweep.Trace.Blocks.Values){
+                foreach(var block in s.Sweep.Blocks.Values){
                     pixels.Clear();
                     double x=X(block.Frequency);
                     foreach(var value in block.Raw){
@@ -493,7 +562,7 @@ namespace PCManager {
             var rows=new List<string>();
             foreach(var s in series){
                 if(overlay){
-                    if(!s.Sweep.Trace.Blocks.TryGetValue(target,out var block)||block.Raw.Count==0&&!block.Estimate.HasValue)continue;
+                    if(!s.Sweep.Blocks.TryGetValue(target,out var block)||block.Raw.Count==0&&!block.Estimate.HasValue)continue;
                     if(rows.Count>=12){rows.Add("…");break;}
                     var summary=s.Request.Group.Name+" · "+s.Request.Name+": "+block.Raw.Count+" ölçüm";
                     if(block.Raw.Count>0){

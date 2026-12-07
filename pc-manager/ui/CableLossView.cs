@@ -16,6 +16,8 @@ namespace PCManager {
             header.Children.Add(SectionTitle("Kablo kaybı ölçümü",true));
             var toolbar=Buttons();header.Children.Add(toolbar);
             var status=new InlineNotice();header.Children.Add(status);
+            var range=new RfFrequencyRange();header.Children.Add(range);
+            var targetStatus=new InlineNotice();header.Children.Add(targetStatus);
             var selected=new TextBlock{Margin=new Thickness(0,0,0,6)};header.Children.Add(selected);
             var chart=new CableLossChart{Margin=new Thickness(0,0,0,8)};
             var table=Table(new[]{"Ölçüm|Measurement","Frekans (MHz)|Mhz","Kayıp (dB)|Db"});
@@ -29,7 +31,7 @@ namespace PCManager {
             body.Children.Add(chart);Grid.SetRow(table,1);body.Children.Add(table);root.Children.Add(body);
             theme.SelectionChanged+=(s,e)=>Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render,new Action(chart.Restyle));
             CableLossInput.Data loadedFile=null;
-            CableLossInput.Series result=null;
+            var shown=Array.Empty<CableLossReader.Point>();
             string loadedName=null;
             CancellationTokenSource reading=null;
             Closed+=(s,e)=>reading?.Cancel();
@@ -57,15 +59,16 @@ namespace PCManager {
             toolbar.Children.Add(new TextBlock{Text="Frekans (MHz)",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0,0,6)});
             toolbar.Children.Add(input);
             void Pick(int index){
-                if(result==null||index<0||index>=result.Points.Length)return;
-                table.SelectedIndex=index;table.ScrollIntoView(result.Points[index]);chart.Select(index);
+                if(index<0||index>=shown.Length)return;
+                table.SelectedIndex=index;table.ScrollIntoView(shown[index]);chart.Select(index);
             }
             var go=Add(toolbar,"En yakın ölçüme git",(s,e)=>{
-                if(result==null)return;
+                if(shown.Length==0)return;
+                targetStatus.Text="";
                 if(!CableLossReader.TryNumber(input.Text,out var value)||value<0){
-                    status.FieldError(input,"MHz cinsinden sıfır veya pozitif bir frekans yaz.");return;
+                    targetStatus.FieldError(input,"MHz cinsinden sıfır veya pozitif bir frekans yaz.");return;
                 }
-                Pick(CableLossReader.Nearest(result.Points,value));
+                Pick(CableLossReader.Nearest(shown,value));
             });
             go.IsEnabled=false;
             input.KeyDown+=(s,e)=>{
@@ -77,33 +80,48 @@ namespace PCManager {
                 selected.Text=row==null?"":row.Mhz+" MHz · "+row.Db+" dB";
             };
             chart.Picked+=Pick;
-            void Show(CableLossInput.Series series,double? previousFrequency=null){
-                result=series;
+            void Show(CableLossInput.Series series,CableLossReader.Point previous=null){
+                range.Slice(series.Points.Length,i=>series.Points[i].Frequency,out int first,out int length);
+                if(length==series.Points.Length)shown=series.Points;
+                else{
+                    shown=new CableLossReader.Point[length];
+                    Array.Copy(series.Points,first,shown,0,length);
+                }
                 table.Columns[2].Header=series.Column;
-                table.ItemsSource=series.Points;chart.Set(series.Points,series.Heading);
-                var summary=loadedName+" · "+series.Detail+" · "+series.Points.Length.ToString("N0",CableLossReader.Turkish)+" ölçüm";
+                table.ItemsSource=shown;chart.Set(shown,series.Heading);
+                chart.Visibility=length==0?Visibility.Hidden:Visibility.Visible;
+                var summary=loadedName+" · "+series.Detail+" · "+length.ToString("N0",CableLossReader.Turkish)+" ölçüm";
+                int nonFinite=0;
+                if(series.NonFinite>0)foreach(var p in shown)
+                    if(double.IsInfinity(p.Loss)||double.IsNaN(p.Loss))nonFinite++;
                 if(series.Unmatched>0)status.Warn(summary+" · "+series.Unmatched+" eksik çift çizilmedi.");
-                else if(series.NonFinite>0)status.Warn(summary+" · "+series.NonFinite+" sonsuz dB değeri yalnız tabloda gösteriliyor.");
+                else if(nonFinite>0)status.Warn(summary+" · "+nonFinite+" sonsuz dB değeri yalnız tabloda gösteriliyor.");
                 else status.Text=summary;
-                go.IsEnabled=input.IsEnabled=true;
-                int index=previousFrequency.HasValue?CableLossReader.Nearest(series.Points,previousFrequency.Value):0;
-                input.Text=series.Points[index].Mhz;
+                range.ReportCount(length,series.Points.Length);
+                targetStatus.Text="";
+                go.IsEnabled=input.IsEnabled=length>0;
+                if(length==0){input.Text="";return;}
+                int index=previous==null?0:Array.IndexOf(shown,previous);
+                if(index<0)index=CableLossReader.Nearest(shown,previous.Frequency);
+                input.Text=shown[index].Mhz;
                 Pick(index);
             }
+            CableLossInput.Series Current()=>direction.SelectedIndex==1&&loadedFile.Reverse!=null?loadedFile.Reverse:loadedFile.First;
+            range.Changed+=()=>{
+                if(loadedFile!=null)Show(Current(),table.SelectedItem as CableLossReader.Point);
+            };
             direction.SelectionChanged+=(s,e)=>{
-                if(!settingDirection&&loadedFile?.Reverse!=null){
-                    var old=table.SelectedItem as CableLossReader.Point;
-                    Show(direction.SelectedIndex==1?loadedFile.Reverse:loadedFile.First,old?.Frequency);
-                }
+                if(!settingDirection&&loadedFile?.Reverse!=null)
+                    Show(Current(),table.SelectedItem as CableLossReader.Point);
             };
             cableLossImport=async path=>{
                 if(closing||reading!=null)return;
                 var active=reading=new CancellationTokenSource();
-                open.IsEnabled=direction.IsEnabled=false;status.Text="Ölçüm dosyası okunuyor…";
+                open.IsEnabled=direction.IsEnabled=range.IsEnabled=false;status.Text="Ölçüm dosyası okunuyor…";
                 try{
                     var loaded=await Task.Run(()=>CableLossInput.Read(path,active.Token),active.Token);
                     if(closing)return;
-                    loadedFile=loaded;loadedName=Path.GetFileName(path);
+                    loadedFile=loaded;loadedName=Path.GetFileName(path);range.Reset();
                     settingDirection=true;
                     direction.SelectedIndex=0;
                     direction.Visibility=loaded.Reverse==null?Visibility.Collapsed:Visibility.Visible;
@@ -114,7 +132,8 @@ namespace PCManager {
                 catch(Exception e) when(e is IOException||e is UnauthorizedAccessException){
                     if(!closing)status.Error("Ölçüm dosyası okunamadı. Dosyanın konumunu ve erişim iznini kontrol et.");
                 }finally{
-                    reading=null;active.Dispose();if(!closing)open.IsEnabled=direction.IsEnabled=true;
+                    reading=null;active.Dispose();
+                    if(!closing){open.IsEnabled=direction.IsEnabled=true;range.IsEnabled=loadedFile!=null;}
                 }
             };
             status.Text="XML kaybı, Touchstone S21/S12 iletimi veya S11 yansıması çizilebilir.";

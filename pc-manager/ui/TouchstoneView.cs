@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,6 +24,7 @@ namespace PCManager {
             public string Vswr=>TouchstoneReader.Reflection(Parameter)?TouchstoneNumber(Value.Vswr):"—";
             public event PropertyChangedEventHandler PropertyChanged;
             internal void Select(Parameter value){
+                if(Parameter==value)return;
                 Parameter=value;
                 PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(""));
             }
@@ -53,6 +55,7 @@ namespace PCManager {
             metric.ItemsSource=new[]{"Büyüklük (dB)","Faz (°)"};metric.SelectedIndex=0;
             parameterPicker.IsEnabled=metric.IsEnabled=false;
             jumpPanel.Children.Add(parameterPicker);jumpPanel.Children.Add(metric);
+            var range=new RfFrequencyRange();header.Children.Add(range);
             var targetStatus=new InlineNotice();header.Children.Add(targetStatus);
             var grid=Table(new[]{"Frekans (MHz)|Frequency","S11 (dB)|Magnitude","Faz (°)|Phase","Geri dönüş kaybı (dB)|ReturnLoss","VSWR|Vswr"});
             grid.CanUserSortColumns=false;
@@ -65,24 +68,24 @@ namespace PCManager {
             body.Children.Add(chart);Grid.SetRow(grid,1);body.Children.Add(grid);
             root.Children.Add(body);
             theme.SelectionChanged+=(s,e)=>Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render,new Action(chart.Restyle));
-            TouchstoneReader.Sweep sweep=null;
-            TouchstoneGridRow[] rows=null;
+            TouchstoneReader.Sweep source=null,sweep=null;
+            TouchstoneGridRow[] allRows=null,rows=null;
             CancellationTokenSource reading=null;
             Closed+=(s,e)=>reading?.Cancel();
             Parameter ActiveParameter()=>parameterPicker.SelectedItem is Parameter current?current:Parameter.S11;
             string RowText(TouchstoneGridRow row)=>row.Frequency+" MHz · "+ActiveParameter()+" "+row.Magnitude+" dB · Faz "+row.Phase+"°";
             void RefreshParameter(){
-                if(sweep==null)return;
+                if(source==null)return;
                 var channel=ActiveParameter();
                 string name=channel.ToString();
                 chart.SetMetric(channel,metric.SelectedIndex==1);
                 grid.Columns[1].Header=name+" (dB)";
                 grid.Columns[3].Visibility=grid.Columns[4].Visibility=TouchstoneReader.Reflection(channel)?Visibility.Visible:Visibility.Collapsed;
                 string Label(TouchstoneReader.Point p)=>TouchstoneNumber(p.At(channel).Db)+" dB @ "+TouchstoneNumber(p.Hz/1e6)+" MHz";
-                string reference=TouchstoneNumber(sweep.Ohms)+" Ω";
-                if(sweep.Ports==2&&sweep.Port2Ohms!=sweep.Ohms)
-                    reference="P1 "+reference+" / P2 "+TouchstoneNumber(sweep.Port2Ohms)+" Ω";
-                summary.Text=rows.Length.ToString("N0",TouchstoneCulture)+" nokta · "+reference+" · "+
+                string reference=TouchstoneNumber(source.Ohms)+" Ω";
+                if(source.Ports==2&&source.Port2Ohms!=source.Ohms)
+                    reference="P1 "+reference+" / P2 "+TouchstoneNumber(source.Port2Ohms)+" Ω";
+                summary.Text=sweep==null?"0 nokta · "+reference:rows.Length.ToString("N0",TouchstoneCulture)+" nokta · "+reference+" · "+
                     rows[0].Frequency+"–"+rows[rows.Length-1].Frequency+" MHz\n"+
                     "En düşük "+name+": "+Label(sweep.Lowest(channel))+"   ·   En yüksek "+name+": "+Label(sweep.Highest(channel));
                 if(grid.SelectedItem is TouchstoneGridRow picked)targetStatus.Text=RowText(picked);
@@ -101,8 +104,7 @@ namespace PCManager {
             }
             grid.SelectionChanged+=(s,e)=>{
                 chart.SetSelected(grid.SelectedIndex);
-                if(grid.SelectedItem is TouchstoneGridRow picked)
-                    targetStatus.Text=RowText(picked);
+                targetStatus.Text=grid.SelectedItem is TouchstoneGridRow picked?RowText(picked):"";
             };
             chart.PointPicked+=SelectMeasure;
             var go=Add(jumpPanel,"En yakın noktaya git",(s,e)=>{
@@ -123,6 +125,36 @@ namespace PCManager {
                 if(e.Key!=System.Windows.Input.Key.Enter||!go.IsEnabled)return;
                 e.Handled=true;go.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,go));
             };
+            void ShowRange(TouchstoneGridRow previous){
+                if(source==null)return;
+                range.Slice(allRows.Length,i=>allRows[i].Point.Hz/1e6,out int first,out int length);
+                if(length==allRows.Length){
+                    sweep=source;rows=allRows;
+                }else{
+                    rows=new TouchstoneGridRow[length];
+                    Array.Copy(allRows,first,rows,0,length);
+                    if(length==0)sweep=null;
+                    else{
+                        var points=new List<TouchstoneReader.Point>(length);
+                        foreach(var row in rows)points.Add(row.Point);
+                        sweep=new TouchstoneReader.Sweep(source.Ohms,source.Port2Ohms,source.Ports,source.NoiseRows,points);
+                    }
+                }
+                var value=ActiveParameter();foreach(var row in rows)row.Select(value);
+                grid.ItemsSource=rows;chart.SetSweep(sweep);
+                chart.Visibility=length==0?Visibility.Hidden:Visibility.Visible;
+                go.IsEnabled=frequency.IsEnabled=length>0;
+                frequency.Text=length==0?"":rows[0].Frequency;
+                targetStatus.Text="";
+                RefreshParameter();
+                range.ReportCount(length,allRows.Length);
+                if(previous!=null){
+                    int index=Array.IndexOf(rows,previous);
+                    if(index<0&&sweep!=null)index=sweep.Nearest(previous.Point.Hz);
+                    if(index>=0){frequency.Text=rows[index].Frequency;SelectMeasure(index);}
+                }
+            }
+            range.Changed+=()=>ShowRange(grid.SelectedItem as TouchstoneGridRow);
             Button open=null;
             open=Add(toolbar,"Touchstone dosyası aç…",async(s,e)=>{
                 if(reading!=null)return;
@@ -138,7 +170,7 @@ namespace PCManager {
                 try{
                     reading=new CancellationTokenSource();
                     var token=reading.Token;
-                    open.IsEnabled=false;status.Text="Dosya okunuyor…";
+                    open.IsEnabled=range.IsEnabled=false;status.Text="Dosya okunuyor…";
                     var loaded=await Task.Run(()=>{
                         var parsed=TouchstoneReader.Read(path,token);
                         var table=new TouchstoneGridRow[parsed.Points.Count];
@@ -149,20 +181,19 @@ namespace PCManager {
                         return Tuple.Create(parsed,table);
                     },token);
                     if(closing)return;
-                    sweep=loaded.Item1;rows=loaded.Item2;
-                    grid.ItemsSource=rows;chart.SetSweep(sweep);
-                    parameterPicker.ItemsSource=sweep.Ports==2?new[]{Parameter.S11,Parameter.S21,Parameter.S12,Parameter.S22}:new[]{Parameter.S11};
-                    parameterPicker.SelectedIndex=0;parameterPicker.IsEnabled=sweep.Ports==2;
-                    metric.IsEnabled=true;RefreshParameter();
-                    if(sweep.NoiseRows>0)status.Warn(Path.GetFileName(path)+" açıldı. Gürültü bloğu çizime dahil edilmedi.");
+                    source=loaded.Item1;allRows=loaded.Item2;
+                    range.Reset();
+                    parameterPicker.ItemsSource=source.Ports==2?new[]{Parameter.S11,Parameter.S21,Parameter.S12,Parameter.S22}:new[]{Parameter.S11};
+                    parameterPicker.SelectedIndex=0;parameterPicker.IsEnabled=source.Ports==2;
+                    metric.IsEnabled=true;ShowRange(null);
+                    if(source.NoiseRows>0)status.Warn(Path.GetFileName(path)+" açıldı. Gürültü bloğu çizime dahil edilmedi.");
                     else status.Success(Path.GetFileName(path)+" açıldı.");
-                    targetStatus.Text="";frequency.Text=rows[0].Frequency;go.IsEnabled=frequency.IsEnabled=true;
                 }catch(OperationCanceledException){}
                 catch(InvalidDataException ex){if(!closing)status.Error(ex.Message);}
                 catch(Exception ex) when(ex is IOException||ex is UnauthorizedAccessException||ex is System.Runtime.InteropServices.COMException){
                     if(!closing)status.Error("Dosya açılamadı. Erişim iznini ve dosyanın konumunu kontrol et.");
                 }
-                finally{reading?.Dispose();reading=null;if(!closing)open.IsEnabled=true;}
+                finally{reading?.Dispose();reading=null;if(!closing){open.IsEnabled=true;range.IsEnabled=source!=null;}}
             };
             open.Tag="primary";
             Add(toolbar,"PRN → S2P…",async(s,e)=>{

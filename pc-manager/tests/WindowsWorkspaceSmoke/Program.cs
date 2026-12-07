@@ -346,6 +346,14 @@ internal static class Program {
             System.Windows.Automation.AutomationProperties.GetName(chart).Contains("Yansıma"),
             "Single-port S11 must not be labelled cable transmission loss; its zero magnitude must remain visible in the table.");
         Console.WriteLine("PASS cable screen S21/S12 transmission, MHz selection, S11 reflection and infinite-value gap");
+        SetPlotRange(page,"1025","1025",screen.Dispatcher);
+        Expect(table.Items.Count==1&&CableCell(table.Items[0],"Mhz")=="1025"&&CableCell(table.Items[0],"Db")=="−∞",
+            "Cable range must include the exact boundary without fabricating a dB number.");
+        SetPlotRange(page,"1100","1200",screen.Dispatcher);
+        Expect(table.Items.Count==0,"Cable range without samples must be empty.");
+        ClearPlotRange(page,screen.Dispatcher);
+        Expect(table.Items.Count==3,"Clearing cable range must restore the original file.");
+
 
     }
 
@@ -418,6 +426,14 @@ internal static class Program {
         Expect(picker.Items.Count==1&&picker.SelectedItem.ToString()=="S11"&&grid.Items.Count==2,
             "The single-port S11 reader must still work.");
         Console.WriteLine("PASS Touchstone import and native S11, S21, S12, S22 magnitude/phase plots; .s1p remains compatible");
+        SetPlotRange(page,"1000,1","1025",screen.Dispatcher);
+        Expect(grid.Items.Count==1&&CableCell(grid.Items[0],"Frequency")=="1025",
+            "Touchstone range must support decimal comma and include the upper endpoint.");
+        SetPlotRange(page,"1200","1000",screen.Dispatcher);
+        Expect(grid.Items.Count==1,"An invalid Touchstone range must preserve the current selection.");
+        ClearPlotRange(page,screen.Dispatcher);
+        Expect(grid.Items.Count==2,"Clearing Touchstone range must restore the source series.");
+
     }
 
     static void VerifyPrnConversion(Window screen,TabControl tabs,string folder){
@@ -637,6 +653,44 @@ internal static class Program {
         Expect(!ReferenceEquals(firstFrame,Data(chart)),"Changed channel filters should not reuse the wrong prepared frame.");
         Console.WriteLine("PASS native PA benchmark {0} rows: import {1} ms; first sweep {2} ms; warm sweeps {3} ms",
             repeats*frequencies,imported,timings[0],string.Join(", ",timings.Skip(1)));
+        VerifyMeasurementRange(screen,page,chart);
+    }
+
+    static T PlotControl<T>(FrameworkElement page,string name) where T:FrameworkElement {
+        return Visuals(page).OfType<T>().Single(c=>System.Windows.Automation.AutomationProperties.GetName(c)==name);
+    }
+    static void SetPlotRange(FrameworkElement page,string start,string end,Dispatcher dispatcher){
+        PlotControl<TextBox>(page,"Başlangıç frekansı (MHz)").Text=start;
+        PlotControl<TextBox>(page,"Bitiş frekansı (MHz)").Text=end;
+        PlotControl<Button>(page,"Frekans aralığını uygula").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(dispatcher);
+    }
+    static void ClearPlotRange(FrameworkElement page,Dispatcher dispatcher){
+        PlotControl<Button>(page,"Frekans aralığını temizle").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(dispatcher);
+    }
+    static double FrameBound(DependencyObject chart,string key){
+        var frame=Data(chart);
+        return (double)RequiredField(frame.GetType(),key).GetValue(frame);
+    }
+    static void VerifyMeasurementRange(Window screen,FrameworkElement page,FrameworkElement chart){
+        SetPlotRange(page,"1025","1075",screen.Dispatcher);
+        WaitFor(screen.Dispatcher,()=>FrameBound(chart,"From")==1025&&FrameBound(chart,"To")==1075,"bounded PA plot");
+        foreach(var series in Series(chart)){
+            var sweep=RequiredField(series.GetType(),"Sweep").GetValue(series);
+            var tracks=(Array)RequiredField(sweep.GetType(),"Tracks").GetValue(sweep);
+            Expect(tracks.Length==120&&tracks.Cast<Array>().All(t=>t.Length==2),
+                "Range must retain all repeats but restrict PA edges to the requested band.");
+        }
+        SetPlotRange(page,"1075","1025",screen.Dispatcher);
+        Expect(FrameBound(chart,"From")==1025&&FrameBound(chart,"To")==1075,"Invalid range cannot replace PA output.");
+        var pulse=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"Darbe ölçümleri"));
+        pulse.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        var charts=Visuals(page).Where(x=>x.GetType().Name=="MeasurementChart").ToArray();
+        WaitFor(screen.Dispatcher,()=>charts.Skip(1).All(c=>FrameBound(c,"From")==1025&&FrameBound(c,"To")==1075),"bounded Pulse Width/PRI");
+        ClearPlotRange(page,screen.Dispatcher);
+        WaitFor(screen.Dispatcher,()=>charts.Skip(1).All(c=>FrameBound(c,"From")==1000&&FrameBound(c,"To")==4000),"cleared Pulse Width/PRI range");
+        Console.WriteLine("PASS inclusive MHz range on all RF and Excel views, invalid/empty handling and clear");
     }
 
     static object Data(DependencyObject chart){return RequiredField(chart.GetType(),"data").GetValue(chart);}

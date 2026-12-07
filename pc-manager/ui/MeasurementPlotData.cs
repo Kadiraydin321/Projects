@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -20,16 +21,77 @@ namespace PCManager {
                     case Channel.PulseWidth:return p.PulseWidth;default:return p.PRI;}
             }
         }
+        // Workbook frequencies are sorted by nominal MHz and then by source row.
+        internal static void PointRange(List<MeasurementWorkbook.Point> points,double? frequency,double? start,double? end,
+            out int first,out int afterLast){
+            if(frequency.HasValue){
+                if((start.HasValue&&frequency.Value<start.Value)||(end.HasValue&&frequency.Value>end.Value)){
+                    first=afterLast=0;return;
+                }
+                MeasurementWorkbook.FrequencyRange(points,frequency.Value,out first,out afterLast);return;
+            }
+            first=start.HasValue?MeasurementWorkbook.LowerFrequency(points,start.Value):0;
+            if(end.HasValue)MeasurementWorkbook.FrequencyRange(points,end.Value,out _,out afterLast);
+            else afterLast=points.Count;
+            if(afterLast<first)afterLast=first;
+        }
+        internal static bool TryBound(string text,out double? bound){
+            bound=null;
+            text=(text??"").Trim();
+            if(text.Length==0)return true;
+            if(text.EndsWith("MHz",StringComparison.OrdinalIgnoreCase))text=text.Substring(0,text.Length-3).TrimEnd();
+            const NumberStyles style=NumberStyles.AllowDecimalPoint;
+            if(!(double.TryParse(text,style,CultureInfo.InvariantCulture,out var value)||
+                 double.TryParse(text,style,CultureInfo.GetCultureInfo("tr-TR"),out value))||
+                double.IsNaN(value)||double.IsInfinity(value)||value<0||value>FrequencyLookup.Maximum)return false;
+            bound=value;return true;
+        }
         internal sealed class Overlay {
             internal readonly MeasurementWorkbook.FrequencyTrace Trace;
+            internal readonly SortedDictionary<double,MeasurementWorkbook.FrequencyTrace.Block> Blocks;
             internal readonly MeasurementWorkbook.FrequencyTrace.Step[][] Tracks;
             internal readonly MeasurementWorkbook.FrequencyTrace.Block[] Estimates;
             internal Overlay(MeasurementWorkbook.Group group,Channel channel){
                 var req=new Request(group,0,channel);
                 Trace=MeasurementWorkbook.FrequencyTrace.Build(group,req.Read);
+                Blocks=Trace.Blocks;
                 Tracks=Trace.Steps().GroupBy(s=>s.Repeat).Select(g=>g.ToArray()).ToArray();
-                Estimates=Trace.Blocks.Values.Where(b=>b.Estimate.HasValue).ToArray();
+                Estimates=Blocks.Values.Where(b=>b.Estimate.HasValue).ToArray();
             }
+            Overlay(Overlay source,double? start,double? end,CancellationToken token){
+                Trace=source.Trace;
+                Blocks=new SortedDictionary<double,MeasurementWorkbook.FrequencyTrace.Block>();
+                foreach(var entry in source.Blocks){
+                    token.ThrowIfCancellationRequested();
+                    if(start.HasValue&&entry.Key<start.Value)continue;
+                    if(end.HasValue&&entry.Key>end.Value)break;
+                    Blocks.Add(entry.Key,entry.Value);
+                }
+                Estimates=Blocks.Values.Where(b=>b.Estimate.HasValue).ToArray();
+                var tracks=new List<MeasurementWorkbook.FrequencyTrace.Step[]>(source.Tracks.Length);
+                foreach(var track in source.Tracks){
+                    token.ThrowIfCancellationRequested();
+                    // Frequencies advance within each ordinal track. Keep only
+                    // complete segments with both ends inside the interval.
+                    int from=start.HasValue?FindEdge(track,start.Value,false):0;
+                    int to=end.HasValue?FindEdge(track,end.Value,true):track.Length;
+                    if(to<=from)continue;
+                    if(from==0&&to==track.Length){tracks.Add(track);continue;}
+                    var kept=new MeasurementWorkbook.FrequencyTrace.Step[to-from];
+                    Array.Copy(track,from,kept,0,kept.Length);tracks.Add(kept);
+                }
+                Tracks=tracks.ToArray();
+            }
+            static int FindEdge(MeasurementWorkbook.FrequencyTrace.Step[] track,double key,bool end){
+                int lo=0,hi=track.Length;
+                while(lo<hi){
+                    int m=lo+(hi-lo)/2;
+                    if(end?track[m].RightFrequency<=key:track[m].LeftFrequency<key)lo=m+1;else hi=m;
+                }
+                return lo;
+            }
+            internal Overlay Restrict(double? start,double? end,CancellationToken token)=>
+                start.HasValue||end.HasValue?new Overlay(this,start,end,token):this;
         }
         sealed class Pair {
             internal readonly Lazy<Overlay> PA1,PA2;
@@ -53,18 +115,18 @@ namespace PCManager {
         internal sealed class Frame {
             internal readonly List<Series> Series=new List<Series>();
             internal double From,To,Low,High,Step;
-            internal bool HasPA1,HasPA2,HasEstimates;
+            internal bool HasPA1,HasPA2,HasEstimates,RangeActive;
         }
-        internal static Frame Prepare(IEnumerable<Request> requests,bool amplitude,double? frequency,CancellationToken ct){
-            var frame=new Frame();
+        internal static Frame Prepare(IEnumerable<Request> requests,bool amplitude,double? frequency,CancellationToken ct,
+            double? start=null,double? end=null){
+            var frame=new Frame{RangeActive=start.HasValue||end.HasValue};
             double fmin=double.PositiveInfinity,fmax=double.NegativeInfinity,min=fmin,max=fmax;
             foreach(var req in requests){
                 ct.ThrowIfCancellationRequested();
                 var points=req.Group.Points;
-                int first=0,end=points.Count;
-                if(frequency.HasValue)MeasurementWorkbook.FrequencyRange(points,frequency.Value,out first,out end);
+                PointRange(points,frequency,start,end,out int first,out int afterLast);
                 bool any=false,repeated=false;
-                for(int i=first;i<end;i++){
+                for(int i=first;i<afterLast;i++){
                     if((i&1023)==0)ct.ThrowIfCancellationRequested();
                     var point=points[i];
                     if(!frequency.HasValue&&i>first&&points[i-1].Frequency==point.Frequency)repeated=true;
@@ -78,15 +140,16 @@ namespace PCManager {
                 Overlay sweep=null;
                 if(amplitude&&!frequency.HasValue){
                     var pair=Cache.GetValue(req.Group,g=>new Pair(g));
-                    sweep=(req.Kind==Channel.PA1?pair.PA1:pair.PA2).Value;
+                    sweep=(req.Kind==Channel.PA1?pair.PA1:pair.PA2).Value.Restrict(start,end,ct);
                     foreach(var block in sweep.Estimates){
                         double estimate=block.Estimate.Value;
                         min=Math.Min(min,estimate);max=Math.Max(max,estimate);
+                        fmin=Math.Min(fmin,block.Frequency);fmax=Math.Max(fmax,block.Frequency);
                     }
                     frame.HasEstimates|=sweep.Estimates.Length>0;
                 }
                 frame.HasPA1|=req.Kind==Channel.PA1;frame.HasPA2|=req.Kind==Channel.PA2;
-                frame.Series.Add(new Series(req,first,end,sweep,repeated));
+                frame.Series.Add(new Series(req,first,afterLast,sweep,repeated));
             }
             ct.ThrowIfCancellationRequested();
             if(frame.Series.Count>0){
