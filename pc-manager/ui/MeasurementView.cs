@@ -17,21 +17,56 @@ namespace PCManager {
         Func<string,Task> measurementImport;
         Func<string,Task<bool>> measurementExport;
         UIElement BuildMeasurement(){
-            var root=new Grid{Margin=new Thickness(14,8,14,12)};
+            var root=new Grid{Margin=new Thickness(14,10,14,10)};
             root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
             root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
-            var controls=new StackPanel{Margin=new Thickness(0,0,0,10)};
-            root.Children.Add(controls);
-            var bar=Buttons(); controls.Children.Add(bar);
-            var choose=new Button{Content="Excel dosyasını aç…",Tag="primary",Margin=new Thickness(0,0,8,6)};
-            bar.Children.Add(choose);
-            var paView=new Button{Content="PA karşılaştırması",IsEnabled=false,Margin=new Thickness(0,0,6,6)};
-            var pulseView=new Button{Content="Darbe ölçümleri",IsEnabled=false,Margin=new Thickness(0,0,6,6)};
-            bar.Children.Add(paView);bar.Children.Add(pulseView);
-            var frequencyPicker=new MeasurementFrequencyPicker(bar,controls);
-            var export=new Button{Content="PNG olarak kaydet…",IsEnabled=false,Margin=new Thickness(0,0,6,6),
+            root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            TextBlock Caption(string text){
+                var label=new TextBlock{Text=text,FontSize=11,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,0,0,3)};
+                label.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");return label;
+            }
+            Border Panel(UIElement child,Thickness padding,bool shaded){
+                var card=new Border{Child=child,Padding=padding,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10)};
+                card.SetResourceReference(Border.BorderBrushProperty,"PingEdge");
+                if(shaded)card.SetResourceReference(Border.BackgroundProperty,"PingSoft");
+                return card;
+            }
+            var controls=new StackPanel();
+            var toolbar=Panel(controls,new Thickness(10,7,10,4),false);
+            toolbar.Margin=new Thickness(0,0,0,8);root.Children.Add(toolbar);
+            var fileBar=new DockPanel{LastChildFill=true,Margin=new Thickness(0,0,0,3)};
+            controls.Children.Add(fileBar);
+            var choose=new Button{Content="Excel dosyasını aç…",Tag="primary",Margin=new Thickness(0,0,8,4)};
+            var export=new Button{Content="PNG olarak kaydet…",IsEnabled=false,Margin=new Thickness(8,0,0,4),
                 ToolTip="Görünen ölçüm grafiklerini PNG olarak kaydet"};
-            bar.Children.Add(export);
+            DockPanel.SetDock(choose,Dock.Left);DockPanel.SetDock(export,Dock.Right);
+            fileBar.Children.Add(choose);fileBar.Children.Add(export);
+            var fileLabel=new TextBlock{Text="Henüz dosya açılmadı",FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,
+                TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(2,0,2,4)};
+            fileBar.Children.Add(fileLabel);
+            var notice=new InlineNotice();controls.Children.Add(notice);
+            var exportNotice=new InlineNotice();controls.Children.Add(exportNotice);
+
+            var actions=new WrapPanel{VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed};
+            controls.Children.Add(actions);
+            var paView=new Button{Content="PA karşılaştırması",IsEnabled=false,Margin=new Thickness(0,0,5,4)};
+            var pulseView=new Button{Content="Darbe ölçümleri",IsEnabled=false,Margin=new Thickness(0,0,12,4)};
+            actions.Children.Add(paView);actions.Children.Add(pulseView);
+            var frequencyPicker=new MeasurementFrequencyPicker(actions,controls);
+            var filterToggle=new Button{Content="Filtreler",Margin=new Thickness(5,0,0,4),
+                MinHeight=32,Padding=new Thickness(10,3,10,3),ToolTip="PA serileri, dinamik alanlar ve frekans aralığı"};
+            System.Windows.Automation.AutomationProperties.SetName(filterToggle,"Ölçüm filtreleri");
+            actions.Children.Add(filterToggle);
+            var filterBody=new StackPanel();
+            var drawer=Panel(filterBody,new Thickness(10,6,10,3),true);
+            drawer.Margin=new Thickness(0,4,0,3);drawer.Visibility=Visibility.Collapsed;
+            controls.Children.Add(drawer);
+            void ShowFilters(bool open){
+                drawer.Visibility=open?Visibility.Visible:Visibility.Collapsed;filterToggle.Tag=open?"primary":null;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(filterToggle,open?"Açık":"Kapalı");
+            }
+            filterToggle.Click+=(s,e)=>ShowFilters(drawer.Visibility!=Visibility.Visible);
+            var rangeCaption=Caption("FREKANS ARALIĞI · MHz");
             var rangeBar=new WrapPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(0,2,0,3)};
             var rangeStartLabel=new TextBlock{Text="Başlangıç (MHz)",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,6,4)};
             var rangeEndLabel=new TextBlock{Text="Bitiş (MHz)",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,6,4)};
@@ -50,22 +85,39 @@ namespace PCManager {
             rangeBar.Children.Add(rangeStartLabel);rangeBar.Children.Add(rangeStart);
             rangeBar.Children.Add(rangeEndLabel);rangeBar.Children.Add(rangeEnd);
             rangeBar.Children.Add(applyRange);rangeBar.Children.Add(clearRange);
-            controls.Children.Add(rangeBar);
-            var rangeNotice=new InlineNotice();controls.Children.Add(rangeNotice);
-            var exportNotice=new InlineNotice();
-            controls.Children.Add(exportNotice);
-            var notice=new InlineNotice("Başlamak için bir .xlsx dosyası seç.");controls.Children.Add(notice);
-            var filters=new WrapPanel{Visibility=Visibility.Collapsed};controls.Children.Add(filters);
-            var areas=new WrapPanel{Margin=new Thickness(0,0,12,0)};
-            var areaBox=new ScrollViewer{Content=areas,MaxHeight=86,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-            var caption=Note("Dinamik alanlar · birden fazla seçebilirsin");controls.Children.Add(caption);
-            caption.Visibility=Visibility.Collapsed;areaBox.Visibility=Visibility.Collapsed;controls.Children.Add(areaBox);
-            var pa1=new CheckBox{Content="PA 1",IsChecked=true,Margin=new Thickness(0,2,16,0)};
-            var pa2=new CheckBox{Content="PA 2",IsChecked=true,Margin=new Thickness(0,2,16,0)};
-            filters.Children.Add(pa1);filters.Children.Add(pa2);
-            var meta=Note("");meta.Margin=new Thickness(0,5,0,0);controls.Children.Add(meta);
+            var rangeNotice=new InlineNotice();
+            var groupHeader=Caption("DİNAMİK ALANLAR");
+            var areas=new WrapPanel{Margin=new Thickness(0,0,10,0)};
+            var areaBox=new ScrollViewer{Content=areas,MaxHeight=57,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+            var allAreas=new Button{Content="Tüm alanları seç",Margin=new Thickness(0,0,8,3)};
+            var areaLine=new DockPanel();
+            DockPanel.SetDock(allAreas,Dock.Right);areaLine.Children.Add(allAreas);areaLine.Children.Add(areaBox);
+            var pa1=new CheckBox{Content="PA 1",IsChecked=true,Margin=new Thickness(0,2,16,4)};
+            var pa2=new CheckBox{Content="PA 2",IsChecked=true,Margin=new Thickness(0,2,16,4)};
+            var channels=new WrapPanel();
+            var channelCaption=Caption("PA ÇİZGİLERİ");channelCaption.Margin=new Thickness(0,3,12,0);
+            channels.Children.Add(channelCaption);channels.Children.Add(pa1);channels.Children.Add(pa2);
+            filterBody.Children.Add(groupHeader);filterBody.Children.Add(areaLine);filterBody.Children.Add(channels);
+            filterBody.Children.Add(rangeCaption);filterBody.Children.Add(rangeBar);filterBody.Children.Add(rangeNotice);
+
+            var footer=new StackPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(0,6,0,0)};
+            Grid.SetRow(footer,2);root.Children.Add(footer);
+            var footerBar=new DockPanel();
+            var settingsToggle=new Button{Content="Test ayarları",Margin=new Thickness(8,0,0,0),
+                MinHeight=30,Padding=new Thickness(10,2,10,2),ToolTip="Excel’deki uygulanan frekans, genlik, Pulse Width ve PRI"};
+            System.Windows.Automation.AutomationProperties.SetName(settingsToggle,"Uygulanan test ayarları");
+            DockPanel.SetDock(settingsToggle,Dock.Right);footerBar.Children.Add(settingsToggle);
+            var meta=Caption("");meta.FontSize=12;meta.TextTrimming=TextTrimming.CharacterEllipsis;
+            meta.VerticalAlignment=VerticalAlignment.Center;meta.Margin=new Thickness(0);
+            footerBar.Children.Add(meta);footer.Children.Add(footerBar);
             var settingCard=new AppliedSettingsCard();
-            controls.Children.Add(settingCard);
+            var settingsDrawer=new Border{Child=settingCard,Visibility=Visibility.Collapsed};
+            void ShowSettings(bool open){
+                settingsDrawer.Visibility=open?Visibility.Visible:Visibility.Collapsed;settingsToggle.Tag=open?"primary":null;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(settingsToggle,open?"Açık":"Kapalı");
+            }
+            settingsToggle.Click+=(s,e)=>ShowSettings(settingsDrawer.Visibility!=Visibility.Visible);
+            footer.Children.Add(settingsDrawer);
             var plots=new Grid(); Grid.SetRow(plots,1);root.Children.Add(plots);
             var pa=new MeasurementChart(()=>Palette);plots.Children.Add(pa);
             var pulse=new Grid{Visibility=Visibility.Collapsed};
@@ -155,9 +207,16 @@ namespace PCManager {
                     item.x.Item1.Foreground=MeasurementChart.SeriesBrush(Palette,item.i);
                 pa.Visibility=pulseMode?Visibility.Collapsed:Visibility.Visible;
                 pulse.Visibility=pulseMode?Visibility.Visible:Visibility.Collapsed;
-                paView.IsEnabled=workbook!=null&&pulseMode;pulseView.IsEnabled=workbook!=null&&!pulseMode;
-                filters.Visibility=workbook!=null&&!pulseMode?Visibility.Visible:Visibility.Collapsed;
-                caption.Visibility=areaBox.Visibility=rangeBar.Visibility=workbook!=null?Visibility.Visible:Visibility.Collapsed;
+                paView.IsEnabled=pulseView.IsEnabled=workbook!=null;
+                paView.Tag=!pulseMode&&workbook!=null?"primary":null;
+                pulseView.Tag=pulseMode&&workbook!=null?"primary":null;
+                channels.Visibility=pulseMode?Visibility.Collapsed:Visibility.Visible;
+                actions.Visibility=footer.Visibility=workbook!=null?Visibility.Visible:Visibility.Collapsed;
+                if(workbook==null){ShowFilters(false);ShowSettings(false);}
+                filterToggle.Content=workbook==null?"Filtreler":"Filtreler · "+chosen.Count+"/"+items.Count+" alan";
+                allAreas.IsEnabled=chosen.Count<items.Count;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(paView,!pulseMode?"Seçili":"");
+                System.Windows.Automation.AutomationProperties.SetItemStatus(pulseView,pulseMode?"Seçili":"");
                 string rangeText=!hasRange?"":start.HasValue&&end.HasValue?
                     start.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR"))+"–"+end.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR"))+" MHz":
                     (start.HasValue?"≥ "+start.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR")):"≤ "+end.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR")))+" MHz";
@@ -165,7 +224,9 @@ namespace PCManager {
                     PlotData.PointRange(x.x.Item2.Points,f,start,end,out int firstRow,out int afterLastRow);
                     return afterLastRow-firstRow;
                 })+" ölçüm satırı";
-                meta.Text=rangeText.Length==0?count:"Frekans aralığı: "+rangeText+(count.Length==0?"":" · "+count);
+                string xMode=f.HasValue?f.Value.ToString("0",CultureInfo.GetCultureInfo("tr-TR"))+" MHz · Ölçüm sırası":
+                    hasRange?"Aralık: "+rangeText:"Tüm frekanslar · MHz";
+                meta.Text=xMode+(count.Length==0?"":"  |  "+count);meta.ToolTip=meta.Text;
                 var working=first.Count>0;
                 bool sweep=working&&!pulseMode&&!f.HasValue;
                 bool reuse=sweep&&lastSweep!=null&&start==lastSweepStart&&end==lastSweepEnd&&first.Count==lastSweepRequests.Count;
@@ -241,8 +302,8 @@ namespace PCManager {
             KeyEventHandler rangeKey=(s,e)=>{if(e.Key==Key.Enter){e.Handled=true;ApplyRange();}};
             rangeStart.PreviewKeyDown+=rangeKey;rangeEnd.PreviewKeyDown+=rangeKey;
             frequencyPicker.Changed+=Refresh;
-            paView.Click+=(s,e)=>{showPulse=false;Refresh();};
-            pulseView.Click+=(s,e)=>{showPulse=true;Refresh();};
+            paView.Click+=(s,e)=>{if(showPulse){showPulse=false;Refresh();}};
+            pulseView.Click+=(s,e)=>{if(!showPulse){showPulse=true;Refresh();}};
             theme.SelectionChanged+=(s,e)=>{
                 foreach(var item in items.Select((x,i)=>new{x,i}))
                     item.x.Item1.Foreground=MeasurementChart.SeriesBrush(Palette,item.i);
@@ -295,14 +356,16 @@ namespace PCManager {
                     }
                     frequencyPicker.Reset(imported.Item2,imported.Item3);
                     var label=Path.GetFileName(path)+" · "+result.Sheet;
-                    if(result.Skipped>0)notice.Warn(label+" · Geçerli frekans, dinamik alan veya ölçüm içermeyen "+result.Skipped+" satır çizilmedi.");
-                    else notice.Text=label;
+                    fileLabel.Text=label;fileLabel.ToolTip=path;
+                    ShowFilters(false);ShowSettings(false);
+                    if(result.Skipped>0)notice.Warn("Geçerli frekans, dinamik alan veya ölçüm içermeyen "+result.Skipped+" satır çizilmedi.");
+                    else notice.Text="";
                     loadingControls=false;Refresh();
                 }catch(Exception ex){
                     if(closing)return;
                     if(committing){
                         loadingControls=true;
-                        current=null;showPulse=false;areas.Children.Clear();items.Clear();
+                        current=null;showPulse=false;areas.Children.Clear();items.Clear();fileLabel.Text="Henüz dosya açılmadı";fileLabel.ToolTip=null;
                         workbookFrequencies=Array.Empty<int>();activeStart=activeEnd=null;
                         rangeStart.Clear();rangeEnd.Clear();rangeNotice.Text="";UpdateRangeButton();
                         frequencyPicker.Reset(workbookFrequencies,null);
@@ -312,6 +375,14 @@ namespace PCManager {
                     notice.Error(ex is InvalidDataException?ex.Message:"Excel dosyası okunamadı. Dosyanın geçerli bir .xlsx olduğundan ve erişilebildiğinden emin ol.");
                 }finally{importing=null;import.Dispose();choose.IsEnabled=true;UpdateExportButton();}
             };
+            allAreas.Click+=(s,e)=>{
+                // Apply one filter update, regardless of how many groups the file contains.
+                loadingControls=true;
+                try{foreach(var item in items)item.Item1.IsChecked=true;}
+                finally{loadingControls=false;}
+                Refresh();
+            };
+
             Refresh();return root;
         }
     }
@@ -409,33 +480,52 @@ namespace PCManager {
             }
             return frameDrawing;
         }
+        Brush TraceBrush(ThemePalette p,PlotData.Series item,bool singleArea)=>
+            singleArea&&item.Request.Dashed?BrushOf(p.Id=="dark"?"#FFC291":"#984019"):SeriesBrush(p,item.Request.Color);
         void DrawFrame(DrawingContext dc){
             var p=palette();var ink=BrushOf(p.Ink);var muted=BrushOf(p.Muted);
             dc.DrawRoundedRectangle(BrushOf(p.Input),new Pen(BrushOf(p.Edge),1),new Rect(RenderSize),9,9);
             if(ActualWidth<140||ActualHeight<135)return;
-            DrawText(dc,title,ink,17,10,16);
-            if(series.Count==0){DrawText(dc,hint,muted,17,43);return;}
-            int left=72;
-            plot=new Rect(left,63,ActualWidth-left-18,ActualHeight-112);
+            DrawText(dc,title,ink,16,9,16);
+            if(series.Count==0){
+                var note=Format(hint,muted,13);note.MaxTextWidth=Math.Max(1,ActualWidth-32);
+                var x=Math.Max(16,(ActualWidth-note.Width)/2);
+                dc.DrawText(note,new System.Windows.Point(x,Math.Max(40,(ActualHeight-note.Height)/2)));
+                return;
+            }
+            bool singleArea=series.All(item=>ReferenceEquals(item.Request.Group,series[0].Request.Group));
+            int left=(int)Math.Max(48,Math.Min(86,Math.Max(Format(AxisValue(low),muted).Width,Format(AxisValue(high),muted).Width)+15));
+            bool legend=data.HasPA1||data.HasPA2;
+            bool narrow=ActualWidth<390;
+            int top=legend&&narrow?73:59;
+            plot=new Rect(left,top,Math.Max(1,ActualWidth-left-19),Math.Max(1,ActualHeight-top-45));
             var grid=new Pen(BrushOf(p.GridLine),1);
-            DrawText(dc,axisTitle,muted,14,39);
-            if(data.HasPA1||data.HasPA2){
+            var axisLabel=Format(axisTitle,muted,11);
+            axisLabel.MaxTextWidth=Math.Max(1,ActualWidth-32);
+            axisLabel.Trimming=TextTrimming.CharacterEllipsis;
+            dc.DrawText(axisLabel,new System.Windows.Point(16,34));
+            if(legend){
                 var keys=new[]{"PA 1","PA 2"}.Where(name=>name=="PA 1"?data.HasPA1:data.HasPA2).ToArray();
-                int keyX=Math.Max(20,(int)ActualWidth-18-keys.Length*59);
+                int keyX=Math.Max(16,(int)ActualWidth-17-keys.Length*55);
+                int legendY=narrow?59:41;
                 foreach(var name in keys){
-                    dc.DrawLine(new Pen(muted,1.7){DashStyle=name=="PA 2"?DashStyles.Dash:DashStyles.Solid},
-                        new System.Windows.Point(keyX,46),new System.Windows.Point(keyX+17,46));
-                    DrawText(dc,name,muted,keyX+22,39,11);
-                    keyX+=59;
+                    var trace=series.FirstOrDefault(item=>item.Request.Name==name);
+                    var keyBrush=singleArea&&trace!=null?TraceBrush(p,trace,true):muted;
+                    dc.DrawLine(new Pen(keyBrush,1.8){DashStyle=name=="PA 2"?DashStyles.Dash:DashStyles.Solid},
+                        new System.Windows.Point(keyX,legendY),new System.Windows.Point(keyX+17,legendY));
+                    DrawText(dc,name,ink,keyX+21,legendY-7,11);
+                    keyX+=55;
                 }
-                if(data.HasEstimates){
-                    Diamond(dc,EstimateBrush,BrushOf(p.Input),78,46);
-                    DrawText(dc,"Tahmini nokta",EstimateBrush,88,39,11);
+                if(data.HasEstimates&&ActualWidth>=225){
+                    int estimateX=narrow?21:Math.Max(78,(int)axisLabel.Width+31);
+                    Diamond(dc,EstimateBrush,BrushOf(p.Input),estimateX,legendY);
+                    DrawText(dc,"Tahmini",EstimateBrush,estimateX+10,legendY-7,11);
                 }
             }
-            for(double tick=Math.Ceiling(low/step)*step;tick<=high+step/1000;tick+=step){
+            var tickStep=step*Math.Max(1,Math.Ceiling((high-low)/(step*Math.Max(1,Math.Floor(plot.Height/30)))));
+            for(double tick=Math.Ceiling(low/tickStep)*tickStep;tick<=high+tickStep/1000;tick+=tickStep){
                 double y=Y(tick);dc.DrawLine(grid,new System.Windows.Point(plot.Left,y),new System.Windows.Point(plot.Right,y));
-                var mark=Format(AxisValue(tick),muted);dc.DrawText(mark,new System.Windows.Point(plot.Left-8-mark.Width,y-mark.Height/2));
+                var mark=Format(AxisValue(tick),muted,11);dc.DrawText(mark,new System.Windows.Point(plot.Left-8-mark.Width,y-mark.Height/2));
             }
             {
                 var unit=selectedFrequency.HasValue?1:25;
@@ -450,7 +540,7 @@ namespace PCManager {
             var axis=Format(selectedFrequency.HasValue?"Ölçüm sırası":"Frekans (MHz)",muted);
             dc.DrawText(axis,new System.Windows.Point(plot.Left+(plot.Width-axis.Width)/2,plot.Bottom+24));
             dc.PushClip(new RectangleGeometry(plot));
-            foreach(var s in series)DrawSeries(dc,s,SeriesBrush(p,s.Request.Color));
+            foreach(var s in series)DrawSeries(dc,s,TraceBrush(p,s,singleArea));
             if(overlay){
                 var marks=series.SelectMany(s=>s.Sweep.Estimates);
                 var pink=EstimateBrush;var edge=BrushOf(p.Input);

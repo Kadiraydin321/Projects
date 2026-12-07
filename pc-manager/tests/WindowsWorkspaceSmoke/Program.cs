@@ -615,6 +615,25 @@ internal static class Program {
         WaitFor(screen.Dispatcher,()=>Series(charts[0]).Count==2,"PA chart");
         Expect(FirstValue(charts[0],0)==-20&&FirstValue(charts[0],1)==-21,"PA chart must use J and K measured amplitudes.");
 
+        var filterToggle=PlotControl<Button>(page,"Ölçüm filtreleri");
+        var settingsToggle=PlotControl<Button>(page,"Uygulanan test ayarları");
+        var rangeBox=PlotControl<TextBox>(page,"Başlangıç frekansı (MHz)");
+        var chart=(FrameworkElement)charts[0];
+        var original=Data(chart);
+        double graphHeight=chart.ActualHeight;
+        Expect(graphHeight>=260&&!rangeBox.IsVisible&&!((FrameworkElement)card).IsVisible,
+            "The chart needs a tall default viewport, with secondary controls tucked away.");
+        filterToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+        Expect(rangeBox.IsVisible&&ReferenceEquals(original,Data(chart)),"Opening filters must not alter measurements.");
+        if(capture!=null)capture("Olcum-Filtreleri");
+        filterToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+        settingsToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+        Expect(((FrameworkElement)card).IsVisible&&ReferenceEquals(original,Data(chart)),"Opening test settings must not replot the data.");
+        if(capture!=null)capture("Olcum-Tek-Frekans");
+        settingsToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+        Expect(!rangeBox.IsVisible&&!((FrameworkElement)card).IsVisible&&Math.Abs(chart.ActualHeight-graphHeight)<1,
+            "Closing controls must restore the original chart area.");
+        Console.WriteLine("PASS measurement workspace: separate filter/settings drawers, stable plotted data and restored canvas");
         var freq=Visuals(page).OfType<TextBox>().Single(c=>
             System.Windows.Automation.AutomationProperties.GetName(c)=="Frekans (MHz)");
         var selectAll=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"Tüm frekanslar"));
