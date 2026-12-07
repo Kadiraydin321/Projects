@@ -67,7 +67,7 @@ namespace PCManager {
             }
             filterToggle.Click+=(s,e)=>ShowFilters(drawer.Visibility!=Visibility.Visible);
             var rangeCaption=Caption("FREKANS ARALIĞI · MHz");
-            var rangeBar=new WrapPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(0,2,0,3)};
+            var rangeBar=new WrapPanel{Margin=new Thickness(0,2,0,3)};
             var rangeStartLabel=new TextBlock{Text="Başlangıç (MHz)",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,6,4)};
             var rangeEndLabel=new TextBlock{Text="Bitiş (MHz)",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,6,4)};
             var rangeStart=new TextBox{Width=92,MaxLength=20,Margin=new Thickness(0,0,10,4)};
