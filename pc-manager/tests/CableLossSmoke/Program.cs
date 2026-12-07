@@ -1,0 +1,46 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using PCManager;
+
+static class Program {
+    static void Check(bool ok,string label){if(!ok)throw new Exception(label);Console.WriteLine("PASS "+label);}
+    static void Main(){
+        string path=Path.Combine(Path.GetTempPath(),"pcm-cable-"+Guid.NewGuid().ToString("N")+".xml");
+        try{
+            CableLossReader.Result Parse(string xml){
+                File.WriteAllText(path,xml,new UTF8Encoding(false));
+                return CableLossReader.Read(path,CancellationToken.None);
+            }
+            string Wrap(string xml)=>"<?xml version=\"1.0\" encoding=\"utf-8\"?><Kablo_Kaybı>"+xml+"</Kablo_Kaybı>";
+            void Reject(string xml,string label){
+                try{Parse(xml);}catch(InvalidDataException){Check(true,label);return;}
+                throw new Exception("Accepted invalid XML: "+label);
+            }
+            var basic=Parse(Wrap("<Frekans0>900.25</Frekans0><Kayıp0>-12.375081</Kayıp0>"));
+            Check(basic.Points[0].Frequency==900.25&&basic.Points[0].Loss==-12.375081&&basic.Points[0].Db=="-12,375081","preserve fractional MHz, sign and decimal magnitude");
+            var varied=Parse(Wrap("<Kayıp42>-2,75</Kayıp42><Frekans2>1450</Frekans2><Frekans42>800</Frekans42>"+
+                "<Frekans19>800</Frekans19><Kayıp19>0.3</Kayıp19><Kayıp2>-1.01</Kayıp2><Frekans4>1900</Frekans4><Not>ignore</Not>"));
+            Check(varied.Points.Select(p=>p.Index).SequenceEqual(new[]{19,42,2})&&varied.Unmatched==1,"pair by index, report incomplete pair, preserve simultaneous readings");
+            Check(varied.Points[1].Loss==-2.75&&varied.Points[0].Loss==.3,"Turkish decimal format and positive loss survive");
+            Check(CableLossReader.Nearest(varied.Points,810)==1&&CableLossReader.Nearest(varied.Points,1300)==2,"numeric frequency lookup");
+            Check(Parse("<Kablo_Kaybi xmlns='urn:sample'><Frekans8>0</Frekans8><Kayip8>-0.25</Kayip8></Kablo_Kaybi>").Points[0].Frequency==0,"ASCII spelling, namespace and zero frequency");
+            Reject("<Kablo_Kaybı><Frekans0>2</Frekans0><Kayıp0>-1</Kayıp0>","reject truncated XML");
+            Reject("<!DOCTYPE Kablo_Kaybı [<!ENTITY x '22'>]><Kablo_Kaybı><Frekans0>&x;</Frekans0><Kayıp0>-1</Kayıp0></Kablo_Kaybı>","declared entities disabled");
+            Reject("<Wrong><Frekans0>2</Frekans0><Kayıp0>-1</Kayıp0></Wrong>","reject wrong root");
+            Reject(Wrap("<Frekans0>800</Frekans0><Kayıp0>NaN</Kayıp0>"),"reject nonfinite data");
+            Reject(Wrap("<Frekans0>800</Frekans0><Kayıp0>-1</Kayıp0><Kayıp0>-2</Kayıp0>"),"reject ambiguous duplicate index");
+            Reject(Wrap("<Frekans0>800</Frekans0><Kayıp1>-1</Kayıp1>"),"do not pair different indexes");
+            using(var cts=new CancellationTokenSource()){
+                cts.Cancel();bool cancelled=false;
+                try{CableLossReader.Read(path,cts.Token);}catch(OperationCanceledException){cancelled=true;}
+                Check(cancelled,"honors cancellation");
+            }
+            var sweep=Enumerable.Range(0,50000).Select(i=>new CableLossReader.Point(i,800+i/10d,i==3000?-90:i==2000?6:-3)).ToArray();
+            var envelope=CableLossReader.Envelope(sweep,100).ToArray();
+            Check(envelope.Length<=400&&envelope.First()==0&&envelope.Last()==49999&&envelope.Contains(3000)&&envelope.Contains(2000),"large graphs retain dips and peaks in bounded geometry");
+        }finally{File.Delete(path);}
+    }
+}

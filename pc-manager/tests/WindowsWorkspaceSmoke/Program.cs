@@ -133,6 +133,7 @@ internal static class Program {
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(screen.Dispatcher));
                 VerifyMeasurement(screen,screenType,tabs,open,screenshot,Path.GetDirectoryName(exe));
                 VerifyTouchstone(screen,screenType,tabs,open,Path.GetDirectoryName(exe));
+                VerifyCableLoss(screen,screenType,tabs,open,Path.GetDirectoryName(exe));
             } finally { SynchronizationContext.SetSynchronizationContext(priorContext); }
             Expect(OriginalTabs.All(seen.Contains),"Missing built-in workspace(s): "+string.Join(", ",OriginalTabs.Where(x=>!seen.Contains(x))));
         } finally {
@@ -146,6 +147,38 @@ internal static class Program {
         yield return root;
         for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
             foreach(var child in Visuals(VisualTreeHelper.GetChild(root,i)))yield return child;
+    }
+
+    static void VerifyCableLoss(Window screen,Type screenType,TabControl tabs,MethodInfo open,string folder){
+        open.Invoke(screen,new object[]{"cable-loss"});Pump(screen.Dispatcher);
+        var page=(FrameworkElement)tabs.SelectedContent;
+        var import=(Func<string,Task>)RequiredField(screenType,"cableLossImport").GetValue(screen);
+        Expect(import!=null,"Cable loss import callback missing.");
+        string path=Path.Combine(folder,"Sentetik-kablo-kaybi.xml");
+        File.WriteAllText(path,"<Kablo_Kaybı><Kayıp8>-12.375081</Kayıp8><Frekans2>1100</Frekans2>"+
+            "<Frekans8>900.25</Frekans8><Kayıp2>-14.5</Kayıp2></Kablo_Kaybı>",new UTF8Encoding(false));
+        var pending=import(path);
+        WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"cable loss XML import");
+        pending.GetAwaiter().GetResult();
+        var table=Visuals(page).OfType<DataGrid>().Single();
+        Expect(table.Items.Count==2,"Two numbered cable loss points must load.");
+        var first=table.Items[0];
+        Expect(Equals(first.GetType().GetProperty("Mhz",Instance).GetValue(first,null),"900,25")&&
+            Equals(first.GetType().GetProperty("Db",Instance).GetValue(first,null),"-12,375081"),
+            "Cable loss numeric sign/precision or index pairing was lost.");
+        var chart=(FrameworkElement)Visuals(page).Single(x=>x.GetType().Name=="CableLossChart");
+        chart.UpdateLayout();Pump(screen.Dispatcher);
+        var render=new RenderTargetBitmap((int)Math.Ceiling(chart.ActualWidth),(int)Math.Ceiling(chart.ActualHeight),96,96,PixelFormats.Pbgra32);
+        render.Render(chart);
+        var plot=(Rect)RequiredField(chart.GetType(),"plot").GetValue(chart);
+        Expect(!plot.IsEmpty,"Native cable loss chart failed to draw its plot.");
+        string truncated=Path.Combine(folder,"Sentetik-eksik.xml");
+        File.WriteAllText(truncated,"<Kablo_Kaybı><Frekans0>800</Frekans0>");
+        pending=import(truncated);
+        WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"invalid cable loss XML");
+        pending.GetAwaiter().GetResult();
+        Expect(table.Items.Count==2&&ReferenceEquals(table.Items[0],first),"Invalid XML must not clear the previous plot.");
+        Console.WriteLine("PASS XML cable loss import, numbered matching, native graph and malformed-file recovery");
     }
 
     static void VerifyTouchstone(Window screen,Type screenType,TabControl tabs,MethodInfo open,string folder) {

@@ -75,6 +75,7 @@ namespace PCManager {
                 case "usb":path="M9,17 V3 M6,5 L9,2 12,5 M9,13 L4,9 V6 M9,11 L14,7 M13,5 H15 V7 H13 Z";break;
                 case "com":path="M1,5 H17 L15,13 H3 Z M5,8 H5.2 M9,8 H9.2 M13,8 H13.2 M7,10.5 H7.2 M11,10.5 H11.2";break;
                 case "scpi":path="M4,4 H14 V14 H4 Z M7,7 H11 V11 H7 Z M7,1 V4 M11,1 V4 M7,14 V17 M11,14 V17 M1,7 H4 M1,11 H4 M14,7 H17 M14,11 H17";break;
+                case "cable-loss":path="M2,13 H5 L8,6 11,10 16,4 M14,4 H16 V6 M2,3 V16 H16";break;
                 case "touchstone":path="M2,16 H16 M2,16 V2 M4,7 L7,8 10,13 13,5 16,6";break;
                 case "rf-calculator":path="M1,15 H17 M3,2 H15 V12 H3 Z M5,8 H7 L9,5 11,9 13,7";break;
                 case "measurement":path="M2,2 V16 H17 M5,12 L9,7 12,10 16,4";break;
@@ -104,6 +105,7 @@ namespace PCManager {
             RegisterModule(new WorkspaceModule("measurement","Ölçüm grafiği","Excel’den PA 1 ve PA 2 verilerini aç, dinamik alana göre görüntüle.",BuildMeasurement));
             RegisterModule(new WorkspaceModule("rf-calculator","RF hesaplayıcı","Güç, VSWR ve kablo gecikmesini çevrimdışı hesapla.",BuildRfCalculator));
             RegisterModule(new WorkspaceModule("touchstone","Touchstone","Tek veya iki portlu ölçüm dosyalarını aç ve S-parametrelerini çiz.",BuildTouchstone));
+            RegisterModule(new WorkspaceModule("cable-loss","Kablo kaybı","XML’deki frekans ve kayıp ölçümlerini grafik ve tablo olarak aç.",BuildCableLoss));
             RegisterModule(new WorkspaceModule("compare","Karşılaştırma","İki dosyayı veya klasörü seç ya da sürükleyip bırak.",BuildComparison));
             RegisterModule(new WorkspaceModule("lan-share","Ağ paylaşımı","Dosyayı seç, yakındaki bilgisayara gönder.",BuildLanShare,RefreshLanOnOpen));
         }

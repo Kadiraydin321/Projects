@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Kablo_Kaybı>
+  <!-- Bu değerler yalnızca ekranı denemek için üretilmiştir. -->
+  <Frekans0>800</Frekans0>
+  <Kayıp0>-3.1</Kayıp0>
+  <Frekans1>950</Frekans1>
+  <Kayıp1>-3.41</Kayıp1>
+  <Frekans2>1100</Frekans2>
+  <Kayıp2>-3.52</Kayıp2>
+  <Frekans3>1250</Frekans3>
+  <Kayıp3>-3.73</Kayıp3>
+  <Frekans4>1400</Frekans4>
+  <Kayıp4>-4.1</Kayıp4>
+</Kablo_Kaybı>
