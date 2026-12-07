@@ -80,7 +80,13 @@ namespace PCManager {
             DockPanel.SetDock(sectionMarker,Dock.Left);hero.Children.Add(sectionMarker);hero.Children.Add(page);
             moduleBar=new Border {Padding=new Thickness(15,8,15,9),Margin=new Thickness(0,0,0,9),Child=hero};
             DockPanel.SetDock(moduleBar,Dock.Top);root.Children.Add(moduleBar);
-            root.Children.Add(tabs);
+            var workspace=new DockPanel();
+            var rail=BuildWorkspaceRail();
+            DockPanel.SetDock(rail,Dock.Left);
+            workspace.Children.Add(rail);
+            tabs.IsTabStop=false;
+            workspace.Children.Add(tabs);
+            root.Children.Add(workspace);
             SystemParameters.StaticPropertyChanged+=SystemAppearanceChanged;
             Closed+=(s,e)=>SystemParameters.StaticPropertyChanged-=SystemAppearanceChanged;
             SetSectionCopy();
@@ -119,14 +125,13 @@ namespace PCManager {
             focus.Setters.Add(new Setter(Border.BorderBrushProperty,FocusInk,"Shell"));template.Triggers.Add(focus);
             return template;
         }
-        Style NavItem(bool rail=true){
+        Style InnerTabStyle(){
             var style=new Style(typeof(TabItem));
             Set(style,Control.FontSizeProperty,13.0);Set(style,Control.FontWeightProperty,FontWeights.SemiBold);
             Set(style,Control.ForegroundProperty,Ink);Set(style,Control.BackgroundProperty,Brushes.Transparent);
             Set(style,Control.BorderBrushProperty,Brushes.Transparent);Set(style,Control.BorderThicknessProperty,new Thickness(1));
-            Set(style,Control.PaddingProperty,(rail?new Thickness(11,6,7,6):new Thickness(13,5,13,5)));
-            Set(style,FrameworkElement.MinHeightProperty,33.0);Set(style,FrameworkElement.MarginProperty,rail?new Thickness(0,0,0,3):new Thickness(0,0,5,4));
-            if(rail)Set(style,FrameworkElement.WidthProperty,178.0);
+            Set(style,Control.PaddingProperty,new Thickness(13,5,13,5));
+            Set(style,FrameworkElement.MinHeightProperty,33.0);Set(style,FrameworkElement.MarginProperty,new Thickness(0,0,5,4));
             var border=new FrameworkElementFactory(typeof(Border),"TabShell");border.SetValue(Border.CornerRadiusProperty,new CornerRadius(8));
             BindTemplate(border,Border.BackgroundProperty,"Background");BindTemplate(border,Border.PaddingProperty,"Padding");
             BindTemplate(border,Border.BorderBrushProperty,"BorderBrush");BindTemplate(border,Border.BorderThicknessProperty,"BorderThickness");
@@ -136,32 +141,12 @@ namespace PCManager {
             label.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
             label.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Left);
             border.AppendChild(label);
-            var template=new ControlTemplate(typeof(TabItem));
-            if(rail){
-                var groupLayout=new FrameworkElementFactory(typeof(StackPanel));
-                var groupTitle=new FrameworkElementFactory(typeof(TextBlock),"GroupCaption");
-                groupTitle.SetBinding(TextBlock.TextProperty,new Binding("Tag.Group"){
-                    RelativeSource=RelativeSource.TemplatedParent,TargetNullValue=""});
-                groupTitle.SetValue(TextBlock.FontSizeProperty,10.0);
-                groupTitle.SetValue(TextBlock.FontWeightProperty,FontWeights.Bold);
-                groupTitle.SetValue(TextBlock.ForegroundProperty,SecondaryInk);
-                groupTitle.SetValue(FrameworkElement.MarginProperty,new Thickness(10,8,0,4));
-                groupLayout.AppendChild(groupTitle);groupLayout.AppendChild(border);template.VisualTree=groupLayout;
-                var ungrouped=new Trigger{Property=TextBlock.TextProperty,SourceName="GroupCaption",Value=""};
-                ungrouped.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Collapsed,"GroupCaption"));
-                template.Triggers.Add(ungrouped);
-            }else template.VisualTree=border;
-            Set(style,Control.TemplateProperty,template);
+            Set(style,Control.TemplateProperty,new ControlTemplate(typeof(TabItem)){VisualTree=border});
             var hover=new Trigger{Property=UIElement.IsMouseOverProperty,Value=true};
             hover.Setters.Add(new Setter(Control.BackgroundProperty,BrushOf(Palette.Hover)));style.Triggers.Add(hover);
             var selected=new Trigger{Property=TabItem.IsSelectedProperty,Value=true};
             selected.Setters.Add(new Setter(Control.BackgroundProperty,PaleBlue));selected.Setters.Add(new Setter(Control.BorderBrushProperty,Edge));
             selected.Setters.Add(new Setter(Control.ForegroundProperty,Accent));
-            if(rail){
-                selected.Setters.Add(new Setter(Control.BorderThicknessProperty,new Thickness(3,1,1,1)));
-                selected.Setters.Add(new Setter(Control.BorderBrushProperty,Accent));
-                selected.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(9,6,7,6)));
-            }
             style.Triggers.Add(selected);
             var focus=new Trigger{Property=UIElement.IsKeyboardFocusedProperty,Value=true};
             focus.Setters.Add(new Setter(Control.BorderBrushProperty,FocusInk));style.Triggers.Add(focus);
@@ -169,40 +154,18 @@ namespace PCManager {
             disabled.Setters.Add(new Setter(Control.ForegroundProperty,QuietInk));style.Triggers.Add(disabled);
             return style;
         }
-        ControlTemplate NavLayout(){
-            var layout=new FrameworkElementFactory(typeof(DockPanel));
-            layout.SetValue(DockPanel.LastChildFillProperty,true);
-            var rail=new FrameworkElementFactory(typeof(Border));
-            rail.SetValue(DockPanel.DockProperty,Dock.Left);
-            rail.SetValue(Border.PaddingProperty,new Thickness(9,11,9,11));
-            rail.SetValue(FrameworkElement.MarginProperty,new Thickness(0,0,14,0));
-            rail.SetValue(Border.BackgroundProperty,Surface);rail.SetValue(Border.BorderBrushProperty,Edge);
-            rail.SetValue(Border.BorderThicknessProperty,new Thickness(1));rail.SetValue(Border.CornerRadiusProperty,new CornerRadius(12));
-            var list=new FrameworkElementFactory(typeof(TabPanel),"HeaderPanel");
-            list.SetValue(Panel.IsItemsHostProperty,true);list.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Top);
-            var railStack=new FrameworkElementFactory(typeof(DockPanel));
-            var title=new FrameworkElementFactory(typeof(TextBlock));
-            title.SetValue(TextBlock.TextProperty,"Çalışma alanı");title.SetValue(TextBlock.FontSizeProperty,13.0);
-            title.SetValue(TextBlock.FontWeightProperty,FontWeights.SemiBold);title.SetValue(TextBlock.ForegroundProperty,SecondaryInk);
-            title.SetValue(FrameworkElement.MarginProperty,new Thickness(10,0,0,8));
-            title.SetValue(DockPanel.DockProperty,Dock.Top);
-            railStack.AppendChild(title);
-            var navScroll=new FrameworkElementFactory(typeof(ScrollViewer));
-            navScroll.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty,ScrollBarVisibility.Auto);
-            navScroll.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty,ScrollBarVisibility.Disabled);
-            navScroll.SetValue(ScrollViewer.CanContentScrollProperty,false);
-            navScroll.AppendChild(list);railStack.AppendChild(navScroll);
-            rail.AppendChild(railStack);layout.AppendChild(rail);
+        ControlTemplate WorkspaceContentLayout(bool modern){
             var card=new FrameworkElementFactory(typeof(Border));
-            card.SetValue(Border.BackgroundProperty,Surface);card.SetValue(Border.BorderBrushProperty,Edge);
-            card.SetValue(Border.BorderThicknessProperty,new Thickness(1));card.SetValue(Border.CornerRadiusProperty,new CornerRadius(12));
+            card.SetValue(Border.BackgroundProperty,modern?Surface:SystemColors.WindowBrush);
+            card.SetValue(Border.BorderBrushProperty,modern?Edge:SystemColors.ActiveBorderBrush);
+            card.SetValue(Border.BorderThicknessProperty,new Thickness(1));card.SetValue(Border.CornerRadiusProperty,new CornerRadius(modern?12:0));
             var content=new FrameworkElementFactory(typeof(ContentPresenter),"PART_SelectedContentHost");
             content.SetValue(ContentPresenter.ContentSourceProperty,"SelectedContent");
-            content.SetValue(TextElement.ForegroundProperty,Ink);
+            content.SetValue(TextElement.ForegroundProperty,modern?Ink:SystemColors.WindowTextBrush);
             content.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Stretch);
             content.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Stretch);
-            card.AppendChild(content);layout.AppendChild(card);
-            return new ControlTemplate(typeof(TabControl)){VisualTree=layout};
+            card.AppendChild(content);
+            return new ControlTemplate(typeof(TabControl)){VisualTree=card};
         }
         ControlTemplate ComboTemplate(){
             var rootBox=new FrameworkElementFactory(typeof(Grid));
@@ -369,7 +332,7 @@ namespace PCManager {
             var tip=new Style(typeof(ToolTip));
             Set(tip,Control.ForegroundProperty,Ink);Set(tip,Control.BackgroundProperty,Surface);
             Set(tip,Control.BorderBrushProperty,FocusInk);modernResources.Add(typeof(ToolTip),tip);
-            modernResources.Add(typeof(TabItem),NavItem(false));
+            modernResources.Add(typeof(TabItem),InnerTabStyle());
             var inner=new Style(typeof(TabControl));Set(inner,Control.BackgroundProperty,Surface);Set(inner,Control.BorderBrushProperty,Edge);
             modernResources.Add(typeof(TabControl),inner);
             var item=new Style(typeof(ComboBoxItem));Set(item,Control.ForegroundProperty,Ink);Set(item,Control.BackgroundProperty,Surface);
@@ -380,8 +343,6 @@ namespace PCManager {
             var listbox=new Style(typeof(ListBox));Set(listbox,Control.BackgroundProperty,Surface);
             Set(listbox,Control.ForegroundProperty,Ink);Set(listbox,Control.BorderBrushProperty,Edge);modernResources.Add(typeof(ListBox),listbox);
             modernResources.Add("PingInk",Ink);
-            modernResources.Add("NavText",Ink);
-            modernResources.Add("NavSelectedText",Accent);
             modernResources.Add("LanSoft",BrushOf(Palette.Id=="dark"?"#163C38":"#E3F6EF"));
             modernResources.Add("LanInk",BrushOf(Palette.Id=="dark"?"#A5F3D7":"#086657"));
             modernResources.Add("PingAccent",Accent);modernResources.Add("PingSoft",PaleBlue);
@@ -424,7 +385,7 @@ namespace PCManager {
             workSubtitle.Foreground=brandCaption.Foreground=modern?SecondaryInk:SystemColors.ControlTextBrush;
             sectionMarker.Background=modern?PaleBlue:SystemColors.WindowBrush;
             theme.IsEnabled=modern;
-            foreach(string key in new[]{"PingInk","PingGood","CompareNew","PingBad","CompareOld","PingAccent","PingMuted","PingSoft","PingEdge","LanSoft","LanInk","NavText","NavSelectedText"}){
+            foreach(string key in new[]{"PingInk","PingGood","CompareNew","PingBad","CompareOld","PingAccent","PingMuted","PingSoft","PingEdge","LanSoft","LanInk"}){
                 if(modern)Resources.Remove(key);else Resources[key]=(key=="PingSoft"||key=="LanSoft")?SystemColors.WindowBrush:key=="PingEdge"?SystemColors.ActiveBorderBrush:SystemColors.WindowTextBrush;
             }
             foreach(string key in new[]{"FirewallAlertBackground","FirewallAlertStroke","FirewallAlertText"}){
@@ -432,17 +393,8 @@ namespace PCManager {
                 else Resources[key]=key=="FirewallAlertBackground"?SystemColors.WindowBrush:
                     key=="FirewallAlertStroke"?SystemColors.HighlightBrush:SystemColors.WindowTextBrush;
             }
-            tabs.TabStripPlacement=Dock.Left;
-            if(modern){
-                tabs.Template=NavLayout();
-                var navStyle=NavItem();
-                foreach(TabItem tab in tabs.Items)tab.Style=navStyle;
-            }else{
-                tabs.ClearValue(Control.TemplateProperty);
-                foreach(TabItem tab in tabs.Items)tab.ClearValue(FrameworkElement.StyleProperty);
-            }
-            tabs.Background=modern?Brushes.Transparent:SystemColors.WindowBrush;
-            tabs.BorderBrush=modern?Edge:SystemColors.ActiveBorderBrush;
+            tabs.Template=WorkspaceContentLayout(modern);
+            PaintWorkspaceRail(modern);
         }
     }
 }

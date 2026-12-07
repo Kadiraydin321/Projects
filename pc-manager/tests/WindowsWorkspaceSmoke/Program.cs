@@ -13,6 +13,7 @@ using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -104,6 +105,7 @@ internal static class Program {
             var ensure=screenType.GetMethod("EnsureWorkspace",Instance);
             var open=screenType.GetMethod("OpenWorkspace",Instance);
             Expect(ensure!=null&&open!=null,"The workspace navigation entry points are missing.");
+            VerifyWorkspaceAccordion(screen,screenType,tabs,open);
             var seen=new HashSet<string>(StringComparer.Ordinal);
             foreach(TabItem tab in tabs.Items) {
                 var item=tab.Tag;
@@ -134,6 +136,7 @@ internal static class Program {
                 VerifyMeasurement(screen,screenType,tabs,open,screenshot,Path.GetDirectoryName(exe));
                 VerifyTouchstone(screen,screenType,tabs,open,Path.GetDirectoryName(exe));
                 VerifyCableLoss(screen,screenType,tabs,open,Path.GetDirectoryName(exe));
+                VerifyDeviceMac(screen,tabs,open);
             } finally { SynchronizationContext.SetSynchronizationContext(priorContext); }
             Expect(OriginalTabs.All(seen.Contains),"Missing built-in workspace(s): "+string.Join(", ",OriginalTabs.Where(x=>!seen.Contains(x))));
         } finally {
@@ -143,10 +146,73 @@ internal static class Program {
         if(dispatcherFailure!=null)throw new InvalidOperationException("WPF dispatcher error",dispatcherFailure);
     }
 
+    static void VerifyWorkspaceAccordion(Window screen,Type screenType,TabControl tabs,MethodInfo open) {
+        var groups=(Dictionary<string,Expander>)RequiredField(screenType,"workspaceGroups").GetValue(screen);
+        var titles=new[]{"Bilgisayar","Ağ ve Cihazlar","RF ve Ölçüm","Dosyalar"};
+        Expect(groups.Count==titles.Length&&titles.All(groups.ContainsKey),"Four Turkish workspace categories must exist.");
+        var links=groups.Values.SelectMany(g=>((StackPanel)g.Content).Children.Cast<Button>()).ToArray();
+        Expect(links.Length==14&&links.Length==tabs.Items.Count&&links.Select(l=>l.Tag).Distinct().Count()==links.Length,
+            "Every workspace must appear in exactly one category.");
+        Expect(groups[titles[0]].IsExpanded&&groups.Values.Count(g=>g.IsExpanded)==1,"Only the first category should open at startup.");
+        var network=groups[titles[1]];
+        var header=Visuals(network).OfType<ToggleButton>().FirstOrDefault();
+        Expect(header!=null&&header.Focusable&&header.IsTabStop,"The category header must accept keyboard focus.");
+        header.SetCurrentValue(ToggleButton.IsCheckedProperty,true);
+        Pump(screen.Dispatcher);
+        Expect(network.IsExpanded&&groups.Values.Count(g=>g.IsExpanded)==1,"Opening a category must close the others.");
+        var networkLink=((StackPanel)network.Content).Children.Cast<Button>().First();
+        Expect(networkLink.IsVisible&&networkLink.IsTabStop,"Expanded links must be visible and keyboard accessible.");
+        networkLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,networkLink));
+        Pump(screen.Dispatcher);
+        Expect(ReferenceEquals(networkLink.Tag,tabs.SelectedItem),"A workspace link did not select its page.");
+        header.SetCurrentValue(ToggleButton.IsCheckedProperty,false);
+        Pump(screen.Dispatcher);
+        Expect(!networkLink.IsVisible&&ReferenceEquals(networkLink.Tag,tabs.SelectedItem),
+            "Closing a category must hide its links without changing the active page.");
+        open.Invoke(screen,new object[]{"ethernet"});
+        Pump(screen.Dispatcher);
+        Expect(network.IsExpanded&&networkLink.IsVisible,"Opening a hidden page must reveal its category, even for the active page.");
+        Console.WriteLine("PASS keyboard-ready accordion (4 categories, 14 pages)");
+    }
+
     static IEnumerable<DependencyObject> Visuals(DependencyObject root) {
         yield return root;
         for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
             foreach(var child in Visuals(VisualTreeHelper.GetChild(root,i)))yield return child;
+    }
+
+    static void VerifyDeviceMac(Window screen,TabControl tabs,MethodInfo open){
+        open.Invoke(screen,new object[]{"ping"});Pump(screen.Dispatcher);
+        var page=(FrameworkElement)tabs.SelectedContent;
+        var grid=Visuals(page).OfType<DataGrid>().Single();
+        var rowType=screen.GetType().Assembly.GetType("PCManager.Device",true);
+        Func<string,string,object> sample=(expected,actual)=>{
+            var row=Activator.CreateInstance(rowType);
+            rowType.GetProperty("Name").SetValue(row,"Sentetik cihaz",null);
+            rowType.GetProperty("Mac").SetValue(row,expected,null);
+            rowType.GetProperty("ObservedMac").SetValue(row,actual,null);
+            return row;
+        };
+        const string observed="02:11:22:33:44:55";
+        var match=sample("021122334455",observed);
+        var unconfigured=sample("",observed);
+        var previous=grid.ItemsSource;
+        try{
+            grid.ItemsSource=new[]{match,unconfigured};Pump(screen.Dispatcher);
+            var expected=(DataGridTextColumn)grid.Columns.Single(c=>Equals(c.Header,"Beklenen MAC"));
+            var actual=(DataGridTextColumn)grid.Columns.Single(c=>Equals(c.Header,"Ağdaki MAC"));
+            Func<DataGridTextColumn,object,string> cell=(column,row)=>{
+                grid.ScrollIntoView(row,column);grid.UpdateLayout();Pump(screen.Dispatcher);
+                var text=column.GetCellContent(row) as TextBlock;
+                Expect(text!=null,"A MAC cell did not render.");
+                return text.Text;
+            };
+            Expect(cell(expected,match)==observed&&cell(actual,match)==observed+" · Eşleşti",
+                "The matching MAC should stay visible with colon formatting.");
+            Expect(cell(expected,unconfigured)==""&&cell(actual,unconfigured)==observed,
+                "With no expected MAC, only the detected value should appear.");
+            Console.WriteLine("PASS native device MAC cells: formatted observed address with and without an expected value");
+        }finally{grid.ItemsSource=previous;}
     }
 
     static void VerifyCableLoss(Window screen,Type screenType,TabControl tabs,MethodInfo open,string folder){

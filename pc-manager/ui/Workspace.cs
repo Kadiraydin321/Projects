@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
@@ -17,11 +16,11 @@ namespace PCManager {
         public string Group {
             get {
                 switch(Id){
-                    case "dashboard":return "BİLGİSAYAR";
-                    case "ethernet":return "AĞ VE CİHAZLAR";
-                    case "scpi":return "RF VE ÖLÇÜM";
-                    case "compare":return "DOSYALAR";
-                    default:return null;
+                    case "dashboard":case "inventory":case "storage-scan":return "Bilgisayar";
+                    case "ethernet":case "ping":case "usb":case "com":return "Ağ ve Cihazlar";
+                    case "scpi":case "measurement":case "rf-calculator":case "touchstone":case "cable-loss":return "RF ve Ölçüm";
+                    case "compare":case "lan-share":return "Dosyalar";
+                    default:throw new InvalidOperationException("Modül kategorisi eksik: "+Id);
                 }
             }
         }
@@ -44,25 +43,11 @@ namespace PCManager {
         void RegisterModule(WorkspaceModule module){
             if(modules.Any(m=>m.Id==module.Id))throw new InvalidOperationException("Yinelenen modül kimliği: "+module.Id);
             var tab=new TabItem{Tag=module};
-            tab.Header=WorkspaceHeader(module,tab);
+            tab.Header=module.Title;
             System.Windows.Automation.AutomationProperties.SetName(tab,module.Title);
             tab.ToolTip=module.Summary;
             modules.Add(module);tabs.Items.Add(tab);
-        }
-        static UIElement WorkspaceHeader(WorkspaceModule module,TabItem tab){
-            var panel=new StackPanel{Orientation=Orientation.Horizontal};
-            var glyph=WorkspaceIcon(module.Id,16);
-            glyph.Margin=new Thickness(0,0,10,0);
-            var caption=new TextBlock{Text=module.Title,VerticalAlignment=VerticalAlignment.Center};
-            // Use an explicit source: these header elements are created in code, outside a XAML namescope.
-            glyph.SetBinding(Shape.StrokeProperty,new Binding(nameof(TextBlock.Foreground)){Source=caption});
-            var ink=new Style(typeof(TextBlock));
-            ink.Setters.Add(new Setter(TextBlock.ForegroundProperty,new DynamicResourceExtension("NavText")));
-            var chosen=new DataTrigger{Binding=new Binding(nameof(TabItem.IsSelected)){Source=tab},Value=true};
-            chosen.Setters.Add(new Setter(TextBlock.ForegroundProperty,new DynamicResourceExtension("NavSelectedText")));
-            ink.Triggers.Add(chosen);
-            caption.Style=ink;panel.Children.Add(glyph);panel.Children.Add(caption);
-            return panel;
+            AddWorkspaceLink(module,tab);
         }
         static Path WorkspaceIcon(string id,double size){
             string path;
@@ -89,7 +74,7 @@ namespace PCManager {
                 SnapsToDevicePixels=true};
         }
         void OpenWorkspace(string id){
-            foreach(TabItem t in tabs.Items)if(t.Tag is WorkspaceModule m&&m.Id==id){tabs.SelectedItem=t;break;}
+            foreach(TabItem t in tabs.Items)if(t.Tag is WorkspaceModule m&&m.Id==id){RevealWorkspace(m);tabs.SelectedItem=t;break;}
         }
         void RegisterBuiltInModules(){
             RegisterModule(new WorkspaceModule("dashboard","Genel bakış","Windows oturumu, kaynak kullanımı ve ağ durumu.",BuildDashboard,RefreshDashboard,RefreshDashboard));
@@ -134,6 +119,7 @@ namespace PCManager {
         async Task ActivateModule(){
             var tab=tabs.SelectedItem as TabItem;
             var m=ActiveModule;
+            RevealWorkspace(m);
             SetSectionCopy();
             if(!workspaceLoaded||closing||!EnsureWorkspace(tab)||m?.OnActivate==null)return;
             await RefreshOne(m,m.OnActivate);
