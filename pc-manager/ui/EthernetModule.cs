@@ -36,10 +36,11 @@ namespace PCManager {
 
         UIElement BuildEthernet(){
             var outer=Section();
+            outer.Children.Add(SectionTitle("Adaptör ve bağlantı durumu",true));
             Field(outer,"Ethernet adaptörü",ethV5Adapters);outer.Children.Add(ethV5AdapterInfo);
             outer.Children.Add(ethSavedInfo);outer.Children.Add(ethActiveInfo);outer.Children.Add(ethAdapterNotice);
             outer.Children.Add(BuildAdapterFirewallPanel());
-            outer.Children.Add(new Separator{Margin=new Thickness(0,8,0,8)});
+            outer.Children.Add(SectionTitle("IP yapılandırması"));
             ethMode.ItemsSource=new[]{"DHCP (otomatik)","Manuel (tekli IPv4)","Manuel (çoklu IPv4)"};
             AutomationProperties.SetName(ethMode,"IPv4 yapılandırma modu");
             Field(outer,"IPv4 ayar modu",ethMode);
@@ -81,7 +82,7 @@ namespace PCManager {
             ethV5Refresh=Add(apply,"Yenile",async(_,e)=>await LoadEthernet(SelectedEthernet?.Id.ToString("D")));
             outer.Children.Add(ethApplyNotice);
 
-            outer.Children.Add(new Separator{Margin=new Thickness(0,10,0,10)});
+            outer.Children.Add(SectionTitle("Bağlantı hızı"));
             Field(outer,"Hız ve dupleks",ethV5Speed);
             outer.Children.Add(ethV5SpeedInfo);
             var speeds=Buttons();outer.Children.Add(speeds);
@@ -183,8 +184,9 @@ namespace PCManager {
                 var list=await Task.Run(EthernetPlatform.ListAdapters);
                 if(closing)return;
                 ethV5Adapters.ItemsSource=list;
-                ethV5Adapters.SelectedItem=list.FirstOrDefault(a=>string.Equals(id,a.Id.ToString("D"),StringComparison.OrdinalIgnoreCase))??list.FirstOrDefault();
-                PopulateEthernetFields();
+                var selected=list.FirstOrDefault(a=>string.Equals(id,a.Id.ToString("D"),StringComparison.OrdinalIgnoreCase))??list.FirstOrDefault();
+                if(selected!=null)ethV5Adapters.SelectedItem=selected; // SelectionChanged populates the form once.
+                else PopulateEthernetFields();
                 if(list.Count==0)ethAdapterNotice.Warn("Ethernet adaptörü bulunamadı. Windows Aygıt Yöneticisi’nde sürücüyü kontrol et.");
                 else ethAdapterNotice.Text="";
             }catch(Exception ex){if(!closing)ethAdapterNotice.Error("Adaptörler okunamadı: "+ex.Message);}

@@ -14,6 +14,7 @@ namespace PCManager {
         readonly TextBlock workSubtitle=new TextBlock {FontSize=13,TextWrapping=TextWrapping.Wrap};
         readonly InlineNotice workspaceNotice=new InlineNotice{FontSize=12}, adminNotice=new InlineNotice{FontSize=12}, themeNotice=new InlineNotice{FontSize=12};
         Border moduleBar, appBar, sectionMarker;
+        readonly Grid sectionIcon=new Grid();
         TextBlock brandName, brandCaption;
         string renderedPalette;
 
@@ -74,7 +75,8 @@ namespace PCManager {
             workSubtitle.Margin=new Thickness(0,4,0,0);page.Children.Add(workSubtitle);
             page.Children.Add(workspaceNotice);
             var hero=new DockPanel();
-            sectionMarker=new Border{Width=4,CornerRadius=new CornerRadius(2),Margin=new Thickness(0,2,12,2)};
+            sectionMarker=new Border{Width=42,Height=42,VerticalAlignment=VerticalAlignment.Top,
+                CornerRadius=new CornerRadius(11),Margin=new Thickness(0,1,13,0),Child=sectionIcon};
             DockPanel.SetDock(sectionMarker,Dock.Left);hero.Children.Add(sectionMarker);hero.Children.Add(page);
             moduleBar=new Border {Padding=new Thickness(15,8,15,9),Margin=new Thickness(0,0,0,9),Child=hero};
             DockPanel.SetDock(moduleBar,Dock.Top);root.Children.Add(moduleBar);
@@ -90,6 +92,10 @@ namespace PCManager {
         void SetSectionCopy(){
             var m=ActiveModule;
             workTitle.Text=m?.Title??"PC Manager";
+            sectionIcon.Children.Clear();
+            var icon=WorkspaceIcon(m?.Id,21);
+            icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"PingAccent");
+            sectionIcon.Children.Add(icon);
             workSubtitle.Text=m?.Summary??"Windows araçları";
             workspaceNotice.Text="";
         }
@@ -118,9 +124,9 @@ namespace PCManager {
             Set(style,Control.FontSizeProperty,13.0);Set(style,Control.FontWeightProperty,FontWeights.SemiBold);
             Set(style,Control.ForegroundProperty,Ink);Set(style,Control.BackgroundProperty,Brushes.Transparent);
             Set(style,Control.BorderBrushProperty,Brushes.Transparent);Set(style,Control.BorderThicknessProperty,new Thickness(1));
-            Set(style,Control.PaddingProperty,(rail?new Thickness(11,10,8,10):new Thickness(11,5,11,5)));
-            Set(style,FrameworkElement.MinHeightProperty,rail?37.0:33.0);Set(style,FrameworkElement.MarginProperty,rail?new Thickness(0,0,0,3):new Thickness(0,0,5,4));
-            if(rail)Set(style,FrameworkElement.WidthProperty,170.0);
+            Set(style,Control.PaddingProperty,(rail?new Thickness(11,6,7,6):new Thickness(13,5,13,5)));
+            Set(style,FrameworkElement.MinHeightProperty,33.0);Set(style,FrameworkElement.MarginProperty,rail?new Thickness(0,0,0,3):new Thickness(0,0,5,4));
+            if(rail)Set(style,FrameworkElement.WidthProperty,178.0);
             var border=new FrameworkElementFactory(typeof(Border),"TabShell");border.SetValue(Border.CornerRadiusProperty,new CornerRadius(8));
             BindTemplate(border,Border.BackgroundProperty,"Background");BindTemplate(border,Border.PaddingProperty,"Padding");
             BindTemplate(border,Border.BorderBrushProperty,"BorderBrush");BindTemplate(border,Border.BorderThicknessProperty,"BorderThickness");
@@ -130,7 +136,22 @@ namespace PCManager {
             label.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
             label.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Left);
             border.AppendChild(label);
-            Set(style,Control.TemplateProperty,new ControlTemplate(typeof(TabItem)){VisualTree=border});
+            var template=new ControlTemplate(typeof(TabItem));
+            if(rail){
+                var groupLayout=new FrameworkElementFactory(typeof(StackPanel));
+                var groupTitle=new FrameworkElementFactory(typeof(TextBlock),"GroupCaption");
+                groupTitle.SetBinding(TextBlock.TextProperty,new Binding("Tag.Group"){
+                    RelativeSource=RelativeSource.TemplatedParent,TargetNullValue=""});
+                groupTitle.SetValue(TextBlock.FontSizeProperty,10.0);
+                groupTitle.SetValue(TextBlock.FontWeightProperty,FontWeights.Bold);
+                groupTitle.SetValue(TextBlock.ForegroundProperty,SecondaryInk);
+                groupTitle.SetValue(FrameworkElement.MarginProperty,new Thickness(10,8,0,4));
+                groupLayout.AppendChild(groupTitle);groupLayout.AppendChild(border);template.VisualTree=groupLayout;
+                var ungrouped=new Trigger{Property=TextBlock.TextProperty,SourceName="GroupCaption",Value=""};
+                ungrouped.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Collapsed,"GroupCaption"));
+                template.Triggers.Add(ungrouped);
+            }else template.VisualTree=border;
+            Set(style,Control.TemplateProperty,template);
             var hover=new Trigger{Property=UIElement.IsMouseOverProperty,Value=true};
             hover.Setters.Add(new Setter(Control.BackgroundProperty,BrushOf(Palette.Hover)));style.Triggers.Add(hover);
             var selected=new Trigger{Property=TabItem.IsSelectedProperty,Value=true};
@@ -139,7 +160,7 @@ namespace PCManager {
             if(rail){
                 selected.Setters.Add(new Setter(Control.BorderThicknessProperty,new Thickness(3,1,1,1)));
                 selected.Setters.Add(new Setter(Control.BorderBrushProperty,Accent));
-                selected.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(9,10,8,10)));
+                selected.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(9,6,7,6)));
             }
             style.Triggers.Add(selected);
             var focus=new Trigger{Property=UIElement.IsKeyboardFocusedProperty,Value=true};
@@ -161,7 +182,7 @@ namespace PCManager {
             list.SetValue(Panel.IsItemsHostProperty,true);list.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Top);
             var railStack=new FrameworkElementFactory(typeof(DockPanel));
             var title=new FrameworkElementFactory(typeof(TextBlock));
-            title.SetValue(TextBlock.TextProperty,"ARAÇLAR");title.SetValue(TextBlock.FontSizeProperty,10.0);
+            title.SetValue(TextBlock.TextProperty,"Çalışma alanı");title.SetValue(TextBlock.FontSizeProperty,13.0);
             title.SetValue(TextBlock.FontWeightProperty,FontWeights.SemiBold);title.SetValue(TextBlock.ForegroundProperty,SecondaryInk);
             title.SetValue(FrameworkElement.MarginProperty,new Thickness(10,0,0,8));
             title.SetValue(DockPanel.DockProperty,Dock.Top);
@@ -215,6 +236,8 @@ namespace PCManager {
             BindTemplate(flyout,FrameworkElement.MinWidthProperty,"ActualWidth");
             var scroll=new FrameworkElementFactory(typeof(ScrollViewer));scroll.SetValue(FrameworkElement.MaxHeightProperty,290.0);
             scroll.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty,ScrollBarVisibility.Auto);
+            scroll.SetBinding(ScrollViewer.CanContentScrollProperty,new Binding{
+                Path=new PropertyPath("(0)",ScrollViewer.CanContentScrollProperty),RelativeSource=RelativeSource.TemplatedParent});
             scroll.AppendChild(new FrameworkElementFactory(typeof(ItemsPresenter)));
             flyout.AppendChild(scroll);popup.AppendChild(flyout);rootBox.AppendChild(popup);
             return new ControlTemplate(typeof(ComboBox)){VisualTree=rootBox};
@@ -355,8 +378,8 @@ namespace PCManager {
             var listbox=new Style(typeof(ListBox));Set(listbox,Control.BackgroundProperty,Surface);
             Set(listbox,Control.ForegroundProperty,Ink);Set(listbox,Control.BorderBrushProperty,Edge);modernResources.Add(typeof(ListBox),listbox);
             modernResources.Add("PingInk",Ink);
-            modernResources.Add("NavText",BrushOf(Palette.Id=="dark"?"#F3F7FF":"#172741"));
-            modernResources.Add("NavSelectedText",BrushOf(Palette.Id=="dark"?"#F3F7FF":"#173E9D"));
+            modernResources.Add("NavText",Ink);
+            modernResources.Add("NavSelectedText",Accent);
             modernResources.Add("LanSoft",BrushOf(Palette.Id=="dark"?"#163C38":"#E3F6EF"));
             modernResources.Add("LanInk",BrushOf(Palette.Id=="dark"?"#A5F3D7":"#086657"));
             modernResources.Add("PingAccent",Accent);modernResources.Add("PingSoft",PaleBlue);
@@ -397,7 +420,7 @@ namespace PCManager {
             appBar.BorderBrush=moduleBar.BorderBrush=modern?Edge:SystemColors.ActiveBorderBrush;
             appBar.BorderThickness=moduleBar.BorderThickness=new Thickness(1);
             workSubtitle.Foreground=brandCaption.Foreground=modern?SecondaryInk:SystemColors.ControlTextBrush;
-            sectionMarker.Background=modern?Accent:SystemColors.HighlightBrush;
+            sectionMarker.Background=modern?PaleBlue:SystemColors.WindowBrush;
             theme.IsEnabled=modern;
             foreach(string key in new[]{"PingInk","PingGood","CompareNew","PingBad","CompareOld","PingAccent","PingMuted","PingSoft","PingEdge","LanSoft","LanInk","NavText","NavSelectedText"}){
                 if(modern)Resources.Remove(key);else Resources[key]=(key=="PingSoft"||key=="LanSoft")?SystemColors.WindowBrush:key=="PingEdge"?SystemColors.ActiveBorderBrush:SystemColors.WindowTextBrush;

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Threading;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -50,7 +51,8 @@ namespace PCManager {
         const int MaxPoints=100000;
         static readonly CultureInfo Turkish=CultureInfo.GetCultureInfo("tr-TR");
 
-        internal static Result Read(string path){
+        internal static Result Read(string path,CancellationToken cancellation=default(CancellationToken)){
+            cancellation.ThrowIfCancellationRequested();
             using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite)){
                 if(file.Length>MaxWorkbook)throw new InvalidDataException("Excel dosyası 128 MB sınırını aşıyor.");
                 using(var zip=new ZipArchive(file,ZipArchiveMode.Read)){
@@ -60,6 +62,7 @@ namespace PCManager {
                     var strings=shared==null?Array.Empty<string>():Load(shared).Root.Elements()
                         .Where(e=>e.Name.LocalName=="si").Select(Text).ToArray();
                     foreach(var sheet in book.Descendants().Where(e=>e.Name.LocalName=="sheet")){
+                        cancellation.ThrowIfCancellationRequested();
                         if((string)sheet.Attribute("state")=="hidden"||(string)sheet.Attribute("state")=="veryHidden")continue;
                         var id=sheet.Attributes().FirstOrDefault(a=>a.Name.LocalName=="id")?.Value;
                         var rel=relationships.Root.Elements().FirstOrDefault(e=>id!=null&&(string)e.Attribute("Id")==id);
@@ -69,7 +72,7 @@ namespace PCManager {
                             ||uri.Host!="local.invalid")continue;
                         var entry=zip.GetEntry(Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/')));
                         if(entry==null)continue;
-                        var parsed=ReadSheet(entry,strings,(string)sheet.Attribute("name"));
+                        var parsed=ReadSheet(entry,strings,(string)sheet.Attribute("name"),cancellation);
                         if(parsed!=null&&parsed.Groups.Count>0)return parsed;
                     }
                 }
@@ -99,23 +102,36 @@ namespace PCManager {
             if(kind!="s")return raw;
             return int.TryParse(raw,NumberStyles.None,CultureInfo.InvariantCulture,out var i)&&i>=0&&i<shared.Length?shared[i]:"";
         }
-        static Result ReadSheet(ZipArchiveEntry entry,string[] strings,string sheet){
+        static int ColumnPosition(string address){
+            if(string.IsNullOrEmpty(address)||address.Length>1&&(address[1]<'0'||address[1]>'9'))return -1;
+            switch(address[0]){
+                case 'F':return 0;case 'J':return 1;case 'K':return 2;case 'V':return 3;
+                case 'G':return 4;case 'I':return 5;case 'B':return 6;case 'C':return 7;
+                case 'D':return 8;case 'E':return 9;default:return -1;
+            }
+        }
+        static Result ReadSheet(ZipArchiveEntry entry,string[] strings,string sheet,CancellationToken cancellation){
             var result=new Result{Sheet=sheet};
             var groups=new Dictionary<string,Group>(StringComparer.OrdinalIgnoreCase);
             int count=0;
             bool hasHeaders=false;
+            var data=new string[10];
             using(var reader=Open(entry)){
                 while(reader.Read()){
                     if(reader.NodeType!=XmlNodeType.Element||reader.LocalName!="row")continue;
+                    cancellation.ThrowIfCancellationRequested();
                     using(var sub=reader.ReadSubtree()){
-                        var row=XElement.Load(sub);
-                        if(!int.TryParse((string)row.Attribute("r"),NumberStyles.None,CultureInfo.InvariantCulture,out var index))continue;
-                        var data=new string[10];
-                        foreach(var cell in row.Elements().Where(e=>e.Name.LocalName=="c")){
-                            var col=(string)cell.Attribute("r")??"";
-                            var name=col.TrimEnd('0','1','2','3','4','5','6','7','8','9');
-                            int pos=name=="F"?0:name=="J"?1:name=="K"?2:name=="V"?3:name=="G"?4:name=="I"?5:name=="B"?6:name=="C"?7:name=="D"?8:name=="E"?9:-1;
-                            if(pos>=0)data[pos]=Cell(cell,strings).Trim();
+                        if(!sub.Read()||!int.TryParse(sub.GetAttribute("r"),NumberStyles.None,CultureInfo.InvariantCulture,out var index))continue;
+                        Array.Clear(data,0,data.Length);
+                        sub.Read();
+                        while(!sub.EOF){
+                            if(sub.NodeType!=XmlNodeType.Element||sub.Depth!=1||sub.LocalName!="c"){sub.Read();continue;}
+                            int pos=ColumnPosition(sub.GetAttribute("r"));
+                            if(pos<0){sub.Skip();continue;}
+                            // Materialize only cells required by the chart; other
+                            // Excel columns never become managed XML objects.
+                            var cell=(XElement)XNode.ReadFrom(sub);
+                            data[pos]=Cell(cell,strings).Trim();
                         }
                         if(index==1){hasHeaders=data.Take(4).All(x=>!string.IsNullOrWhiteSpace(x));if(!hasHeaders)return null;
                             result.PulseWidthLabel=string.IsNullOrWhiteSpace(data[4])?"Pulse Width":data[4];
@@ -154,6 +170,86 @@ namespace PCManager {
                 if(group.Applied.TryGetValue(frequency,out var set))combined.Merge(set);
             return combined;
         }
+        internal sealed class FrequencyTrace {
+            internal sealed class Block {
+                internal double Frequency;
+                internal readonly List<double> Raw=new List<double>();
+                // Keep blank cells in the sequence. Otherwise the next measured
+                // value could be paired with the preceding repeat by mistake.
+                internal readonly List<double> Samples=new List<double>();
+                internal int SourceRows,EstimatedCount,ExtraCount;
+                internal double? Estimate;
+                internal int Count(int expected)=>Estimate.HasValue?Math.Max(Samples.Count,expected):Samples.Count;
+                internal bool TryValue(int index,int expected,out double value,out bool estimated){
+                    estimated=false;
+                    if(index<0||index>=Count(expected)){value=0;return false;}
+                    if(index<Samples.Count&&!double.IsNaN(Samples[index])){value=Samples[index];return true;}
+                    if(Estimate.HasValue){value=Estimate.Value;estimated=true;return true;}
+                    value=0;return false;
+                }
+            }
+            internal struct Step {
+                internal int Repeat;
+                internal double LeftFrequency,RightFrequency,StartValue,EndValue;
+                internal bool StartEstimated,EndEstimated;
+            }
+            internal readonly SortedDictionary<double,Block> Blocks=new SortedDictionary<double,Block>();
+            internal int Expected {get;private set;}
+            internal static FrequencyTrace Build(Group area,Func<Point,double> value){
+                var trace=new FrequencyTrace();
+                foreach(var point in area.Points){ // already sorted by nominal frequency, then Excel row
+                    if(!trace.Blocks.TryGetValue(point.Frequency,out var block))
+                        trace.Blocks.Add(point.Frequency,block=new Block{Frequency=point.Frequency});
+                    block.SourceRows++;
+                    double measured=value(point);
+                    block.Samples.Add(measured);
+                    if(!double.IsNaN(measured))block.Raw.Add(measured);
+                }
+                var typical=trace.Blocks.Values.GroupBy(b=>b.SourceRows)
+                    .OrderByDescending(g=>g.Count()).ThenBy(g=>g.Key).FirstOrDefault();
+                trace.Expected=typical?.Key??0;
+                // A frequency with no values can be estimated only when both
+                // immediate neighbors on the 25 MHz grid have real measurements.
+                var measuredBlocks=trace.Blocks.Values.Where(b=>b.Raw.Count>0).ToArray();
+                for(int i=1;i<measuredBlocks.Length;i++){
+                    var before=measuredBlocks[i-1];var after=measuredBlocks[i];
+                    if(after.Frequency-before.Frequency!=50)continue;
+                    double gap=before.Frequency+25;
+                    if(!trace.Blocks.TryGetValue(gap,out var block))
+                        trace.Blocks.Add(gap,block=new Block{Frequency=gap});
+                    block.Estimate=before.Raw.Average()/2+after.Raw.Average()/2;
+                    block.EstimatedCount=Math.Max(trace.Expected,block.SourceRows);
+                }
+                foreach(var block in trace.Blocks.Values){
+                    if(block.Raw.Count==0)continue;
+                    block.ExtraCount=Math.Max(0,block.Raw.Count-trace.Expected);
+                    int missing=Math.Max(trace.Expected,block.SourceRows)-block.Raw.Count;
+                    if(missing<=0)continue;
+                    block.Estimate=block.Raw.Average();
+                    block.EstimatedCount=missing;
+                }
+                return trace;
+            }
+            internal IEnumerable<Step> Steps(){
+                Block left=null;
+                foreach(var right in Blocks.Values){
+                    if(left!=null){
+                        int count=Math.Min(left.Count(Expected),right.Count(Expected));
+                        int realSlots=Math.Max(left.Samples.Count,right.Samples.Count);
+                        for(int i=0;i<count;i++){
+                            if(left.TryValue(i,Expected,out var a,out var aEstimated)&&right.TryValue(i,Expected,out var b,out var bEstimated)){
+                                yield return new Step{Repeat=i+1,LeftFrequency=left.Frequency,RightFrequency=right.Frequency,
+                                    StartValue=a,EndValue=b,StartEstimated=aEstimated,EndEstimated=bEstimated};
+                            }
+                            // Beyond both Excel row counts, any additional estimated
+                            // paths coincide exactly. Render that geometry once.
+                            if(i>=realSlots)break;
+                        }
+                    }
+                    left=right;
+                }
+            }
+        }
         static string UnitFromHeader(string header,string fallback){
             if(string.IsNullOrWhiteSpace(header))return fallback;
             var s=header.Trim();
@@ -180,10 +276,15 @@ namespace PCManager {
             while(lo<hi){int m=lo+(hi-lo)/2;if(points[m].Frequency<frequency)lo=m+1;else hi=m;}
             return lo;
         }
+        internal static void FrequencyRange(List<Point> points,double frequency,out int first,out int end){
+            first=LowerFrequency(points,frequency);
+            int lo=first,hi=points.Count;
+            while(lo<hi){int m=lo+(hi-lo)/2;if(points[m].Frequency<=frequency)lo=m+1;else hi=m;}
+            end=lo;
+        }
         internal static List<Point> AtFrequency(List<Point> points,double frequency){
-            var first=LowerFrequency(points,frequency);var last=first;
-            while(last<points.Count&&points[last].Frequency==frequency)last++;
-            return points.GetRange(first,last-first);
+            FrequencyRange(points,frequency,out int first,out int end);
+            return points.GetRange(first,end-first);
         }
         internal static double Nominal(double mhz)=>25*Math.Round(mhz/25,MidpointRounding.AwayFromZero);
         internal static double AxisStep(double extent,int divisions){

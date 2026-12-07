@@ -1,4 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><LangVersion>7.3</LangVersion></PropertyGroup>
-  <ItemGroup><Compile Include="../../ui/MeasurementWorkbook.cs" Link="MeasurementWorkbook.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../ui/MeasurementWorkbook.cs" Link="MeasurementWorkbook.cs" /><Compile Include="../../ui/MeasurementPlotData.cs" Link="MeasurementPlotData.cs" /></ItemGroup>
 </Project>

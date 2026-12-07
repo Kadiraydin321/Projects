@@ -55,8 +55,8 @@ namespace PCManager {
         UIElement BuildLanShare() {
             var panel=new DockPanel{Margin=new Thickness(16,13,16,12)};
             lanRoles=new TabControl();
-            lanRoles.Items.Add(new TabItem {Header="Gönder",Content=LanScroll(BuildLanSendView())});
-            lanRoles.Items.Add(new TabItem {Header="Al",Content=LanScroll(BuildLanReceiveView())});
+            lanRoles.Items.Add(new TabItem {Header="Dosya gönder",Content=LanScroll(BuildLanSendView())});
+            lanRoles.Items.Add(new TabItem {Header="Dosya al",Content=LanScroll(BuildLanReceiveView())});
             lanRoles.SelectedIndex=0;
             lanRoles.SelectionChanged+=async(s,e)=>{
                 if(e.Source==lanRoles)await RefreshLanOnOpen();
@@ -265,9 +265,12 @@ namespace PCManager {
             bool startNative=lanReceiver==null,startLocal=lanMobileReceiver==null;
             lanListenState.Text="Alıcı hazırlanıyor…";
             Func<LanShareProtocol.Offer,IPAddress,CancellationToken,string> accept=(o,ip,ct)=>ApproveLanOffer(o,ip,ct,generation);
-            Action<long,long> progress=(done,total)=>QueueLanUi(()=>{
-                if(lanGeneration==generation)SetLanProgress(lanReceiveBar,lanReceiveState,done,total,"Alınıyor");
-            });
+            var cadence=new ProgressCadence();
+            Action<long,long> progress=(done,total)=>{
+                if(cadence.Allow(done,total))QueueLanUi(()=>{
+                    if(lanGeneration==generation)SetLanProgress(lanReceiveBar,lanReceiveState,done,total,"Alınıyor");
+                });
+            };
             Action<string> status=update=>QueueLanUi(()=>{
                 if(lanGeneration!=generation)return;
                 lanReceiveBar.Visibility=Visibility.Collapsed;
@@ -411,8 +414,12 @@ namespace PCManager {
             lanCancel.BringIntoView();
             lanSendState.Text="Alıcıya bağlanılıyor; dosya onayı bekleniyor…";
             try {
-                Action<long,long> progress=(done,total)=>
-                    QueueLanUi(()=>{if(lanSending==cts)SetLanProgress(lanSendBar,lanSendState,done,total,"Gönderiliyor");});
+                var cadence=new ProgressCadence();
+                Action<long,long> progress=(done,total)=>{
+                    if(cadence.Allow(done,total))QueueLanUi(()=>{
+                        if(lanSending==cts)SetLanProgress(lanSendBar,lanSendState,done,total,"Gönderiliyor");
+                    });
+                };
                 await Task.Run(()=>{
                     if(mobile==null)LanShareService.Send(target,path,alias,code,progress,cts.Token);
                     else{

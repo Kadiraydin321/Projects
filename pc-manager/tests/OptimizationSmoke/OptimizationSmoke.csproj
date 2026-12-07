@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><LangVersion>7.3</LangVersion></PropertyGroup>
+ <ItemGroup>
+  <Compile Include="../../ui/BoundedTextTail.cs" Link="BoundedTextTail.cs" />
+  <Compile Include="../../ui/ProgressCadence.cs" Link="ProgressCadence.cs" />
+  <Compile Include="../../ui/ComparisonEngine.cs" Link="ComparisonEngine.cs" />
+  <Compile Include="../../ui/ComparisonRows.cs" Link="ComparisonRows.cs" />
+ </ItemGroup>
+</Project>

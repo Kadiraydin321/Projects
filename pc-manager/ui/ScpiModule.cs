@@ -54,13 +54,14 @@ namespace PCManager {
         UIElement BuildScpi(){
             simModel.ItemsSource=ScpiPlatform.Models;simModel.SelectedIndex=0;
             var panel=Section();
-            panel.Children.Add(Note("Modeli seç, cihazı başlat ve VISA adresini kopyala. IP ve port ayarı gerekmez."));
+            panel.Children.Add(SectionTitle("Simülatör ekle",true));
             var choose=Buttons();panel.Children.Add(choose);
             FieldInto(choose,"Model ara",simModelSearch);
             FieldInto(choose,"Keysight modeli",simModel);
             simAdd=Add(choose,"Cihaz ekle ve başlat",async(s,e)=>await AddScpi());
             simAdd.Tag="primary";
             panel.Children.Add(simNotification);
+            panel.Children.Add(SectionTitle("Simülatör listesi"));
             panel.Children.Add(simCount);
 
             simList=Table(new[]{"Cihaz|Name","Model|Model","Durum|State","VISA adresi|Visa"});
@@ -80,6 +81,7 @@ namespace PCManager {
             simNext=Add(simPagination,"Sonraki",(s,e)=>{simPage++;RefreshVisibleScpi();});
             simPagination.Children.Add(simPageStatus);
 
+            panel.Children.Add(SectionTitle("Seçili cihaz"));
             var copy=Buttons();panel.Children.Add(copy);
             FieldInto(copy,"Seçili cihazın VISA adresi",simVisaAddress);
             simCopyVisa=Add(copy,"VISA adresini kopyala",async(s,e)=>await CopyScpiVisa());
@@ -220,6 +222,7 @@ namespace PCManager {
             }catch(Exception e){if(row.Revision==rev)row.TestResult="Bağlantı testi başarısız: "+e.Message;}
             finally{row.Testing=false;RenderScpiSelection();}
         }
+        static bool SameScpiStatus(ScpiState a,ScpiState b)=>a?.Port==b?.Port&&a?.Host==b?.Host&&a?.Model.Id==b?.Model.Id;
         Task LoadScpi()=>LoadScpi(false);
         async Task LoadScpi(bool reload){
             if(closing||simList==null||simPolling||simSaving)return;
@@ -240,13 +243,21 @@ namespace PCManager {
                     catch(Exception e){return new{x.Row,x.Revision,Status=(ScpiState)null,Error=e.Message};}
                 }).ToArray());
                 if(closing)return;
+                bool changed=false;
                 foreach(var result in states){
                     if(result.Row.Revision!=result.Revision||result.Row.Busy!=null||!simRows.Contains(result.Row))continue;
-                    if(result.Error==null)result.Row.Active=result.Status;
-                    else if(result.Row.Error==null)result.Row.Error="Durum okunamadı: "+result.Error;
-                    result.Row.Notify();
+                    var row=result.Row;
+                    if(result.Error==null){
+                        bool statusChanged=!SameScpiStatus(row.Active,result.Status);
+                        bool recovered=row.Error?.StartsWith("Durum okunamadı: ",StringComparison.Ordinal)==true;
+                        if(!statusChanged&&!recovered)continue;
+                        row.Active=result.Status;
+                        if(recovered)row.Error=null;
+                    }else if(row.Error==null)row.Error="Durum okunamadı: "+result.Error;
+                    else continue;
+                    row.Notify();changed=true;
                 }
-                RenderScpiSelection();if(reload)simManagement.Success("Cihaz listesi yenilendi.");
+                if(changed)RenderScpiSelection();if(reload)simManagement.Success("Cihaz listesi yenilendi.");
             }catch(Exception e){if(!closing)simManagement.Error("Cihaz listesi okunamadı: "+e.Message);}
             finally{simPolling=false;}
         }

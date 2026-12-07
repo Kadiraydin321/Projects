@@ -12,9 +12,41 @@ static class Program {
         using(var writer=new StreamWriter(z.CreateEntry(name).Open(),new UTF8Encoding(false)))writer.Write(xml);
     }
     static string Row(int i,string f,string a,string b,string v,string width="",string pri="",string applied="")=>string.Format(CultureInfo.InvariantCulture,
-        "<row r='{0}'>{7}<c r='F{0}'><v>{1}</v></c><c r='G{0}'><v>{5}</v></c><c r='I{0}'><v>{6}</v></c><c r='J{0}'><v>{2}</v></c><c r='K{0}'><v>{3}</v></c><c r='V{0}' t='s'><v>{4}</v></c></row>",i,f,a,b,v,width,pri,applied);
+        "<row r='{0}'>{7}<c r='AA{0}' t='inlineStr'><is><t>ignored</t></is></c><c r='F{0}'><v>{1}</v></c><c r='FA{0}'><v>9000</v></c><c r='H{0}'/><c r='G{0}'><v>{5}</v></c><c r='I{0}'><v>{6}</v></c><c r='J{0}'><v>{2}</v></c><c r='K{0}'><v>{3}</v></c><c r='V{0}' t='s'><v>{4}</v></c></row>",i,f,a,b,v,width,pri,applied);
     static string Applied(int i,string f,string a,string w,string r)=>string.Format(CultureInfo.InvariantCulture,
         "<c r='B{0}'><v>{1}</v></c><c r='C{0}'><v>{2}</v></c><c r='D{0}'><v>{3}</v></c><c r='E{0}'><v>{4}</v></c>",i,f,a,w,r);
+    static void LargeSweep(){
+        // Approximate the user's 121 frequencies x 120 readings and a larger sheet.
+        foreach(int repeats in new[]{120,800}){
+            var group=new MeasurementWorkbook.Group{Name="Örnek"};
+            for(int k=0;k<121;k++)for(int r=0;r<repeats;r++)group.Points.Add(new MeasurementWorkbook.Point{
+                Frequency=1000+25*k,PA1=-20+Math.Sin(k*.1)+r*.001,PA2=-21+Math.Sin(k*.13)+r*.002,Row=group.Points.Count+2
+            });
+            var channels=new[]{new MeasurementPlotData.Request(group,0,MeasurementPlotData.Channel.PA1),
+                               new MeasurementPlotData.Request(group,0,MeasurementPlotData.Channel.PA2)};
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            var t=System.Threading.CancellationToken.None;
+            var frame=MeasurementPlotData.Prepare(channels,true,null,t);
+            var cold=watch.Elapsed.TotalMilliseconds;
+            Check(frame.Series.All(s=>s.Sweep.Tracks.Length==repeats&&s.Sweep.Tracks.All(a=>a.Length==120)),
+                "large sweep preserves every PA1 and PA2 segment");
+            const int runs=30;
+            watch.Restart();
+            for(int i=0;i<runs;i++)foreach(var c in channels){
+                // v0.7.24's redraw regenerated all steps and grouped them by repeat.
+                var old=MeasurementWorkbook.FrequencyTrace.Build(group,c.Read);
+                var oldTracks=old.Steps().GroupBy(step=>step.Repeat).ToArray();
+                Check(oldTracks.Length==repeats,"reference sweep track count");
+            }
+            var legacy=watch.Elapsed.TotalMilliseconds/runs;
+            watch.Restart();
+            for(int i=0;i<runs;i++)Check(ReferenceEquals(frame.Series[1].Sweep,
+                MeasurementPlotData.Prepare(channels,true,null,t).Series[1].Sweep),"large sweep uses cached traces");
+            var warm=watch.Elapsed.TotalMilliseconds/runs;
+            Console.WriteLine("{0} rows (2 PA series): fresh old data planning {1:F2} ms, new initial {2:F2} ms, new cached filter {3:F2} ms; excludes WPF rendering.",
+                group.Points.Count,legacy,cold,warm);
+        }
+    }
     static void Main(){
         var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".xlsx");
         try{
@@ -63,7 +95,93 @@ static class Program {
                 !MeasurementWorkbook.AppliedAt(new[]{a,b},1030)[MeasurementWorkbook.Setting.Frequency].Value.HasValue,
                 "missing values do not borrow from neighboring frequencies");
             Check(result.AppliedUnits.SequenceEqual(new[]{"MHz","dBm","µs","ms"}),"read units from applied headers");
-            Console.WriteLine("Excel measurements: 16 checks passed.");
+            var trace=new MeasurementWorkbook.Group{Name="Tekrar testi"};
+            void AddTrace(double frequency,int count,double amplitude,int blank=-1){
+                for(int i=0;i<count;i++)trace.Points.Add(new MeasurementWorkbook.Point{
+                    Frequency=frequency,Row=trace.Points.Count+2,PA1=i==blank?double.NaN:amplitude+(i%2)*2,
+                    PA2=amplitude-2
+                });
+            }
+            AddTrace(1000,120,-10);
+            AddTrace(1025,119,-12);
+            AddTrace(1050,121,-14);
+            AddTrace(1075,120,-16,3);
+            AddTrace(1125,120,-20);
+            AddTrace(1200,120,-30);
+            var freq=MeasurementWorkbook.FrequencyTrace.Build(trace,p=>p.PA1);
+            Check(freq.Expected==120,"expected count inferred from dominant sample count");
+            Check(freq.Blocks[1000].Raw.Count==120&&freq.Blocks[1000].Raw.Take(4).SequenceEqual(new[]{-10d,-8,-10,-8}),
+                "keep all actual values at the same nominal frequency in Excel order");
+            Check(freq.Blocks[1025].EstimatedCount==1&&Math.Abs(freq.Blocks[1025].Estimate.Value-(-12+118d/119))<1e-12,
+                "missing repeat is marked and uses same-frequency average");
+            Check(freq.Blocks[1050].Raw.Count==121&&freq.Blocks[1050].ExtraCount==1&&!freq.Blocks[1050].Estimate.HasValue,
+                "extras remain actual measurements and don't generate imputed points");
+            Check(freq.Blocks[1075].Raw.Count==119&&freq.Blocks[1075].EstimatedCount==1&&
+                  MeasurementWorkbook.FrequencyTrace.Build(trace,p=>p.PA2).Blocks[1075].EstimatedCount==0,
+                "imputation remains separate per PA series");
+            Check(freq.Blocks[1100].EstimatedCount==120&&freq.Blocks[1100].Raw.Count==0&&
+                  !freq.Blocks.ContainsKey(1150)&&!freq.Blocks.ContainsKey(1175),
+                "isolated 25 MHz gaps are marked; don't fill longer gaps");
+            Check(trace.Points.Count==720&&trace.Points.Count(p=>double.IsNaN(p.PA1))==1,"original data unchanged");
+            var sample=new MeasurementWorkbook.Group{Name="Kullanıcı örneği"};
+            sample.Points.AddRange(new[]{
+                new MeasurementWorkbook.Point{Frequency=1000,PA1=-20,PA2=-21,Row=2},
+                new MeasurementWorkbook.Point{Frequency=1000,PA1=-20.1,PA2=-21.2,Row=3},
+                new MeasurementWorkbook.Point{Frequency=1025,PA1=-19.8,PA2=-20.9,Row=4},
+                new MeasurementWorkbook.Point{Frequency=1025,PA1=-20.4,PA2=-21.35,Row=5},
+                new MeasurementWorkbook.Point{Frequency=1050,PA1=double.NaN,PA2=-21.05,Row=6},
+                new MeasurementWorkbook.Point{Frequency=1050,PA1=-20.15,PA2=-21.3,Row=7}
+            });
+            var pa=MeasurementWorkbook.FrequencyTrace.Build(sample,p=>p.PA1);
+            var edges=pa.Steps().ToArray();
+            Check(edges.Length==4&&edges[0].Repeat==1&&edges[0].StartValue==-20&&edges[0].EndValue==-19.8&&
+                edges[1].Repeat==2&&edges[1].StartValue==-20.1&&edges[1].EndValue==-20.4,
+                "same ordinal connects to next frequency for both PA1 values");
+            var pa2=MeasurementWorkbook.FrequencyTrace.Build(sample,p=>p.PA2).Steps().ToArray();
+            Check(pa2[0].StartValue==-21&&pa2[0].EndValue==-20.9&&pa2[1].StartValue==-21.2&&pa2[1].EndValue==-21.35,
+                "PA2 has its own exact ordinal mapping");
+            Check(edges[2].EndEstimated&&!edges[3].EndEstimated&&edges[3].EndValue==-20.15&&edges[3].Repeat==2,
+                "missing first cell is estimated without shifting the second real repeat");
+            var crowded=freq.Steps().Where(t=>t.LeftFrequency==1025&&t.RightFrequency==1050).ToArray();
+            Check(crowded.Length==120&&crowded.Last().StartEstimated&&crowded.All(t=>t.Repeat<=120)&&
+                freq.Blocks[1050].Raw.Count==121,"unmatched extra remains a real point, not falsely paired");
+            var wide=new MeasurementWorkbook.Group{Name="1000–4000 MHz"};
+            for(int hz=1000;hz<=4000;hz+=25){
+                for(int r=0;r<2;r++)wide.Points.Add(new MeasurementWorkbook.Point{
+                    Frequency=hz,PA1=-20+(hz-1000)/1000.0-r*0.1,Row=wide.Points.Count+2
+                });
+            }
+            var longTraces=MeasurementWorkbook.FrequencyTrace.Build(wide,p=>p.PA1).Steps().GroupBy(x=>x.Repeat).ToArray();
+            Check(longTraces.Length==2&&longTraces.All(g=>g.Count()==120&&g.First().LeftFrequency==1000&&g.Last().RightFrequency==4000),
+                "two independent connected traces across 121 frequencies");
+            Check(longTraces[0].First().StartValue==-20&&longTraces[1].First().StartValue==-20.1&&
+                longTraces[1].All(e=>!e.StartEstimated&&!e.EndEstimated),"tenths of a dB preserved across a wide sweep");
+            using(var cancelled=new System.Threading.CancellationTokenSource()){
+                var firstPa=new MeasurementPlotData.Request(trace,0,MeasurementPlotData.Channel.PA1);
+                var secondPa=new MeasurementPlotData.Request(trace,0,MeasurementPlotData.Channel.PA2);
+                var requests=new[]{firstPa,secondPa};
+                var sweep=MeasurementPlotData.Prepare(requests,true,null,cancelled.Token);
+                var oldTrack=freq.Steps().GroupBy(t=>t.Repeat).SelectMany(t=>t);
+                var newTrack=sweep.Series[0].Sweep.Tracks.SelectMany(t=>t);
+                Check(oldTrack.SequenceEqual(newTrack),"cached sweep keeps the original segments, repeat order and estimates");
+                Check(sweep.Series[0].Sweep.Trace.Blocks[1050].Raw.Count==121&&sweep.HasEstimates&&sweep.HasPA1&&sweep.HasPA2,
+                    "both PA series and unmatched measurements survive preparation");
+                var filtered=MeasurementPlotData.Prepare(requests,true,1025,cancelled.Token);
+                Check(filtered.Series[0].Sweep==null&&filtered.Series[0].First==120&&filtered.Series[0].End==239&&filtered.From==1&&filtered.To==119,
+                    "single-frequency indices use the original Excel-order slices");
+                Check(ReferenceEquals(sweep.Series[0].Sweep,MeasurementPlotData.Prepare(requests,true,null,cancelled.Token).Series[0].Sweep),
+                    "returning to the full sweep reuses its prepared trace");
+                var pulses=MeasurementPlotData.Prepare(new[]{new MeasurementPlotData.Request(a,0,MeasurementPlotData.Channel.PulseWidth)},false,null,cancelled.Token);
+                Check(pulses.Series.Count==1&&pulses.Series[0].Sweep==null&&!pulses.HasPA1&&!pulses.HasPA2,
+                    "pulse data prepares independently of PA");
+                cancelled.Cancel();
+                bool stopped=false;
+                try{MeasurementPlotData.Prepare(requests,true,null,cancelled.Token);}catch(OperationCanceledException){stopped=true;}
+                Check(stopped,"superseded graph preparation can be cancelled");
+            }
+            Console.WriteLine("Excel measurements: 35 checks passed.");
+            LargeSweep();
+
         }finally{if(File.Exists(path))File.Delete(path);}
     }
 }

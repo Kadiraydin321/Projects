@@ -62,9 +62,11 @@ namespace PCManager {
                 d.RamUsed=mem.TotalPhysical-mem.FreePhysical;d.RamTotal=mem.TotalPhysical;
                 d.Ram=100*(double)d.RamUsed/d.RamTotal;
             }
+            NetworkInterface[] adapters=null;
             try {
                 var ips=new List<string>();
-                foreach(var nic in NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up&&n.NetworkInterfaceType!=NetworkInterfaceType.Loopback)){
+                adapters=NetworkInterface.GetAllNetworkInterfaces();
+                foreach(var nic in adapters.Where(n=>n.OperationalStatus==OperationalStatus.Up&&n.NetworkInterfaceType!=NetworkInterfaceType.Loopback)){
                     try {
                         var text=nic.GetIPProperties().UnicastAddresses.Select(x=>x.Address)
                             .Where(a=>a.AddressFamily==AddressFamily.InterNetwork||a.AddressFamily==AddressFamily.InterNetworkV6)
@@ -97,7 +99,7 @@ namespace PCManager {
                     d.FirewallAllOn=profiles.Values.All(v=>v);d.FirewallAllOff=profiles.Values.All(v=>!v);
                     d.Firewall=string.Join("   ·   ",FirewallProfilePlan.All.Select(x=>FirewallProfilePlan.Label(x)+": "+
                         (profiles[x]?"Açık":"Kapalı")+((active&x)!=0?" (etkin)":"")));
-                    d.WifiActive=IsWiFiActive();
+                    d.WifiActive=adapters==null?IsWiFiActive():adapters.Any(IsActiveWifi);
                 });
             } catch {d.Firewall="Windows güvenlik duvarının durumu okunamadı.";d.PrivateFirewall=null;d.FirewallEditable=false;d.FirewallProfilesKnown=false;}
             return d;
@@ -129,8 +131,8 @@ namespace PCManager {
             string path=@"SOFTWARE\Policies\Microsoft\WindowsFirewall\"+FirewallProfilePlan.RegistryName(profile);
             using(var key=Registry.LocalMachine.OpenSubKey(path))return key?.GetValue("EnableFirewall")!=null;
         }
-        internal static bool IsWiFiActive()=>NetworkInterface.GetAllNetworkInterfaces()
-            .Any(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211&&n.OperationalStatus==OperationalStatus.Up);
+        static bool IsActiveWifi(NetworkInterface n)=>n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211&&n.OperationalStatus==OperationalStatus.Up;
+        internal static bool IsWiFiActive()=>NetworkInterface.GetAllNetworkInterfaces().Any(IsActiveWifi);
         static void UsePolicy(Action<object> action){
             var type=Type.GetTypeFromProgID("HNetCfg.FwPolicy2");
             if(type==null)throw new PlatformNotSupportedException();

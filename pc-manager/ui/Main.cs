@@ -13,24 +13,6 @@ using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace PCManager {
-    public sealed class Device : System.ComponentModel.INotifyPropertyChanged {
-        bool marked;
-        public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
-        [System.Web.Script.Serialization.ScriptIgnore]
-        public bool IsChecked {
-            get=>marked;
-            set{if(marked==value)return;marked=value;PropertyChanged?.Invoke(this,new System.ComponentModel.PropertyChangedEventArgs("IsChecked"));}
-        }
-        public string Name {get;set;}
-        public string Address {get;set;}
-        public string Mac {get;set;}
-        public string State {get;set;}
-        public string Latency {get;set;}
-        public string Verification {get;set;}
-        [System.Web.Script.Serialization.ScriptIgnore]
-        public string LastCheck {get;set;}
-        public override string ToString() {return Name;}
-    }
     public sealed class Config {
         public string Appearance {get;set;} = "light";
         public bool PingPaused {get;set;}
@@ -57,11 +39,24 @@ namespace PCManager {
             BuildChrome();
             RegisterBuiltInModules();
             tabs.SelectedIndex=0;
-            Content=root; SetSectionCopy(); PaintTheme();
+            Content=root;SetSectionCopy();PaintTheme();
+            EnsureWorkspace(tabs.SelectedItem as TabItem);
             theme.SelectionChanged+=(s,e)=>{cfg.Appearance=theme.SelectedIndex==1?"dark":"light";PaintTheme();themeNotice.Text="";SaveConfig(themeNotice);};
             timer.Tick+=async (s,e)=>{UpdateAdminButton();await RefreshModules();};
             tabs.SelectionChanged+=async (s,e)=>{if(e.Source==tabs)await ActivateModule();};
-            Loaded+=async (s,e)=>{workspaceLoaded=true;timer.Start();await ActivateModule();if(openUpdate&&!closing)OpenUpdater();};
+            ContentRendered+=async(s,e)=>{
+                if(workspaceLoaded||closing)return;
+                workspaceLoaded=true;
+                // Give the shell a first frame before initializing serial-port/ping
+                // views or starting periodic discovery on a clean launch.
+                _=Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{
+                    if(closing)return;
+                    InitializeBackgroundWorkspaces();
+                    timer.Start();
+                }));
+                await ActivateModule();
+                if(openUpdate&&!closing)OpenUpdater();
+            };
             Closed+=(s,e)=>{closing=true;timer.Stop();pingRun.SetRunning(false);compareCancel?.Cancel();StopLanShare();};
         }
         static DataGrid Table(IEnumerable<string> columns) {
@@ -75,8 +70,17 @@ namespace PCManager {
             return t;
         }
         static StackPanel Section()=>new StackPanel {Margin=new Thickness(14)};
+        static TextBlock SectionTitle(string value,bool first=false){
+            var title=new TextBlock{Text=value,FontSize=14,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap,
+                Margin=new Thickness(0,first?0:10,0,5)};
+            title.SetResourceReference(TextBlock.ForegroundProperty,"PingInk");
+            return title;
+        }
         static void Field(StackPanel section,string label,Control box){
-            section.Children.Add(new TextBlock {Text=label,Margin=new Thickness(0,7,0,2)});
+            var caption=new TextBlock{Text=label,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,7,0,4)};
+            caption.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
+            System.Windows.Automation.AutomationProperties.SetLabeledBy(box,caption);
+            section.Children.Add(caption);
             box.Margin=new Thickness(0,0,0,4);section.Children.Add(box);
         }
         static TextBlock Note(string value)=>new TextBlock {Text=value,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,10,0,5)};
@@ -149,7 +153,23 @@ namespace PCManager {
             if(args.Length==1&&args[0]=="--update-download")return UpdateCommand.DownloadOnly();
             bool openUpdate=args.Length==1&&args[0]=="--update";
             if(args.Length!=0&&!openUpdate)return 2;
-            return new Application().Run(new Screen(openUpdate));
+            var app=new Application();
+            bool firstFrame=false;
+            app.DispatcherUnhandledException+=(sender,e)=>{
+                if(firstFrame)return;
+                e.Handled=true;
+                StartupReport.Show(e.Exception);
+                app.Shutdown(1);
+            };
+            try{
+                var screen=new Screen(openUpdate);
+                screen.ContentRendered+=(s,e)=>firstFrame=true;
+                return app.Run(screen);
+            }catch(Exception e){
+                if(firstFrame)throw;
+                StartupReport.Show(e);
+                return 1;
+            }
         }
     }
 }

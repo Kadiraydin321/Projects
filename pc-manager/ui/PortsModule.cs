@@ -20,11 +20,11 @@ namespace PCManager {
         PortsPlatform.UsbScan lastUsbSnapshot;
         Button usbResetButton,usbEnableButton,usbDisableButton;
         bool usbScanning,usbResetting;
-        string usbViewSignature,usbScanError;
+        string usbScanError;
         UIElement BuildUsb(){
             var panel=new DockPanel{Margin=new Thickness(14)};
             var top=new StackPanel();
-            top.Children.Add(Note("Yalnızca aygıt bağlı fiziksel USB portları listelenir."));
+            top.Children.Add(SectionTitle("Bağlı aygıtlar",true));
             var actions=Buttons();
             Add(actions,"Yenile",async(s,e)=>await LoadUsb());
             usbDisableButton=Add(actions,"Aygıtı devre dışı bırak",async(s,e)=>await ChangeUsb("usb-disable"));
@@ -40,8 +40,9 @@ namespace PCManager {
             search.Children.Add(usbQuery);top.Children.Add(search);
             usbQuery.TextChanged+=(s,e)=>ApplyUsbFilter();
             top.Children.Add(usbReadStatus);
-            top.Children.Add(Note("Etkinleştirme ve devre dışı bırakma Windows’taki aygıtı değiştirir; port gücünü kesmez. Yalnız doğrulanmış görüntüleme/yazıcı aygıtları yönetilebilir."));
-            top.Children.Add(Note("Fiziksel sıfırlama yalnız güvenli olarak tanımlanabilen USB video aygıtları için sunulur."));
+            var usbInfo=new Expander{Header="Aygıt yönetimi hakkında",Margin=new Thickness(0,5,0,8),
+                Content=Note("Port gücü kesilmez. Etkinleştirme ve devre dışı bırakma yalnız doğrulanmış görüntüleme/yazıcı aygıtlarına uygulanır. Port sıfırlama yalnız doğrulanmış USB video aygıtlarına uygulanır.")};
+            top.Children.Add(usbInfo);
             usbGrid.SelectionChanged+=(s,e)=>SyncUsbReset();
             DockPanel.SetDock(top,Dock.Top);panel.Children.Add(top);panel.Children.Add(usbGrid);
             return panel;
@@ -56,10 +57,10 @@ namespace PCManager {
         static bool UsbContains(string field,string term)=>field!=null&&field.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0;
         void ApplyUsbFilter(){
             if(lastUsbSnapshot==null)return;
-            string term=usbQuery.Text.Trim();
+            string term=usbQuery.Text.Trim(),compact=term.Replace(" ","");
             string selected=(usbGrid.SelectedItem as PortsPlatform.UsbEntry)?.Key;
             var filtered=lastUsbSnapshot.Entries.Where(r=>term.Length==0||UsbContains(r.Product,term)
-                ||UsbContains(r.Placement,term)||UsbContains(r.Placement.Replace(" ",""),term.Replace(" ",""))
+                ||UsbContains(r.Placement,term)||UsbContains(r.Hub+"-"+r.Port,compact)
                 ||UsbContains(r.Id,term)).ToList();
             usbGrid.ItemsSource=filtered;
             usbGrid.SelectedItem=filtered.FirstOrDefault(r=>r.Key==selected);
@@ -68,16 +69,25 @@ namespace PCManager {
             if(lastUsbSnapshot.UnreadableHubs!=0)usbReadStatus.Warn(usbReadStatus.Text+" · "+lastUsbSnapshot.UnreadableHubs+" hub okunamadı.");
             if(usbScanError!=null)usbReadStatus.Warn(usbReadStatus.Text+" · Son yenileme başarısız: "+usbScanError);
         }
+        static bool SameUsbSnapshot(PortsPlatform.UsbScan a,PortsPlatform.UsbScan b){
+            if(a==null||a.UnreadableHubs!=b.UnreadableHubs||a.Entries.Count!=b.Entries.Count)return false;
+            for(int i=0;i<a.Entries.Count;i++){
+                var l=a.Entries[i];var r=b.Entries[i];
+                if(l.Path!=r.Path||l.InstanceId!=r.InstanceId||l.Hub!=r.Hub||l.Port!=r.Port||
+                    l.Product!=r.Product||l.Id!=r.Id||l.Disabled!=r.Disabled||l.CanEnable!=r.CanEnable||
+                    l.CanDisable!=r.CanDisable||l.CanReset!=r.CanReset)return false;
+            }
+            return true;
+        }
         async Task LoadUsb(){
             if(usbResetButton==null||usbScanning||usbResetting||closing)return;
             usbScanning=true;
             try{
                 var snapshot=await Task.Run(PortsPlatform.SnapshotUsb);
                 if(closing)return;
-                string signature=string.Join("\n",snapshot.Entries.Select(r=>r.Key+"|"+r.Hub+"|"+r.Id+"|"+r.Product+"|"+r.CanReset+"|"+r.CanEnable+"|"+r.CanDisable+"|"+r.Status+"|"+r.InstanceId));
-                bool refresh=usbViewSignature!=signature||lastUsbSnapshot==null||lastUsbSnapshot.UnreadableHubs!=snapshot.UnreadableHubs||usbScanError!=null;
-                usbScanError=null;lastUsbSnapshot=snapshot;
-                if(refresh){usbViewSignature=signature;ApplyUsbFilter();}
+                bool refresh=usbScanError!=null||!SameUsbSnapshot(lastUsbSnapshot,snapshot);
+                usbScanError=null;
+                if(refresh){lastUsbSnapshot=snapshot;ApplyUsbFilter();}
             }catch(Exception e){
                 if(!closing){
                     usbScanError=e.Message;
@@ -149,12 +159,14 @@ namespace PCManager {
         UIElement BuildCom(){
             var panel=new DockPanel{Margin=new Thickness(14)};
             var top=new StackPanel();
-            top.Children.Add(Note("Windows’un tanıdığı seri bağlantıları izler. COM portları açılmaz veya veri gönderilmez."));
+            top.Children.Add(SectionTitle("Seri bağlantıları izle",true));
             var actions=Buttons();
             Add(actions,"Yenile",async(s,e)=>await LoadCom());
             Add(actions,"Olayları temizle",(s,e)=>comEvents.Clear());
             top.Children.Add(actions);top.Children.Add(comReadStatus);
-            top.Children.Add(Note("NPort Administrator’da COM Mapping → Export COM Mapping ile kaydet; burada INI’yi aç ya da pencereye bırak. Bu işlem Windows veya MOXA ayarlarını değiştirmez."));
+            top.Children.Add(SectionTitle("NPort eşleme dosyası"));
+            top.Children.Add(new Expander{Header="INI dosyasını nasıl alırım?",
+                Content=Note("NPort Administrator → COM Mapping → Export COM Mapping ile kaydet. INI’yi burada açabilir veya pencereye bırakabilirsin. Windows veya MOXA ayarları değişmez.")});
             var mapping=Buttons();
             nportQuick=Add(mapping,"NPort INI’lerini ara",async(s,e)=>await DiscoverNPort());
             nportBroad=Add(mapping,"Yerel disklerde geniş ara",async(s,e)=>await DiscoverNPort(true));
@@ -198,7 +210,8 @@ namespace PCManager {
             var feed=ComGroup("Canlı olay akışı (en yeni üstte)",comEventGrid);Grid.SetRow(feed,2);groups.Children.Add(feed);
             panel.Children.Add(groups);
             comEventGrid.ItemsSource=comEvents;
-            SourceInitialized+=(s,e)=>StartComNotifications();
+            if(IsSourceReady())StartComNotifications();
+            else SourceInitialized+=(s,e)=>StartComNotifications();
             Closed+=(s,e)=>{nportSearch?.Cancel();StopComNotifications();};
             return panel;
         }
@@ -330,6 +343,7 @@ namespace PCManager {
             DockPanel.SetDock(heading,Dock.Top);panel.Children.Add(heading);panel.Children.Add(table);
             return panel;
         }
+        bool IsSourceReady()=>new WindowInteropHelper(this).Handle!=IntPtr.Zero;
         void StartComNotifications(){
             try{
                 comWindow=PresentationSource.FromVisual(this) as HwndSource;

@@ -11,34 +11,6 @@ using System.Windows.Data;
 using System.Windows.Media;
 
 namespace PCManager {
-    public sealed class FolderRow {
-        public string PathText {get;set;}
-        public string RelativeA {get;set;}
-        public string RelativeB {get;set;}
-        public string KindCodeA {get;set;}
-        public string KindCodeB {get;set;}
-        public string TypeText {get;set;}
-        public string Status {get;set;}
-        public string Detail {get;set;}
-        public string DateA {get;set;}
-        public string DateB {get;set;}
-        public DateTime? StampA {get;set;}
-        public DateTime? StampB {get;set;}
-    }
-    public sealed class DiffRow {
-        public string Flag {get;set;}
-        public string LineA {get;set;}
-        public string LineB {get;set;}
-        public string TextA {get;set;}
-        public string TextB {get;set;}
-    }
-    public sealed class HexRow {
-        public string Offset {get;set;}
-        public string BytesA {get;set;}
-        public string BytesB {get;set;}
-        public string Marks {get;set;}
-    }
-
     sealed partial class Screen {
         readonly TabControl cmpTabs=new TabControl();
         readonly TabControl viewTabs=new TabControl();
@@ -153,9 +125,9 @@ namespace PCManager {
         }
         UIElement BuildComparison(){
             Closed+=(s,e)=>beyondLifetime.Cancel();
-            cmpTabs.Margin=new Thickness(8);
-            cmpTabs.Items.Add(new TabItem{Header="Klasörler",Content=BuildFolderCompare()});
-            cmpTabs.Items.Add(new TabItem{Header="Dosyalar / Hex",Content=BuildFileCompare()});
+            cmpTabs.Margin=new Thickness(12,10,12,10);
+            cmpTabs.Items.Add(new TabItem{Header="Klasör karşılaştır",Content=BuildFolderCompare()});
+            cmpTabs.Items.Add(new TabItem{Header="Dosya / Hex karşılaştır",Content=BuildFileCompare()});
             return cmpTabs;
         }
         UIElement BuildFolderCompare(){

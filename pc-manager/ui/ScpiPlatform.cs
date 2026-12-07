@@ -367,10 +367,7 @@ namespace PCManager {
             internal static string Tail(string path){
                 if(!File.Exists(path))return "";
                 using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
-                    var buffer=new byte[Limit];int n=0,count;
-                    while(n<buffer.Length&&(count=stream.Read(buffer,n,buffer.Length-n))>0)n+=count;
-                    var lines=Encoding.UTF8.GetString(buffer,0,n).Split(new[]{'\n'},StringSplitOptions.RemoveEmptyEntries);
-                    return string.Join(Environment.NewLine,lines.Skip(Math.Max(0,lines.Length-140)).Select(x=>x.TrimEnd('\r')));
+                    return BoundedTextTail.Read(stream,Limit,140);
                 }
             }
         }

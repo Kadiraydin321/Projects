@@ -29,6 +29,9 @@ namespace PCManager {
         Button pingSelected,deviceRemove,pingToggle;
         readonly DeviceManualPing<Device> manualPing=new DeviceManualPing<Device>();
         int pingAutoWorkers;
+        bool pingFilterDirty,selectingDeviceRows;
+        readonly System.Windows.Threading.DispatcherTimer pingUiTimer=new System.Windows.Threading.DispatcherTimer(
+            System.Windows.Threading.DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(125)};
         UIElement BuildPing(){
             var panel=new DockPanel {Margin=new Thickness(14)};var head=new StackPanel();
             var counters=new System.Windows.Controls.Primitives.UniformGrid {Columns=4,Margin=new Thickness(0,0,0,10)};
@@ -65,6 +68,7 @@ namespace PCManager {
             System.Windows.Automation.AutomationProperties.SetName(pingFilter,"Cihaz adı, IPv4, MAC veya durum ile ara");
             pingFilter.ToolTip="Cihaz adı, IPv4, MAC veya durum";
             pingFilter.MinWidth=110;pingFilter.TextChanged+=(s,e)=>RefreshPingView();
+            head.Children.Add(SectionTitle("Kayıtlı cihazlar"));
             head.Children.Add(searchBar);
 
             var selection=new WrapPanel{Margin=new Thickness(0,4,0,3)};
@@ -119,6 +123,11 @@ namespace PCManager {
             }
             status.ElementStyle=stateStyle;
             foreach(var d in cfg.Devices)d.PropertyChanged+=DeviceChanged;
+            pingUiTimer.Tick+=(s,e)=>{
+                pingUiTimer.Stop();
+                if(!closing)RefreshPingView(pingFilterDirty,false);
+            };
+            Closed+=(s,e)=>pingUiTimer.Stop();
             RefreshDevices();return panel;
         }
         static Border PingCard(string label,TextBlock value,string color){
@@ -137,25 +146,44 @@ namespace PCManager {
             var d=value as Device;
             return d!=null&&DeviceSearch.Matches(pingFilter.Text,d.Name,d.Address,d.Mac,d.State);
         }
-        void RefreshPingView(){
+        void RefreshPingView(bool filter=true,bool configuration=true){
             if(pingDeviceView==null)return;
-            // A mutable filter query does not invalidate DataGrid.Items' wrapper view.
-            pingDeviceView.Refresh();
-            int total=cfg.Devices.Count,online=cfg.Devices.Count(d=>d.State=="Yanıt var"),no=cfg.Devices.Count(d=>d.State=="Yanıt yok");
+            pingUiTimer.Stop();pingFilterDirty=false;
+            if(filter)pingDeviceView.Refresh();
+            int total=cfg.Devices.Count,online=0,no=0;
+            foreach(var device in cfg.Devices){
+                if(device.State=="Yanıt var")online++;
+                else if(device.State=="Yanıt yok")no++;
+            }
             pingTotal.Text=total.ToString();pingOnline.Text=online.ToString();pingNoReply.Text=no.ToString();
             pingPending.Text=(total-online-no).ToString();
             pingVisibility.Text=pingDeviceView.Count+" / "+total+" cihaz";
-            RefreshDeviceFirewallControls();
+            if(configuration)RefreshDeviceFirewallControls();
             UpdateDeviceSelection();
         }
-        void DeviceChanged(object sender,System.ComponentModel.PropertyChangedEventArgs e){if(e.PropertyName=="IsChecked")UpdateDeviceSelection();}
+        void QueuePingView(bool filterChanged){
+            pingFilterDirty|=filterChanged;
+            if(!pingUiTimer.IsEnabled)pingUiTimer.Start();
+        }
+        void DeviceChanged(object sender,System.ComponentModel.PropertyChangedEventArgs e){
+            if(!selectingDeviceRows&&e.PropertyName==nameof(Device.IsChecked))UpdateDeviceSelection();
+        }
         void UpdateDeviceSelection(){
             if(pingSelected==null)return;
-            int n=cfg.Devices.Count(x=>x.IsChecked); int hidden=cfg.Devices.Count(x=>x.IsChecked&&!PingSearchMatch(x));
+            int n=0,hidden=0;
+            foreach(var row in cfg.Devices){
+                if(!row.IsChecked)continue;
+                n++;if(!PingSearchMatch(row))hidden++;
+            }
             selectedDeviceCount.Text=n+" cihaz işaretli"+(hidden>0?" · "+hidden+" filtre dışında (işlemlere dahil)":"");
             pingSelected.IsEnabled=n>0&&!manualPing.Active;deviceRemove.IsEnabled=n>0;
         }
-        void SelectDeviceRows(bool check){foreach(var d in cfg.Devices)d.IsChecked=check;UpdateDeviceSelection();}
+        void SelectDeviceRows(bool check){
+            selectingDeviceRows=true;
+            try{foreach(var d in cfg.Devices)d.IsChecked=check;}
+            finally{selectingDeviceRows=false;}
+            UpdateDeviceSelection();
+        }
         void RemoveCheckedDevices(){
             var list=cfg.Devices.Where(d=>d.IsChecked).ToList();if(list.Count==0)return;
             if(MessageBox.Show(this,list.Count+" işaretli cihaz listeden silinsin mi?",Title,
@@ -281,17 +309,20 @@ namespace PCManager {
             if(!Ready()||!pingInProgress.Add(d))return null;
             bool slot=false;
             PingCheck data=null;
+            string oldState=null;
+            bool wasVisible=false;
             try{
                 await pingSlots.WaitAsync();slot=true;
                 if(!Ready())return null;
                 data=await PingPlatform.Check(d.Address,count,d.Mac,Ready);
                 if(data==null||!Ready())return null;
+                oldState=d.State;wasVisible=PingSearchMatch(d);
                 d.State=data.Count==0?"Yanıt yok":"Yanıt var";
                 d.Latency=data.Count==0?"—":string.Join(", ",data.Rtt)+" ms";
                 d.Verification=data.Mac;
             }catch(Exception){
                 if(!Ready())return null;
-                data=new PingCheck{Failed=true};
+                data=new PingCheck{Failed=true};oldState=d.State;wasVisible=PingSearchMatch(d);
                 d.State="Ölçülemedi";d.Latency="—";d.Verification="—";
             }finally{
                 pingInProgress.Remove(d);
@@ -299,7 +330,7 @@ namespace PCManager {
             }
             if(Ready()){
                 d.LastCheck=DateTime.Now.ToString("HH:mm:ss",System.Globalization.CultureInfo.GetCultureInfo("tr-TR"));
-                RefreshPingView();
+                if(oldState!=d.State)QueuePingView(wasVisible!=PingSearchMatch(d));
             }
             return data;
         }

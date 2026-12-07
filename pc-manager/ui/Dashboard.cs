@@ -42,8 +42,8 @@ namespace PCManager {
             machine.Children.Add(DashHeader("\uE977","Bilgisayar ve oturum"));
             machine.Children.Add(computer);
             machine.Children.Add(dashUser);
-            hero.Children.Add(machine);
-            var session=new StackPanel{Margin=new Thickness(10,0,0,0)};
+            hero.Children.Add(DashCard(machine,true));
+            var session=new StackPanel();
             session.Children.Add(DashHeader("\uEA18","Windows hesap yetkisi"));
             dashAdmin.FontWeight=FontWeights.SemiBold;session.Children.Add(dashAdmin);
             dashAdminDetail.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
@@ -53,8 +53,9 @@ namespace PCManager {
             dashGrant.IsEnabled=false;dashGrant.Visibility=Visibility.Collapsed;
             dashGrant.ToolTip="Windows’ta oturum açan hesabı bu bilgisayarın Yöneticiler grubuna ekler. Yetkili yönetici onayı gerekir.";
             session.Children.Add(dashGrantNotice);
-            Grid.SetColumn(session,1);hero.Children.Add(session);
-            panel.Children.Add(DashCard(hero,true));
+            var sessionCard=DashCard(session);sessionCard.Margin=new Thickness(8,0,0,11);
+            Grid.SetColumn(sessionCard,1);hero.Children.Add(sessionCard);
+            panel.Children.Add(hero);
 
             var title=new DockPanel{Margin=new Thickness(0,8,0,7)};
             dashUpdated.Margin=new Thickness(10,0,2,0);dashUpdated.VerticalAlignment=VerticalAlignment.Center;

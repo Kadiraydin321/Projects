@@ -10,6 +10,7 @@
     <Compile Include="../../ui/ScpiPortBinding.cs" Link="ScpiPortBinding.cs" />
     <Compile Include="../../ui/ScpiCatalog.cs" Link="ScpiCatalog.cs" />
     <Compile Include="../../ui/ScpiCapacity.cs" Link="ScpiCapacity.cs" />
+    <Compile Include="../../ui/BoundedTextTail.cs" Link="BoundedTextTail.cs" />
     <Compile Include="../../ui/ScpiPlatform.cs" Link="ScpiPlatform.cs" />
     <Compile Include="../../ui/ScpiIpClient.cs" Link="ScpiIpClient.cs" />
   </ItemGroup>
