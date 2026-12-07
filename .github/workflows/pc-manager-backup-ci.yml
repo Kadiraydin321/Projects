@@ -1,0 +1,37 @@
+name: PC Manager backup Windows check
+on:
+  push:
+    branches: [pc-manager-backup]
+    paths:
+      - 'pc-manager/**'
+      - '.github/workflows/pc-manager-backup-ci.yml'
+permissions:
+  contents: read
+concurrency:
+  group: pc-manager-backup-windows
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: pc-manager
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build x64 Portable
+        run: ./build.ps1
+      - name: Check clean startup and render every workspace
+        run: ./tests/WindowsWorkspaceSmoke/Run.ps1 -Executable ./portable/PCManager.exe
+      - name: Run measurement, transfer, and startup-independent tests
+        run: |
+          $projects = Get-ChildItem tests -Recurse -Filter '*Smoke.csproj'
+          foreach ($project in $projects) {
+            dotnet run --project $project.FullName -c Release
+            if ($LASTEXITCODE -ne 0) { throw "Failed: $($project.Name)" }
+          }
+          dotnet run --project tests/DevicePackageTests.csproj -c Release -- examples/ornek-cihaz-paketi.json
+          if ($LASTEXITCODE -ne 0) { throw 'Device package checks failed.' }
