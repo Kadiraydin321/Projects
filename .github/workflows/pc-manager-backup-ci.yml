@@ -28,10 +28,19 @@ jobs:
         run: ./tests/WindowsWorkspaceSmoke/Run.ps1 -Executable ./portable/PCManager.exe
       - name: Run measurement, transfer, and startup-independent tests
         run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $failed = 0
           $projects = Get-ChildItem tests -Recurse -Filter '*Smoke.csproj'
           foreach ($project in $projects) {
             dotnet run --project $project.FullName -c Release
-            if ($LASTEXITCODE -ne 0) { throw "Failed: $($project.Name)" }
+            if ($LASTEXITCODE -ne 0) {
+              $failed++
+              Write-Host "::error::Failed smoke: $($project.Name) (exit $LASTEXITCODE)"
+            }
           }
           dotnet run --project tests/DevicePackageTests.csproj -c Release -- examples/ornek-cihaz-paketi.json
-          if ($LASTEXITCODE -ne 0) { throw 'Device package checks failed.' }
+          if ($LASTEXITCODE -ne 0) {
+            $failed++
+            Write-Host "::error::Failed: DevicePackageTests (exit $LASTEXITCODE)"
+          }
+          if ($failed -gt 0) { throw "$failed test project(s) failed." }

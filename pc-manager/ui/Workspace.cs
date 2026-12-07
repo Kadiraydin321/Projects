@@ -17,10 +17,10 @@ namespace PCManager {
         public string Group {
             get {
                 switch(Id){
-                    case "dashboard":return "BAŞLANGIÇ";
+                    case "dashboard":return "BİLGİSAYAR";
                     case "ethernet":return "AĞ VE CİHAZLAR";
-                    case "scpi":return "TEST VE ANALİZ";
-                    case "lan-share":return "AKTARIM";
+                    case "scpi":return "RF VE ÖLÇÜM";
+                    case "compare":return "DOSYALAR";
                     default:return null;
                 }
             }

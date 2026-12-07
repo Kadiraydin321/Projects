@@ -38,11 +38,28 @@ namespace PCManager {
             grid.CanUserSortColumns=false;
             VirtualizingPanel.SetIsVirtualizing(grid,true);
             VirtualizingPanel.SetVirtualizationMode(grid,VirtualizationMode.Recycling);
-            root.Children.Add(grid);
+            var chart=new TouchstoneChart{Margin=new Thickness(0,0,0,8)};
+            var body=new Grid();
+            body.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+            body.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+            body.Children.Add(chart);Grid.SetRow(grid,1);body.Children.Add(grid);
+            root.Children.Add(body);
+            theme.SelectionChanged+=(s,e)=>Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render,new Action(chart.Restyle));
             TouchstoneReader.Sweep sweep=null;
             TouchstoneGridRow[] rows=null;
             CancellationTokenSource reading=null;
             Closed+=(s,e)=>reading?.Cancel();
+            void SelectMeasure(int index){
+                if(rows==null||index<0||index>=rows.Length)return;
+                grid.SelectedIndex=index;grid.ScrollIntoView(rows[index]);
+                targetStatus.Text=rows[index].Frequency+" MHz · S11 "+rows[index].S11+" dB";
+            }
+            grid.SelectionChanged+=(s,e)=>{
+                chart.SetSelected(grid.SelectedIndex);
+                if(grid.SelectedItem is TouchstoneGridRow picked)
+                    targetStatus.Text=picked.Frequency+" MHz · S11 "+picked.S11+" dB";
+            };
+            chart.PointPicked+=SelectMeasure;
             var go=Add(jumpPanel,"En yakın noktaya git",(s,e)=>{
                 targetStatus.Text="";
                 if(sweep==null)return;
@@ -54,8 +71,7 @@ namespace PCManager {
                     targetStatus.FieldError(frequency,"Sıfır veya pozitif bir MHz değeri gir.");return;
                 }
                 int index=sweep.Nearest(mhz*1e6);
-                grid.SelectedItem=rows[index];grid.ScrollIntoView(rows[index]);
-                targetStatus.Text="En yakın ölçüm: "+rows[index].Frequency+" MHz";
+                SelectMeasure(index);
             });
             go.IsEnabled=frequency.IsEnabled=false;
             frequency.KeyDown+=(s,e)=>{
@@ -82,7 +98,7 @@ namespace PCManager {
                         return Tuple.Create(parsed,table);
                     },token);
                     if(closing)return;
-                    sweep=loaded.Item1;rows=loaded.Item2;grid.ItemsSource=rows;
+                    sweep=loaded.Item1;rows=loaded.Item2;grid.ItemsSource=rows;chart.SetSweep(sweep);
                     string Label(TouchstoneReader.Point p)=>TouchstoneNumber(p.S11)+" dB @ "+TouchstoneNumber(p.Hz/1e6)+" MHz";
                     summary.Text=rows.Length.ToString("N0",TouchstoneCulture)+" nokta · "+TouchstoneNumber(sweep.Ohms)+" Ω · "+
                         rows[0].Frequency+"–"+rows[rows.Length-1].Frequency+" MHz\n"+

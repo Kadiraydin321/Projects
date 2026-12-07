@@ -36,6 +36,34 @@ namespace PCManager {
                 return hz-Points[lo-1].Hz<=Points[lo].Hz-hz?lo-1:lo;
             }
         }
+        // Keep the first, last and both extrema in every screen column. Output
+        // indices remain in measurement order; no frequency or value is averaged.
+        internal static IReadOnlyList<int> Envelope(IReadOnlyList<Point> points,int columns){
+            int n=points.Count;columns=Math.Max(1,Math.Min(columns,4096));
+            var kept=new List<int>(Math.Min(n,columns*4));
+            if(n==0)return kept;
+            double from=points[0].Hz,span=points[n-1].Hz-from;
+            int first=0,min=0,max=0;
+            int Bucket(int i)=>span<=0?0:Math.Min(columns-1,(int)(((points[i].Hz-from)/span)*columns));
+            void Flush(int last){
+                kept.Add(first);
+                if(min>max){int swap=min;min=max;max=swap;}
+                if(min>first&&min<last)kept.Add(min);
+                if(max>first&&max<last&&max!=min)kept.Add(max);
+                if(last>first)kept.Add(last);
+            }
+            int pixel=Bucket(0);
+            for(int i=1;i<n;i++){
+                int next=Bucket(i);
+                if(next!=pixel){Flush(i-1);first=min=max=i;pixel=next;}
+                else{
+                    if(points[i].S11<points[min].S11)min=i;
+                    if(points[i].S11>points[max].S11)max=i;
+                }
+            }
+            Flush(n-1);
+            return kept;
+        }
         internal static Sweep Read(string path,CancellationToken cancel){
             using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,16384,FileOptions.SequentialScan)){
                 if(stream.Length>MaxBytes)throw new InvalidDataException("Dosya 16 MB sınırını aşıyor.");

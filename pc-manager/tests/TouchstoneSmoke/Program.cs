@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using PCManager;
@@ -30,6 +31,16 @@ static class Program {
         Check(read.Points.Count==100000&&read.Nearest(75500)==75500,"bounded large sweep keeps every row");
         many.Append("100000 -23 0");
         Check(Bad(many.ToString()),"reject more than 100.000 points");
+        var narrow=Read("# Hz S DB\n0 -20 0\n1 -80 0\n2 -1 0\n3 -10 0\n4 -11 0\n5 -21 0\n6 -30 0");
+        var envelope=TouchstoneReader.Envelope(narrow.Points,1);
+        Check(envelope.SequenceEqual(new[]{0,1,2,6}),"one column retains endpoints, peaks, and source order");
+        narrow=Read("# Hz S DB\n0 -20 0\n1 -1 0\n2 -80 0\n3 -10 0\n4 -15 0");
+        Check(TouchstoneReader.Envelope(narrow.Points,1).SequenceEqual(new[]{0,1,2,4}),"peak before trough preserves order");
+        narrow=Read("# Hz S MA\n0 .1 0\n1 0 0\n2 .1 0");
+        Check(TouchstoneReader.Envelope(narrow.Points,1).SequenceEqual(new[]{0,1,2}),"negative-infinity reflection retained");
+        envelope=TouchstoneReader.Envelope(read.Points,480);
+        Check(envelope.Count<=1920&&envelope[0]==0&&envelope[envelope.Count-1]==99999&&
+            envelope.Zip(envelope.Skip(1),(a,b)=>a<b).All(x=>x),"100.000 points bounded by screen columns");
         using(var cancel=new CancellationTokenSource()){
             cancel.Cancel();
             bool stopped=false;
