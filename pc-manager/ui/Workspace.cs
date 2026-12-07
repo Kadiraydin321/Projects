@@ -90,7 +90,7 @@ namespace PCManager {
             RegisterModule(new WorkspaceModule("measurement","Ölçüm grafiği","Excel’den PA 1 ve PA 2 verilerini aç, dinamik alana göre görüntüle.",BuildMeasurement));
             RegisterModule(new WorkspaceModule("rf-calculator","RF hesaplayıcı","Güç, VSWR ve kablo gecikmesini çevrimdışı hesapla.",BuildRfCalculator));
             RegisterModule(new WorkspaceModule("touchstone","Touchstone","Tek veya iki portlu ölçüm dosyalarını aç ve S-parametrelerini çiz.",BuildTouchstone));
-            RegisterModule(new WorkspaceModule("cable-loss","Kablo kaybı","XML’deki frekans ve kayıp ölçümlerini grafik ve tablo olarak aç.",BuildCableLoss));
+            RegisterModule(new WorkspaceModule("cable-loss","Kablo kaybı","XML ve Touchstone ölçümlerinde frekansa göre iletim, yansıma veya kaybı çiz.",BuildCableLoss));
             RegisterModule(new WorkspaceModule("compare","Karşılaştırma","İki dosyayı veya klasörü seç ya da sürükleyip bırak.",BuildComparison));
             RegisterModule(new WorkspaceModule("lan-share","Ağ paylaşımı","Dosyayı seç, yakındaki bilgisayara gönder.",BuildLanShare,RefreshLanOnOpen));
         }

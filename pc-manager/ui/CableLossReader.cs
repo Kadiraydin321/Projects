@@ -17,7 +17,7 @@ namespace PCManager {
             internal Point(int index,double frequency,double loss){Index=index;Frequency=frequency;Loss=loss;}
             public string Measurement=>Index.ToString(CultureInfo.InvariantCulture);
             public string Mhz=>Format(Frequency);
-            public string Db=>Format(Loss);
+            public string Db=>double.IsNegativeInfinity(Loss)?"−∞":Format(Loss);
         }
         internal sealed class Result {
             internal readonly Point[] Points;

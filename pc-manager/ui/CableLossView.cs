@@ -28,19 +28,29 @@ namespace PCManager {
             body.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
             body.Children.Add(chart);Grid.SetRow(table,1);body.Children.Add(table);root.Children.Add(body);
             theme.SelectionChanged+=(s,e)=>Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render,new Action(chart.Restyle));
-            CableLossReader.Result result=null;
+            CableLossInput.Data loadedFile=null;
+            CableLossInput.Series result=null;
+            string loadedName=null;
             CancellationTokenSource reading=null;
             Closed+=(s,e)=>reading?.Cancel();
 
-            var open=Add(toolbar,"XML dosyası aç…",async(s,e)=>{
+            var open=Add(toolbar,"Ölçüm dosyası aç…",async(s,e)=>{
                 if(reading!=null)return;
                 try{
-                    var dialog=new Microsoft.Win32.OpenFileDialog{Title="Kablo kaybı XML dosyasını seç",
-                        Filter="XML ölçüm dosyası (*.xml)|*.xml",CheckFileExists=true};
+                    var dialog=new Microsoft.Win32.OpenFileDialog{Title="Kablo ölçüm dosyasını seç",
+                        Filter="Ölçüm dosyaları (*.xml; *.s1p; *.s2p)|*.xml;*.s1p;*.s2p|Kablo kaybı XML (*.xml)|*.xml|Touchstone (*.s1p; *.s2p)|*.s1p;*.s2p",
+                        CheckFileExists=true};
                     if(dialog.ShowDialog(this)==true)await cableLossImport(dialog.FileName);
                 }catch(System.Runtime.InteropServices.COMException){status.Error("Dosya seçici açılamadı.");}
             });
             open.Tag="primary";
+            var direction=new ComboBox{MinWidth=116,Margin=new Thickness(0,0,6,6),Visibility=Visibility.Collapsed};
+            AutomationProperties.SetName(direction,"İletim yönü");
+            direction.Items.Add("S21 · 1 → 2");
+            direction.Items.Add("S12 · 2 → 1");
+            direction.SelectedIndex=0;
+            toolbar.Children.Add(direction);
+            bool settingDirection=false;
             var input=new TextBox{Width=105,MaxLength=24,IsEnabled=false,Margin=new Thickness(6,0,6,6)};
             AutomationProperties.SetName(input,"Kablo kaybı için frekans (MHz)");
             input.ToolTip="MHz olarak yazıp Enter’a bas.";
@@ -67,30 +77,47 @@ namespace PCManager {
                 selected.Text=row==null?"":row.Mhz+" MHz · "+row.Db+" dB";
             };
             chart.Picked+=Pick;
+            void Show(CableLossInput.Series series,double? previousFrequency=null){
+                result=series;
+                table.Columns[2].Header=series.Column;
+                table.ItemsSource=series.Points;chart.Set(series.Points,series.Heading);
+                var summary=loadedName+" · "+series.Detail+" · "+series.Points.Length.ToString("N0",CableLossReader.Turkish)+" ölçüm";
+                if(series.Unmatched>0)status.Warn(summary+" · "+series.Unmatched+" eksik çift çizilmedi.");
+                else if(series.NonFinite>0)status.Warn(summary+" · "+series.NonFinite+" sonsuz dB değeri yalnız tabloda gösteriliyor.");
+                else status.Text=summary;
+                go.IsEnabled=input.IsEnabled=true;
+                int index=previousFrequency.HasValue?CableLossReader.Nearest(series.Points,previousFrequency.Value):0;
+                input.Text=series.Points[index].Mhz;
+                Pick(index);
+            }
+            direction.SelectionChanged+=(s,e)=>{
+                if(!settingDirection&&loadedFile?.Reverse!=null){
+                    var old=table.SelectedItem as CableLossReader.Point;
+                    Show(direction.SelectedIndex==1?loadedFile.Reverse:loadedFile.First,old?.Frequency);
+                }
+            };
             cableLossImport=async path=>{
                 if(closing||reading!=null)return;
                 var active=reading=new CancellationTokenSource();
-                open.IsEnabled=false;status.Text="XML okunuyor…";
+                open.IsEnabled=direction.IsEnabled=false;status.Text="Ölçüm dosyası okunuyor…";
                 try{
-                    var loaded=await Task.Run(()=>CableLossReader.Read(path,active.Token),active.Token);
+                    var loaded=await Task.Run(()=>CableLossInput.Read(path,active.Token),active.Token);
                     if(closing)return;
-                    result=loaded;
-                    table.ItemsSource=result.Points;chart.Set(result.Points);
-                    string summary=Path.GetFileName(path)+" · "+result.Points.Length.ToString("N0",CableLossReader.Turkish)+" ölçüm";
-                    if(result.Unmatched==0)status.Text=summary;
-                    else status.Warn(summary+" · "+result.Unmatched+" eksik çift çizilmedi.");
-                    go.IsEnabled=input.IsEnabled=true;
-                    input.Text=result.Points[0].Mhz;
-                    Pick(0);
+                    loadedFile=loaded;loadedName=Path.GetFileName(path);
+                    settingDirection=true;
+                    direction.SelectedIndex=0;
+                    direction.Visibility=loaded.Reverse==null?Visibility.Collapsed:Visibility.Visible;
+                    settingDirection=false;
+                    Show(loaded.First);
                 }catch(OperationCanceledException){}
                 catch(InvalidDataException e){if(!closing)status.Error(e.Message);}
                 catch(Exception e) when(e is IOException||e is UnauthorizedAccessException){
-                    if(!closing)status.Error("XML dosyası okunamadı. Dosyanın konumunu ve erişim iznini kontrol et.");
+                    if(!closing)status.Error("Ölçüm dosyası okunamadı. Dosyanın konumunu ve erişim iznini kontrol et.");
                 }finally{
-                    reading=null;active.Dispose();if(!closing)open.IsEnabled=true;
+                    reading=null;active.Dispose();if(!closing)open.IsEnabled=direction.IsEnabled=true;
                 }
             };
-            status.Text="Frekans ve kayıp, etiketteki aynı numaraya göre eşleştirilir.";
+            status.Text="XML kaybı, Touchstone S21/S12 iletimi veya S11 yansıması çizilebilir.";
             return root;
         }
     }

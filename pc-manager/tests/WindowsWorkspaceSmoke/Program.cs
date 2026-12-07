@@ -263,6 +263,38 @@ internal static class Program {
         pending.GetAwaiter().GetResult();
         Expect(table.Items.Count==2&&ReferenceEquals(table.Items[0],first),"Invalid XML must not clear the previous plot.");
         Console.WriteLine("PASS XML cable loss import, numbered matching, native graph and malformed-file recovery");
+        var direction=Visuals(page).OfType<ComboBox>().Single(c=>
+            System.Windows.Automation.AutomationProperties.GetName(c)=="İletim yönü");
+        Expect(direction.Visibility==Visibility.Collapsed,"XML should not show a port direction.");
+        string pair=Path.Combine(folder,"Ornek-iletim.s2p");
+        File.WriteAllText(pair,"# GHz S DB R 50\n1 -11 0 -2 0 -9 0 -15 0\n2 -12 0 -3 0 -8 0 -13 0\n");
+        pending=import(pair);
+        WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"cable screen two-port import");
+        pending.GetAwaiter().GetResult();
+        Expect(direction.IsVisible&&direction.SelectedIndex==0&&Equals(table.Columns[2].Header,"S21 (dB)")&&
+            CableCell(table.Items[0],"Db")=="-2"&&CableCell(table.Items[1],"Mhz")=="2000",
+            "Cable screen should default to signed S21 with frequency in MHz.");
+        table.SelectedIndex=1;
+        direction.SelectedIndex=1;
+        Pump(screen.Dispatcher);
+        Expect(Equals(table.Columns[2].Header,"S12 (dB)")&&CableCell(table.Items[0],"Db")=="-9"&&table.SelectedIndex==1,
+            "Changing port direction should show S12 and retain the measured frequency.");
+        string one=Path.Combine(folder,"Ornek-yansima.s1p");
+        File.WriteAllText(one,"# MHz S MA R 50\n1000 0.1 0\n1025 0 0\n1050 0.01 0\n");
+        pending=import(one);
+        WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"cable screen one-port import");
+        pending.GetAwaiter().GetResult();
+        chart.UpdateLayout();Pump(screen.Dispatcher);render.Render(chart);
+        Expect(direction.Visibility==Visibility.Collapsed&&Equals(table.Columns[2].Header,"S11 (dB)")&&
+            CableCell(table.Items[1],"Db")=="−∞"&&
+            System.Windows.Automation.AutomationProperties.GetName(chart).Contains("Yansıma"),
+            "Single-port S11 must not be labelled cable transmission loss; its zero magnitude must remain visible in the table.");
+        Console.WriteLine("PASS cable screen S21/S12 transmission, MHz selection, S11 reflection and infinite-value gap");
+
+    }
+
+    static string CableCell(object row,string name){
+        return (string)row.GetType().GetProperty(name,Instance).GetValue(row,null);
     }
 
     static void VerifyTouchstone(Window screen,Type screenType,TabControl tabs,MethodInfo open,string folder,Action<string> capture) {

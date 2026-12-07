@@ -7,6 +7,19 @@ using PCManager;
 
 static class Program {
     static void Check(bool ok,string label){if(!ok)throw new Exception(label);Console.WriteLine("PASS "+label);}
+    static void TouchstoneCases(string basePath){
+        string s2p=Path.ChangeExtension(basePath,".S2P"),s1p=Path.ChangeExtension(basePath,".s1p");
+        try{
+            File.WriteAllText(s2p,"# GHz S DB R 50\n1 -20 0 -2 0 -9 0 -11 0\n2 -15 0 3 0 -7 0 -14 0\n");
+            var two=CableLossInput.Read(s2p,CancellationToken.None);
+            Check(two.First.Heading.StartsWith("S21")&&two.First.Points[1].Loss==3&&two.First.Points[1].Frequency==2000,"default S21, sign, uppercase extension and GHz to MHz");
+            Check(two.Reverse.Heading.StartsWith("S12")&&two.Reverse.Points[0].Loss==-9,"reverse trace retains S12 data");
+            File.WriteAllText(s1p,"# MHz S MA R 50\n1000 0 0\n1025 0.1 0\n");
+            var one=CableLossInput.Read(s1p,CancellationToken.None);
+            Check(one.Reverse==null&&one.First.Heading.Contains("Yansıma")&&one.First.Points[0].Db=="−∞"&&one.First.NonFinite==1&&one.First.Points[1].Loss==-20,
+                "one-port S11 is reflection; zero magnitude preserved as negative infinity");
+        }finally{File.Delete(s2p);File.Delete(s1p);}
+    }
     static void Main(){
         string path=Path.Combine(Path.GetTempPath(),"pcm-cable-"+Guid.NewGuid().ToString("N")+".xml");
         try{
@@ -38,6 +51,7 @@ static class Program {
                 try{CableLossReader.Read(path,cts.Token);}catch(OperationCanceledException){cancelled=true;}
                 Check(cancelled,"honors cancellation");
             }
+            TouchstoneCases(path);
             var sweep=Enumerable.Range(0,50000).Select(i=>new CableLossReader.Point(i,800+i/10d,i==3000?-90:i==2000?6:-3)).ToArray();
             var envelope=CableLossReader.Envelope(sweep,100).ToArray();
             Check(envelope.Length<=400&&envelope.First()==0&&envelope.Last()==49999&&envelope.Contains(3000)&&envelope.Contains(2000),"large graphs retain dips and peaks in bounded geometry");

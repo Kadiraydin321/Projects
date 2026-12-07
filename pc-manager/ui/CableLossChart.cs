@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -10,6 +9,9 @@ namespace PCManager {
         readonly DrawingVisual marker=new DrawingVisual();
         CableLossReader.Point[] data=Array.Empty<CableLossReader.Point>();
         DrawingGroup layer;
+        string heading="Kablo kaybı (dB)";
+        int[] gaps=Array.Empty<int>();
+        double min,max;
         Size size;
         double dpi;
         Rect plot=Rect.Empty;
@@ -22,8 +24,17 @@ namespace PCManager {
         }
         protected override int VisualChildrenCount=>marker==null?0:1;
         protected override Visual GetVisualChild(int index)=>index==0&&marker!=null?marker:throw new ArgumentOutOfRangeException(nameof(index));
-        internal void Set(CableLossReader.Point[] points){
-            data=points;selected=-1;plot=Rect.Empty;DrawMarker();Restyle();
+        static bool Finite(double value)=>!double.IsInfinity(value)&&!double.IsNaN(value);
+        internal void Set(CableLossReader.Point[] points,string title){
+            data=points;heading=title;gaps=new int[points.Length+1];
+            min=double.PositiveInfinity;max=double.NegativeInfinity;
+            for(int i=0;i<data.Length;i++){
+                var value=data[i].Loss;bool finite=Finite(value);
+                gaps[i+1]=gaps[i]+(finite?0:1);
+                if(finite){min=Math.Min(min,value);max=Math.Max(max,value);}
+            }
+            System.Windows.Automation.AutomationProperties.SetName(this,heading+" grafiği");
+            selected=-1;plot=Rect.Empty;DrawMarker();Restyle();
         }
         internal void Restyle(){layer=null;InvalidateVisual();}
         internal void Select(int index){selected=index;DrawMarker();}
@@ -50,15 +61,19 @@ namespace PCManager {
             var edge=new Pen(GetBrush("PingEdge",SystemColors.ActiveBorderBrush),1);
             dc.DrawRoundedRectangle(GetBrush("PingSoft",SystemColors.WindowBrush),edge,new Rect(RenderSize),8,8);
             plot=Rect.Empty;if(ActualWidth<180||ActualHeight<105)return;
-            dc.DrawText(Text("Kablo kaybı (dB)",ink,scale,15),new System.Windows.Point(13,9));
+            dc.DrawText(Text(heading,ink,scale,15),new System.Windows.Point(13,9));
             if(data.Length==0){
-                dc.DrawText(Text("Grafiği görmek için bir kablo kaybı XML dosyası aç.",subdued,scale),new System.Windows.Point(13,35));
+                dc.DrawText(Text("Grafiği görmek için bir XML, .s1p veya .s2p dosyası aç.",subdued,scale),new System.Windows.Point(13,35));
+                return;
+            }
+            if(!Finite(min)){
+                dc.DrawText(Text("Çizilebilen dB değeri yok. Ölçümler tabloda.",subdued,scale),new System.Windows.Point(13,35));
                 return;
             }
             plot=new Rect(70,36,ActualWidth-90,ActualHeight-81);
             start=data[0].Frequency;end=data[data.Length-1].Frequency;
             if(start==end){start-=1;end+=1;}
-            double min=data.Min(p=>p.Loss),max=data.Max(p=>p.Loss),pad=min==max?.5:Math.Max(.02,(max-min)*.08);
+            double pad=min==max?.5:Math.Max(.02,(max-min)*.08);
             low=min-pad;high=max+pad;
             for(int i=0;i<=4;i++){
                 double value=low+(high-low)*i/4,y=Y(value);
@@ -79,19 +94,22 @@ namespace PCManager {
             dc.PushClip(new RectangleGeometry(new Rect(plot.Left-4,plot.Top-4,plot.Width+8,plot.Height+8)));
             var path=new StreamGeometry();
             using(var outline=path.Open()){
-                bool first=true;
+                int previous=-1;
                 foreach(int i in CableLossReader.Envelope(data,(int)Math.Ceiling(plot.Width))){
+                    if(!Finite(data[i].Loss)){previous=-1;continue;}
                     var point=XY(data[i]);
-                    if(first){outline.BeginFigure(point,false,false);first=false;}
+                    bool split=previous<0||gaps[i]!=gaps[previous+1];
+                    if(split)outline.BeginFigure(point,false,false);
                     else outline.LineTo(point,true,false);
-                    if(data.Length<=100)dc.DrawEllipse(accent,null,point,2.1,2.1);
+                    if(data.Length<=100||split&&gaps[gaps.Length-1]>0)dc.DrawEllipse(accent,null,point,2.1,2.1);
+                    previous=i;
                 }
             }
             path.Freeze();dc.DrawGeometry(null,new Pen(accent,1.7),path);dc.Pop();
         }
         void DrawMarker(){
             using(var dc=marker.RenderOpen()){
-                if(plot.IsEmpty||selected<0||selected>=data.Length)return;
+                if(plot.IsEmpty||selected<0||selected>=data.Length||!Finite(data[selected].Loss))return;
                 var accent=GetBrush("PingAccent",SystemColors.HighlightBrush);
                 dc.DrawEllipse(null,new Pen(accent,1.5),XY(data[selected]),5,5);
             }
