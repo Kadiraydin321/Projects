@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Threading;
+using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -49,20 +50,59 @@ namespace PCManager {
             public readonly List<Group> Groups=new List<Group>();
         }
 
-        const long MaxPart=64L*1024*1024, MaxWorkbook=128L*1024*1024;
-        const int MaxPoints=100000;
+        const long MiB=1024*1024, MaxMetadata=8*MiB;
+        internal static readonly long MaxPart=(Environment.Is64BitProcess?512:256)*MiB;
+        internal static readonly long MaxWorkbook=(Environment.Is64BitProcess?512:256)*MiB;
+        static readonly long MaxXmlTotal=(Environment.Is64BitProcess?1024:512)*MiB;
+        static readonly long MaxStringChars=(Environment.Is64BitProcess?32:12)*MiB;
+        static readonly int MaxStrings=Environment.Is64BitProcess?1000000:350000;
+        internal static readonly int MaxPoints=Environment.Is64BitProcess?250000:100000;
+        const int MaxCellChars=32767,MaxAreas=1024;
+        sealed class ReadBudget {
+            internal readonly CancellationToken Token;
+            long left=MaxXmlTotal;
+            internal ReadBudget(CancellationToken token){Token=token;}
+            internal void Charge(int count){
+                left-=count;
+                if(left<0)throw new InvalidDataException("Okunan Excel bölümlerinin toplam boyutu "+(MaxXmlTotal/MiB)+" MiB sınırını aşıyor.");
+            }
+        }
+        sealed class XmlStream : Stream {
+            readonly Stream input;
+            readonly ReadBudget budget;
+            readonly long limit;
+            long seen;
+            internal XmlStream(Stream input,ReadBudget budget,long limit){this.input=input;this.budget=budget;this.limit=limit;}
+            public override int Read(byte[] buffer,int offset,int count){
+                budget.Token.ThrowIfCancellationRequested();
+                int read=input.Read(buffer,offset,count);seen+=read;budget.Charge(read);
+                if(seen>limit)throw new InvalidDataException("Açılan Excel bölümü "+(limit/MiB)+" MiB sınırını aşıyor.");
+                return read;
+            }
+            public override bool CanRead=>true;
+            public override bool CanSeek=>false;
+            public override bool CanWrite=>false;
+            public override long Length=>throw new NotSupportedException();
+            public override long Position{get=>throw new NotSupportedException();set=>throw new NotSupportedException();}
+            public override void Flush(){}
+            public override long Seek(long off,SeekOrigin origin)=>throw new NotSupportedException();
+            public override void SetLength(long value)=>throw new NotSupportedException();
+            public override void Write(byte[] buffer,int offset,int count)=>throw new NotSupportedException();
+            protected override void Dispose(bool disposing){if(disposing)input.Dispose();base.Dispose(disposing);}
+        }
         static readonly CultureInfo Turkish=CultureInfo.GetCultureInfo("tr-TR");
 
         internal static Result Read(string path,CancellationToken cancellation=default(CancellationToken)){
             cancellation.ThrowIfCancellationRequested();
             using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite)){
-                if(file.Length>MaxWorkbook)throw new InvalidDataException("Excel dosyası 128 MB sınırını aşıyor.");
+                if(file.Length>MaxWorkbook)throw new InvalidDataException("Excel dosyası "+(MaxWorkbook/MiB)+" MiB sınırını aşıyor.");
                 using(var zip=new ZipArchive(file,ZipArchiveMode.Read)){
-                    var book=Load(zip.GetEntry("xl/workbook.xml"));
-                    var relationships=Load(zip.GetEntry("xl/_rels/workbook.xml.rels"));
+                    var budget=new ReadBudget(cancellation);
+                    var book=Load(zip.GetEntry("xl/workbook.xml"),budget);
+                    var relationships=Load(zip.GetEntry("xl/_rels/workbook.xml.rels"),budget);
                     var shared=zip.GetEntry("xl/sharedStrings.xml");
-                    var strings=shared==null?Array.Empty<string>():Load(shared).Root.Elements()
-                        .Where(e=>e.Name.LocalName=="si").Select(Text).ToArray();
+                    var buffer=new char[256];
+                    var strings=shared==null?Array.Empty<string>():ReadStrings(shared,budget,buffer);
                     foreach(var sheet in book.Descendants().Where(e=>e.Name.LocalName=="sheet")){
                         cancellation.ThrowIfCancellationRequested();
                         if((string)sheet.Attribute("state")=="hidden"||(string)sheet.Attribute("state")=="veryHidden")continue;
@@ -74,7 +114,7 @@ namespace PCManager {
                             ||uri.Host!="local.invalid")continue;
                         var entry=zip.GetEntry(Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/')));
                         if(entry==null)continue;
-                        var parsed=ReadSheet(entry,strings,(string)sheet.Attribute("name"),cancellation);
+                        var parsed=ReadSheet(entry,strings,(string)sheet.Attribute("name"),budget,buffer);
                         if(parsed!=null&&parsed.Groups.Count>0)return parsed;
                     }
                 }
@@ -82,26 +122,89 @@ namespace PCManager {
             throw new InvalidDataException("F, J, K ve V sütunlarında başlık ve çizilebilir ölçüm bulunan bir sayfa bulunamadı.");
         }
 
-        static XmlReader Open(ZipArchiveEntry entry){
+        static XmlReader Open(ZipArchiveEntry entry,ReadBudget budget,long limit){
             if(entry==null)throw new InvalidDataException("Geçerli bir .xlsx çalışma kitabı değil.");
-            if(entry.Length>MaxPart)throw new InvalidDataException("Excel sayfası veya veri bölümü 64 MB sınırını aşıyor.");
-            return XmlReader.Create(entry.Open(),new XmlReaderSettings{
-                CloseInput=true,DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=MaxPart
+            if(entry.Length>limit)throw new InvalidDataException("Açılan Excel bölümü "+(limit/MiB)+" MiB sınırını aşıyor.");
+            return XmlReader.Create(new XmlStream(entry.Open(),budget,limit),new XmlReaderSettings{
+                CloseInput=true,DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=limit
             });
         }
-        static XDocument Load(ZipArchiveEntry entry){using(var reader=Open(entry))return XDocument.Load(reader);}
-        static string Text(XElement element)=>string.Concat(element.Elements()
-            .Where(e=>e.Name.LocalName=="t"||e.Name.LocalName=="r")
-            .SelectMany(e=>e.Name.LocalName=="t"?new[]{e}:e.Elements().Where(t=>t.Name.LocalName=="t"))
-            .Select(t=>t.Value));
-        static string Cell(XElement cell,string[] shared){
-            var kind=(string)cell.Attribute("t");
-            if(kind=="e"||kind=="b"||kind=="d")return "";
-            if(kind=="inlineStr"){
-                var s=cell.Elements().FirstOrDefault(e=>e.Name.LocalName=="is");return s==null?"":Text(s);
+        static XDocument Load(ZipArchiveEntry entry,ReadBudget budget){
+            using(var reader=Open(entry,budget,MaxMetadata))return XDocument.Load(reader);
+        }
+        // Leave reader on the following node; keep only bounded cell text. Numeric
+        // cells avoid materializing an XML tree or creating a StringBuilder.
+        static string Leaf(XmlReader reader,char[] buffer,int limit){
+            if(reader.IsEmptyElement){reader.Read();return "";}
+            int depth=reader.Depth;
+            string first=null;StringBuilder more=null;
+            int length=0;
+            reader.Read();
+            while(!reader.EOF&&reader.Depth>depth){
+                if(reader.NodeType==XmlNodeType.Element)throw new InvalidDataException("Excel hücresi geçersiz XML içeriyor.");
+                if(reader.NodeType==XmlNodeType.Text||reader.NodeType==XmlNodeType.CDATA||
+                   reader.NodeType==XmlNodeType.Whitespace||reader.NodeType==XmlNodeType.SignificantWhitespace){
+                    int n;
+                    while((n=reader.ReadValueChunk(buffer,0,buffer.Length))>0){
+                        length+=n;
+                        if(length>limit)throw new InvalidDataException("Excel hücresi metin sınırını aşıyor.");
+                        if(first==null)first=new string(buffer,0,n);
+                        else{if(more==null)more=new StringBuilder(first);more.Append(buffer,0,n);}
+                    }
+                }
+                reader.Read();
             }
-            var raw=cell.Elements().FirstOrDefault(e=>e.Name.LocalName=="v")?.Value??"";
-            if(kind!="s")return raw;
+            if(!reader.EOF)reader.Read();
+            return more?.ToString()??first??"";
+        }
+        // Shared/inline strings may use runs; ignore phonetic text and formatting.
+        static string Rich(XmlReader reader,char[] buffer){
+            if(reader.IsEmptyElement){reader.Read();return "";}
+            int depth=reader.Depth;
+            string first=null;StringBuilder more=null;int length=0;
+            reader.Read();
+            while(!reader.EOF&&reader.Depth>depth){
+                if(reader.NodeType!=XmlNodeType.Element){reader.Read();continue;}
+                bool direct=reader.Depth==depth+1;
+                if(reader.LocalName=="t"&&(direct||reader.Depth==depth+2)){
+                    var part=Leaf(reader,buffer,MaxCellChars-length);length+=part.Length;
+                    if(first==null)first=part;else{if(more==null)more=new StringBuilder(first);more.Append(part);}
+                }else if(direct&&reader.LocalName=="r"&&!reader.IsEmptyElement)reader.Read();
+                else reader.Skip();
+            }
+            if(!reader.EOF)reader.Read();
+            return more?.ToString()??first??"";
+        }
+        static string[] ReadStrings(ZipArchiveEntry entry,ReadBudget budget,char[] buffer){
+            var strings=new List<string>();long chars=0;
+            using(var reader=Open(entry,budget,MaxPart))while(!reader.EOF){
+                if(reader.NodeType==XmlNodeType.Element&&reader.Depth==1&&reader.LocalName=="si"){
+                    budget.Token.ThrowIfCancellationRequested();
+                    if(strings.Count==MaxStrings)throw new InvalidDataException("Excel ortak metin öğesi sınırını aşıyor.");
+                    var item=Rich(reader,buffer);chars+=item.Length;
+                    if(chars>MaxStringChars)throw new InvalidDataException("Excel ortak metin belleği sınırını aşıyor.");
+                    strings.Add(item);
+                }else reader.Read();
+            }
+            return strings.ToArray();
+        }
+        static string Cell(XmlReader reader,string[] shared,char[] buffer){
+            var kind=reader.GetAttribute("t");
+            if(reader.IsEmptyElement||kind=="e"||kind=="b"||kind=="d"){reader.Skip();return "";}
+            int depth=reader.Depth;string raw=null;
+            reader.Read();
+            while(!reader.EOF&&reader.Depth>depth){
+                if(reader.NodeType!=XmlNodeType.Element){reader.Read();continue;}
+                if(raw==null&&reader.Depth==depth+1){
+                    if(kind=="inlineStr"&&reader.LocalName=="is"){raw=Rich(reader,buffer);continue;}
+                    if(kind!="inlineStr"&&reader.LocalName=="v"){
+                        raw=Leaf(reader,buffer,kind=="str"?MaxCellChars:256);continue;
+                    }
+                }
+                reader.Skip();
+            }
+            if(!reader.EOF)reader.Read();
+            if(kind!="s")return raw??"";
             return int.TryParse(raw,NumberStyles.None,CultureInfo.InvariantCulture,out var i)&&i>=0&&i<shared.Length?shared[i]:"";
         }
         static int ColumnPosition(string address){
@@ -112,16 +215,17 @@ namespace PCManager {
                 case 'D':return 8;case 'E':return 9;default:return -1;
             }
         }
-        static Result ReadSheet(ZipArchiveEntry entry,string[] strings,string sheet,CancellationToken cancellation){
+        static Result ReadSheet(ZipArchiveEntry entry,string[] strings,string sheet,ReadBudget budget,char[] buffer){
             var result=new Result{Sheet=sheet};
             var groups=new Dictionary<string,Group>(StringComparer.OrdinalIgnoreCase);
             int count=0;
             bool hasHeaders=false;
             var data=new string[10];
-            using(var reader=Open(entry)){
+            var applied=new double[4];
+            using(var reader=Open(entry,budget,MaxPart)){
                 while(reader.Read()){
                     if(reader.NodeType!=XmlNodeType.Element||reader.LocalName!="row")continue;
-                    cancellation.ThrowIfCancellationRequested();
+                    budget.Token.ThrowIfCancellationRequested();
                     using(var sub=reader.ReadSubtree()){
                         if(!sub.Read()||!int.TryParse(sub.GetAttribute("r"),NumberStyles.None,CultureInfo.InvariantCulture,out var index))continue;
                         Array.Clear(data,0,data.Length);
@@ -130,10 +234,7 @@ namespace PCManager {
                             if(sub.NodeType!=XmlNodeType.Element||sub.Depth!=1||sub.LocalName!="c"){sub.Read();continue;}
                             int pos=ColumnPosition(sub.GetAttribute("r"));
                             if(pos<0){sub.Skip();continue;}
-                            // Materialize only cells required by the chart; other
-                            // Excel columns never become managed XML objects.
-                            var cell=(XElement)XNode.ReadFrom(sub);
-                            data[pos]=Cell(cell,strings).Trim();
+                            data[pos]=Cell(sub,strings,buffer).Trim();
                         }
                         if(index==1){hasHeaders=data.Take(4).All(x=>!string.IsNullOrWhiteSpace(x));if(!hasHeaders)return null;
                             result.PulseWidthLabel=string.IsNullOrWhiteSpace(data[4])?"Pulse Width":data[4];
@@ -145,11 +246,12 @@ namespace PCManager {
                         var a=Measurement(data[1]); var b=Measurement(data[2]); var width=Measurement(data[4]); var pri=Measurement(data[5]);
                         if(!Number(data[0],out var f)||f<=0||f>1000000000||string.IsNullOrWhiteSpace(data[3])){result.Skipped++;continue;}
                         var plotted=!(double.IsNaN(a)&&double.IsNaN(b)&&double.IsNaN(width)&&double.IsNaN(pri));
-                        var applied=new[]{Measurement(data[6]),Measurement(data[7]),Measurement(data[8]),Measurement(data[9])};
-                        var hasApplied=applied.Any(x=>!double.IsNaN(x));
+                        bool hasApplied=false;
+                        for(int i=0;i<applied.Length;i++){applied[i]=Measurement(data[6+i]);hasApplied|=!double.IsNaN(applied[i]);}
                         if(!plotted)result.Skipped++;
-                        if(++count>MaxPoints)throw new InvalidDataException("Çalışma sayfası 100.000 ölçüm sınırını aşıyor.");
+                        if(++count>MaxPoints)throw new InvalidDataException("Çalışma sayfası "+MaxPoints.ToString("N0",Turkish)+" ölçüm satırı sınırını aşıyor.");
                         if(!groups.TryGetValue(data[3],out var group)){
+                            if(groups.Count>=MaxAreas)throw new InvalidDataException("Çalışma sayfası dinamik alan sınırını aşıyor.");
                             group=new Group{Name=data[3]};groups.Add(group.Name,group);result.Groups.Add(group);
                         }
                         var nominal=Nominal(f);

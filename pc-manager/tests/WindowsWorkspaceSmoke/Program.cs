@@ -634,6 +634,15 @@ internal static class Program {
         Expect(!rangeBox.IsVisible&&!((FrameworkElement)card).IsVisible&&Math.Abs(chart.ActualHeight-graphHeight)<1,
             "Closing controls must restore the original chart area.");
         Console.WriteLine("PASS measurement workspace: separate filter/settings drawers, stable plotted data and restored canvas");
+        var cancelImport=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"Okumayı iptal et"));
+        var priorFrame=Data(chart);
+        var cancelPending=import(path);
+        Expect(cancelImport.IsVisible,"The active Excel import must offer a cancel action.");
+        cancelImport.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>cancelPending.IsCompleted,"canceled Excel import");
+        cancelPending.GetAwaiter().GetResult();
+        Expect(!cancelImport.IsVisible&&ReferenceEquals(priorFrame,Data(chart)),
+            "Canceling Excel import must leave the existing chart and hide the cancellation action.");
         var freq=Visuals(page).OfType<TextBox>().Single(c=>
             System.Windows.Automation.AutomationProperties.GetName(c)=="Frekans (MHz)");
         var selectAll=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"Tüm frekanslar"));

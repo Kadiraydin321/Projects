@@ -40,7 +40,9 @@ namespace PCManager {
             var export=new Button{Content="PNG olarak kaydet…",IsEnabled=false,Margin=new Thickness(8,0,0,4),
                 ToolTip="Görünen ölçüm grafiklerini PNG olarak kaydet"};
             DockPanel.SetDock(choose,Dock.Left);DockPanel.SetDock(export,Dock.Right);
-            fileBar.Children.Add(choose);fileBar.Children.Add(export);
+            var cancelImport=new Button{Content="Okumayı iptal et",Visibility=Visibility.Collapsed,Margin=new Thickness(5,0,0,4)};
+            DockPanel.SetDock(cancelImport,Dock.Right);
+            fileBar.Children.Add(choose);fileBar.Children.Add(export);fileBar.Children.Add(cancelImport);
             var fileLabel=new TextBlock{Text="Henüz dosya açılmadı",FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,
                 TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(2,0,2,4)};
             fileBar.Children.Add(fileLabel);
@@ -136,6 +138,10 @@ namespace PCManager {
             bool showPulse=false, loadingControls=false;
             CancellationTokenSource preparing=null,importing=null;
             bool exportReady=false,exportBusy=false;
+            cancelImport.Click+=(s,e)=>{
+                if(importing==null)return;
+                cancelImport.IsEnabled=false;importing.Cancel();notice.Text="Okuma durduruluyor…";
+            };
             void UpdateExportButton()=>export.IsEnabled=exportReady&&!exportBusy&&importing==null;
             measurementExport=async path=>{
                 if(!export.IsEnabled||closing)return false;
@@ -336,7 +342,8 @@ namespace PCManager {
                 if(!choose.IsEnabled||closing)return;
                 bool committing=false;
                 var import=importing=new CancellationTokenSource();
-                choose.IsEnabled=false;UpdateExportButton();notice.Text="Excel dosyası okunuyor…";
+                choose.IsEnabled=false;cancelImport.Visibility=Visibility.Visible;cancelImport.IsEnabled=true;
+                UpdateExportButton();notice.Text="Excel dosyası okunuyor…";
                 try{
                     var imported=await Task.Run(()=>{
                         var data=MeasurementWorkbook.Read(path,import.Token);
@@ -348,6 +355,7 @@ namespace PCManager {
                         }
                         return Tuple.Create(data,values.ToArray(),MeasurementWorkbook.InitialFrequency(data.Groups.FirstOrDefault(),import.Token));
                     },import.Token);
+                    import.Token.ThrowIfCancellationRequested();
                     var result=imported.Item1;
                     if(closing)return;
                     committing=true;loadingControls=true;
@@ -369,6 +377,8 @@ namespace PCManager {
                     if(result.Skipped>0)notice.Warn(result.Skipped+" satırda frekans, dinamik alan veya ölçüm değeri eksik ya da geçersiz.");
                     else notice.Text="";
                     loadingControls=false;Refresh();
+                }catch(OperationCanceledException){
+                    if(!closing)notice.Text="Excel okuma iptal edildi.";
                 }catch(Exception ex){
                     if(closing)return;
                     if(committing){
@@ -381,7 +391,10 @@ namespace PCManager {
                         loadingControls=false;Refresh();
                     }
                     notice.Error(ex is InvalidDataException?ex.Message:"Excel dosyası okunamadı. Dosyanın geçerli bir .xlsx olduğundan ve erişilebildiğinden emin ol.");
-                }finally{importing=null;import.Dispose();choose.IsEnabled=true;UpdateExportButton();}
+                }finally{
+                    importing=null;import.Dispose();choose.IsEnabled=true;cancelImport.Visibility=Visibility.Collapsed;
+                    UpdateExportButton();
+                }
             };
             allAreas.Click+=(s,e)=>{
                 // Apply one filter update, regardless of how many groups the file contains.
@@ -594,6 +607,8 @@ namespace PCManager {
             using(var ctx=geometry.Open())
             using(var dots=markers.Open()){
                 bool start=true;
+                var pixels=s.Repeated?new HashSet<int>():null;
+                int lastX=int.MinValue;
                 var points=s.Request.Group.Points;
                 for(int i=s.First;i<s.End;i++){
                     var at=points[i];
@@ -601,7 +616,13 @@ namespace PCManager {
                     var pt=new System.Windows.Point(X(selectedFrequency.HasValue?i-s.First+1:at.Frequency),Y(val));
                     bool isolated=!s.Repeated&&start&&(i+1==s.End||double.IsNaN(s.Request.Read(points[i+1])));
                     if(!s.Repeated){if(start){ctx.BeginFigure(pt,false,false);start=false;}else ctx.LineTo(pt,true,false);}
-                    if(s.Repeated||s.End-s.First<=300||isolated)Circle(dots,pt,s.Repeated?1.8:2.5);
+                    if(s.Repeated){
+                        // Repeated pulse readings in the same display pixel are
+                        // indistinguishable. Retain originals for hover and filters.
+                        int px=(int)Math.Round(pt.X);
+                        if(px!=lastX){pixels.Clear();lastX=px;}
+                        if(pixels.Add((int)Math.Round(pt.Y)))Circle(dots,pt,1.8);
+                    }else if(s.End-s.First<=300||isolated)Circle(dots,pt,2.5);
                 }
             }
             markers.Freeze();geometry.Freeze();

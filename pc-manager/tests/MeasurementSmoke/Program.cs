@@ -47,7 +47,49 @@ static class Program {
                 group.Points.Count,legacy,cold,warm);
         }
     }
+    static void LargeWorkbook(){
+        const long mib=1024*1024;
+        var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".xlsx");
+        int rows=Environment.Is64BitProcess?165000:90000;
+        const string header="<row r='1'><c r='F1' t='str'><v>MHz</v></c><c r='J1' t='str'><v>PA1</v></c><c r='K1' t='str'><v>PA2</v></c><c r='V1' t='str'><v>Alan</v></c></row>";
+        string ignored=new string('p',1700);
+        const string sheet="xl/worksheets/a.xml";
+        try{
+            using(var z=ZipFile.Open(path,ZipArchiveMode.Create)){
+                Put(z,"xl/workbook.xml","<workbook xmlns:r='urn:r'><sheet name='Büyük ölçüm' r:id='r1'/></workbook>");
+                Put(z,"xl/_rels/workbook.xml.rels","<Relationships><Relationship Id='r1' Type='urn:x/worksheet' Target='worksheets/a.xml'/></Relationships>");
+                Put(z,"xl/sharedStrings.xml","<sst><si><r><rPr><b/></rPr><t>Dinamik </t></r><rPh><t>ignored</t></rPh><r><t>Alan</t></r></si></sst>");
+                using(var writer=new StreamWriter(z.CreateEntry(sheet,CompressionLevel.Fastest).Open(),new UTF8Encoding(false))){
+                    writer.Write("<worksheet><sheetData>");writer.Write(header);
+                    for(int j=0;j<rows;j++){
+                        int index=j+2;int frequency=1000+j/500*25;
+                        writer.Write(FormattableString.Invariant($"<row r='{index}'><c r='AA{index}' t='inlineStr'><is><t>"));
+                        writer.Write(ignored);
+                        writer.Write(FormattableString.Invariant($"</t></is></c><c r='F{index}'><v>{frequency}</v></c><c r='J{index}'><f>-19-1</f><v>-20</v></c><c r='K{index}'><v>-21</v></c><c r='V{index}' t='s'><v>0</v></c></row>"));
+                    }
+                    writer.Write("</sheetData></worksheet>");
+                }
+            }
+            long expanded;
+            using(var z=ZipFile.OpenRead(path))expanded=z.GetEntry(sheet).Length;
+            Check(expanded>128*mib,"fixture genuinely exceeds the old uncompressed limit");
+            var sw=System.Diagnostics.Stopwatch.StartNew();
+            var workbook=MeasurementWorkbook.Read(path);
+            var area=workbook.Groups.Single();
+            Check(area.Name=="Dinamik Alan"&&area.Points.Count==rows&&area.Points[rows-1].Row==rows+1&&
+                area.Points[0].PA1==-20&&area.Points[rows-1].PA2==-21,"large workbook values retained through end-of-file; formula cached value and rich text");
+            Console.WriteLine("Large XLSX: {0:N0} rows, {1:F1} MiB expanded, {2:F2}s import.",rows,expanded/(double)mib,sw.Elapsed.TotalSeconds);
+            var trace=MeasurementPlotData.Prepare(new[]{new MeasurementPlotData.Request(area,0,MeasurementPlotData.Channel.PA1)},true,null,default).Series.Single().Sweep;
+            Check(trace.Tracks.Length==500&&trace.Tracks.All(t=>t.Length==rows/500-1),"large workbook keeps every PA repeat");
+            using(var cancel=new System.Threading.CancellationTokenSource(40)){
+                try{MeasurementWorkbook.Read(path,cancel.Token);throw new Exception("large import should support cancellation");}
+                catch(OperationCanceledException){}
+            }
+            Console.WriteLine("PASS large XML and cancellation.");
+        }finally{File.Delete(path);}
+    }
     static void Main(){
+        LargeWorkbook();
         var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".xlsx");
         try{
             using(var z=ZipFile.Open(path,ZipArchiveMode.Create)){
