@@ -81,6 +81,34 @@ static class Program {
         Fails<InvalidDataException>(()=>LiveCableScpi.Verify("HTRA,NXN60,SN002,V1","Harogic","NXN-400"),"reject wrong Harogic");
         Fails<InvalidDataException>(()=>LiveCableScpi.Verify("Keysight Technologies,N5222B,SN,V1","Keysight","N9020B"),"reject wrong Keysight");
         Fails<InvalidDataException>(()=>LiveCableScpi.Verify("Keysight Technologies,N9020B,SIM0001,PCMANAGER-1.0","Keysight","N9020B"),"reject PC Manager simulator");
+        var aId=LiveCableIdentity.Classify("HTRA,Hardware,SN567,V4","127.0.0.1",5025);
+        Check(aId!=null&&!aId.Source&&aId.Model=="Hardware","HTRA board label accepted without inventing instrument model");
+        var sId=LiveCableIdentity.Classify("Keysight Technologies,N5182B,MY123,V1","192.168.20.1",5025);
+        Check(sId!=null&&sId.Source&&sId.Model=="N5182B","Keysight source identified");
+        var rId=LiveCableIdentity.Classify("Rohde & Schwarz,FSW-26,3456,2.0","192.168.20.2",5025);
+        Check(rId!=null&&!rId.Source&&rId.Vendor=="Rohde & Schwarz","R&S analyzer identified");
+        Check(LiveCableIdentity.Classify("Keysight,N5222B,123,3.0","192.168.20.3",5025)==null,"unsupported VNA not selected");
+        Check(LiveCableIdentity.Classify("Harogic,SGF-60,123,3.0","192.168.20.3",5025)==null,"unknown Harogic role not guessed");
+        Check(LiveCableIdentity.Classify("Keysight,N5182B,SIM0001,PCMANAGER-1.0","192.168.20.3",5025)==null,"simulator not automatically selected");
+        Check(LiveCableIdentity.Classify("Keysight,N5182B,,3.0","192.168.20.3",5025)==null,"serial required");
+        var detectionListener=new TcpListener(IPAddress.Loopback,0);detectionListener.Start();
+        int detectionPort=((IPEndPoint)detectionListener.LocalEndpoint).Port;
+        var detectionTask=Task.Run(()=>{
+            using(var client=detectionListener.AcceptTcpClient())
+            using(var reader=new StreamReader(client.GetStream(),Encoding.ASCII))
+            using(var writer=new StreamWriter(client.GetStream(),Encoding.ASCII){NewLine="\n",AutoFlush=true}){
+                if(reader.ReadLine()!="*IDN?")throw new Exception("discovery must be read-only");
+                writer.WriteLine("Keysight Technologies,N5182B,123,A");
+                if(reader.ReadLine()!=null)throw new Exception("discovery must use just one query");
+            }
+        });
+        var found=LiveCableIdentity.Discover(new[]{Tuple.Create("127.0.0.1",detectionPort),Tuple.Create("127.0.0.1",detectionPort)},t);
+        detectionTask.GetAwaiter().GetResult();detectionListener.Stop();
+        Check(found.Devices.Length==1&&found.Devices[0].Source&&found.Unknown.Length==0,"one-shot instrument discovery and address de-duplication");
+        using(var cancelled=new CancellationTokenSource()){
+            cancelled.Cancel();
+            Fails<OperationCanceledException>(()=>LiveCableIdentity.Discover(new[]{Tuple.Create("127.0.0.1",detectionPort)},cancelled.Token),"cancelled discovery");
+        }
         foreach(bool haro in new[]{true,false}){
             var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
             var task=Task.Run(()=>{

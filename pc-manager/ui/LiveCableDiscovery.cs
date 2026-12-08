@@ -14,16 +14,7 @@ namespace PCManager {
             if(harogic)yield return "127.0.0.1";
             int size=0;
             if(GetIpNetTable(IntPtr.Zero,ref size,false)!=122||size<4||size>1024*1024)yield break;
-            var current=new List<Tuple<int,byte[],byte[]>>();
-            foreach(var nic in NetworkInterface.GetAllNetworkInterfaces()){
-                if(nic.OperationalStatus!=OperationalStatus.Up||nic.NetworkInterfaceType==NetworkInterfaceType.Loopback||
-                    nic.NetworkInterfaceType==NetworkInterfaceType.Tunnel)continue;
-                try{
-                    var p=nic.GetIPProperties();int index=p.GetIPv4Properties().Index;
-                    foreach(var a in p.UnicastAddresses.Where(x=>x.Address.AddressFamily==AddressFamily.InterNetwork&&x.IPv4Mask!=null))
-                        current.Add(Tuple.Create(index,a.Address.GetAddressBytes(),a.IPv4Mask.GetAddressBytes()));
-                }catch(NetworkInformationException){}
-            }
+            var current=CurrentNetworks();
             var seen=new HashSet<string>();
             IntPtr buffer=Marshal.AllocHGlobal(size);
             try{
@@ -39,6 +30,28 @@ namespace PCManager {
                     if(seen.Add(address))yield return address;
                 }
             }finally{Marshal.FreeHGlobal(buffer);}
+        }
+        static List<Tuple<int,byte[],byte[]>> CurrentNetworks(){
+            var current=new List<Tuple<int,byte[],byte[]>>();
+            foreach(var nic in NetworkInterface.GetAllNetworkInterfaces()){
+                if(nic.OperationalStatus!=OperationalStatus.Up||nic.NetworkInterfaceType==NetworkInterfaceType.Loopback||
+                    nic.NetworkInterfaceType==NetworkInterfaceType.Tunnel)continue;
+                try{
+                    var p=nic.GetIPProperties();int index=p.GetIPv4Properties().Index;
+                    foreach(var a in p.UnicastAddresses.Where(x=>x.Address.AddressFamily==AddressFamily.InterNetwork&&x.IPv4Mask!=null))
+                        current.Add(Tuple.Create(index,a.Address.GetAddressBytes(),a.IPv4Mask.GetAddressBytes()));
+                }catch(NetworkInformationException){}
+            }
+            return current;
+        }
+        internal static IEnumerable<string> OnLocalNetwork(IEnumerable<string> input){
+            var networks=CurrentNetworks();
+            foreach(string s in input){
+                if(!IPAddress.TryParse(s,out var ip)||ip.AddressFamily!=AddressFamily.InterNetwork)continue;
+                var bytes=ip.GetAddressBytes();
+                if(bytes[0]==0||bytes[0]==127||bytes[0]>=224)continue;
+                if(networks.Any(x=>OnLink(x.Item2,x.Item3,bytes)))yield return ip.ToString();
+            }
         }
         internal static bool OnLink(byte[] self,byte[] mask,byte[] target){
             if(self.SequenceEqual(target)||mask.All(b=>b==0))return false;

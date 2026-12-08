@@ -28,7 +28,10 @@ namespace PCManager {
         bool opened;
         readonly string prefix;
         internal LiveCableVaunix(string path,string model,int? serial,bool open,CancellationToken t){
-            lsg=model.StartsWith("LSG",StringComparison.OrdinalIgnoreCase);prefix=lsg?"fnLSG_":"fnLMS_";
+            bool auto=model=="Otomatik";
+            lsg=auto?string.Equals(Path.GetFileName(path),"vnx_fsynth.dll",StringComparison.OrdinalIgnoreCase):
+                model.StartsWith("LSG",StringComparison.OrdinalIgnoreCase);
+            prefix=lsg?"fnLSG_":"fnLMS_";
             if(!Path.IsPathRooted(path)||path.StartsWith(@"\\",StringComparison.Ordinal)||
                 !string.Equals(Path.GetFileName(path),lsg?"vnx_fsynth.dll":"vnx_fmsynth.dll",StringComparison.OrdinalIgnoreCase)||!File.Exists(path))
                 throw new InvalidDataException("Vaunix SDK içindeki doğru Windows DLL dosyasını seç.");
@@ -46,7 +49,11 @@ namespace PCManager {
                     var name=new StringBuilder(64);
                     Fn<Model>("GetModelNameA")(ids[i],name);
                     var sn=Fn<Get>("GetSerialNumber")(ids[i]);
-                    if(sn<=0||!string.Equals(LiveCableScpi.Normal(name.ToString()),LiveCableScpi.Normal(model),StringComparison.Ordinal)||serial.HasValue&&sn!=serial.Value)continue;
+                    string actual=LiveCableScpi.Normal(name.ToString());
+                    bool matching=auto?(lsg?actual.StartsWith("LSG",StringComparison.Ordinal):
+                        actual.StartsWith("LMS",StringComparison.Ordinal)||actual.StartsWith("BLX",StringComparison.Ordinal)):
+                        string.Equals(actual,LiveCableScpi.Normal(model),StringComparison.Ordinal);
+                    if(sn<=0||!matching||serial.HasValue&&sn!=serial.Value)continue;
                     id=ids[i];Identity="Vaunix "+name+" · "+sn;matches++;
                 }
                 if(matches!=1)throw new InvalidDataException(matches==0?"Seçilen Vaunix model/seri USB’de bulunamadı.":"Aynı modelden birden fazla cihaz var. Seri numarasını gir.");

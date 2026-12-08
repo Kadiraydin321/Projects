@@ -4,5 +4,6 @@
     <Compile Include="../../ui/LiveCableSweep.cs" Link="LiveCableSweep.cs" />
     <Compile Include="../../ui/LiveCableScpi.cs" Link="LiveCableScpi.cs" />
     <Compile Include="../../ui/LiveCableDiscovery.cs" Link="LiveCableDiscovery.cs" />
+    <Compile Include="../../ui/LiveCableIdentity.cs" Link="LiveCableIdentity.cs" />
   </ItemGroup>
 </Project>

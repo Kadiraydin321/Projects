@@ -481,14 +481,27 @@ internal static class Program {
             try{
                 Expect(dialog!=null,"Cable acquisition dialog missing.");
                 dialog.UpdateLayout();
-                Expect(Visuals(dialog).OfType<ComboBox>().Count()==4,"Separate brand/model fields missing.");
-                Expect(Visuals(dialog).OfType<System.Windows.Shapes.Ellipse>().Count()>=2,"Missing connection LEDs.");
                 var buttons=Visuals(dialog).OfType<Button>().ToArray();
                 var begin=buttons.Single(b=>Equals(b.Content,"1. Referans ölç"));
                 Expect(!begin.IsEnabled,"Measurement should not start without verified devices.");
-                Expect(buttons.Count(b=>Equals(b.Content,"Bağlantı ayarları…"))==2,"Missing per-instrument connection dialog.");
-                Expect(buttons.Any(b=>Equals(b.Content,"Bağlan")&&b.IsEnabled),"Disconnected mode cannot reconnect.");
-                Expect(buttons.Any(b=>Equals(b.Content,"Bağlantıyı kes")&&!b.IsEnabled),"Paused automatic connection state not respected.");
+                var setup=buttons.Single(b=>Equals(b.Content,"Bağlantı ayarları…"));
+                Exception nestedError=null;
+                dialog.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
+                    var child=dialog.OwnedWindows.Cast<Window>().SingleOrDefault(w=>w.Title=="Bağlantı ayarları");
+                    try{
+                        Expect(child!=null,"Connection modal missing.");
+                        child.UpdateLayout();
+                        Expect(Visuals(child).OfType<ComboBox>().Count()==4,"Separate optional brand/model fields missing.");
+                        Expect(Visuals(child).OfType<System.Windows.Shapes.Ellipse>().Count()>=2,"Missing connection LEDs.");
+                        var actions=Visuals(child).OfType<Button>().ToArray();
+                        Expect(actions.Any(b=>Equals(b.Content,"Bağlan")&&b.IsEnabled),"Disconnected mode cannot reconnect.");
+                        Expect(actions.Any(b=>Equals(b.Content,"Otomatik bul")&&b.IsEnabled),"Automatic discovery unavailable.");
+                        Expect(Visuals(child).OfType<TextBlock>().Any(t=>t.Text.Contains("yalnızca bir kez")),"Connection screen must describe the one-shot scope.");
+                    }catch(Exception e){nestedError=e;}
+                    finally{if(child!=null)child.Close();}
+                }));
+                setup.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(nestedError!=null)throw nestedError;
                 Expect(Visuals(dialog).OfType<TextBox>().Count()==4,"Expected only four sweep inputs.");
             }catch(Exception e){workflowError=e;}
             finally{if(dialog!=null)dialog.Close();}
