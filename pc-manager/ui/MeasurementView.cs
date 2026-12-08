@@ -217,7 +217,9 @@ namespace PCManager {
                             if(saveRevision!=revision){exportNotice.Text="Görünüm değişti. PNG’yi yeniden kaydet.";return false;}
                             captured=true;
                             for(int i=0;i<chartsNow.Length;i++)
-                                if(!chartsNow[i].TryExportPlot(out plotsNow[i])){captured=false;break;}
+                                if(!chartsNow[i].TryExportPlot(out plotsNow[i])){
+                                    chartsNow[i].InvalidateVisual();captured=false;
+                                }
                         }
                         if(!captured)throw new InvalidOperationException("No ready chart snapshot.");
                         exportNotice.Text="Grafik kaydediliyor…";
@@ -573,6 +575,7 @@ namespace PCManager {
                 var pointer=pendingPointer;pendingPointer=null;
                 if(pointer.HasValue)UpdateHover(pointer.Value);
             };
+            Loaded+=(s,e)=>InvalidateVisual();
             Unloaded+=(s,e)=>{ClearHover();ForgetSweep();frameDrawing=null;};
             IsVisibleChanged+=(s,e)=>{
                 if(!IsVisible){ClearHover();ForgetSweep();frameDrawing=null;}

@@ -776,9 +776,16 @@ internal static class Program {
         try{
             foreach(int mode in new[]{0,1}){
                 theme.SelectedIndex=mode;Pump(screen.Dispatcher);
+                chart.UpdateLayout();
+                Expect(chart.IsVisible&&chart.ActualWidth>=140&&chart.ActualHeight>=135,
+                    "Multi-area chart must be visible: "+chart.ActualWidth+"x"+chart.ActualHeight+" / "+chart.IsVisible);
+                // Capture the current vector in this synthetic window, which
+                // deliberately runs without activation. The real PNG below
+                // still goes through the normal cached/off-thread export.
+                chart.GetType().GetMethod("SnapshotDrawing",Instance).Invoke(chart,null);
                 var call=chart.GetType().GetMethod("TryExportPlot",Instance);
                 var args=new object[]{null};
-                WaitFor(screen.Dispatcher,()=>(bool)call.Invoke(chart,args),"current chart snapshot after theme change");
+                Expect((bool)call.Invoke(chart,args),"Current frozen chart is exportable.");
                 var keys=(Array)RequiredField(args[0].GetType(),"Keys").GetValue(args[0]);
                 var colors=new HashSet<Color>();
                 var pairs=new HashSet<string>();
