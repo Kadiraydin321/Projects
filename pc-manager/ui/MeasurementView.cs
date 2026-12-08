@@ -44,8 +44,10 @@ namespace PCManager {
                 ToolTip="Görünen ölçüm grafiklerini PNG olarak kaydet"};
             DockPanel.SetDock(choose,Dock.Left);DockPanel.SetDock(export,Dock.Right);
             var cancelImport=new Button{Content="Okumayı iptal et",Visibility=Visibility.Collapsed,Margin=new Thickness(5,0,0,4)};
+            var cancelExport=new Button{Content="PNG’yi iptal et",Visibility=Visibility.Collapsed,Margin=new Thickness(5,0,0,4)};
+            DockPanel.SetDock(cancelExport,Dock.Right);
             DockPanel.SetDock(cancelImport,Dock.Right);
-            fileBar.Children.Add(choose);fileBar.Children.Add(export);fileBar.Children.Add(cancelImport);
+            fileBar.Children.Add(choose);fileBar.Children.Add(export);fileBar.Children.Add(cancelImport);fileBar.Children.Add(cancelExport);
             var fileLabel=new TextBlock{Text="Henüz dosya açılmadı",FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,
                 TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(2,0,2,4)};
             fileBar.Children.Add(fileLabel);
@@ -170,7 +172,7 @@ namespace PCManager {
             PlotData.Frame lastSweep=null;
             List<PlotData.Request> lastSweepRequests=null;
             bool showPulse=false, loadingControls=false;
-            CancellationTokenSource preparing=null,importing=null;
+            CancellationTokenSource preparing=null,importing=null,savingPng=null;
             var lifetime=new CancellationTokenSource();
             var traceCache=new PlotData.SweepCache();
             bool exportReady=false,exportBusy=false;
@@ -179,33 +181,50 @@ namespace PCManager {
                 cancelImport.IsEnabled=false;importing.Cancel();notice.Text="Okuma durduruluyor…";
             };
             void UpdateExportButton()=>export.IsEnabled=exportReady&&!exportBusy&&importing==null;
+            cancelExport.Click+=(s,e)=>{
+                if(savingPng==null)return;
+                cancelExport.IsEnabled=false;savingPng.Cancel();exportNotice.Text="PNG kaydı durduruluyor…";
+            };
             measurementExport=async path=>{
                 if(!export.IsEnabled||closing)return false;
-                // Snapshot the current drawing on the dispatcher, then encode and write off it.
-                bool replace=File.Exists(path);
+                var saving=savingPng=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+                var token=saving.Token;
+                long saveRevision=revision;
                 exportBusy=true;UpdateExportButton();
-                long saving=revision;
+                cancelExport.Visibility=Visibility.Visible;cancelExport.IsEnabled=true;
                 try{
-                    using(await graphWork.Enter(lifetime.Token)){
+                    using(await graphWork.Enter(token)){
+                        // Let WPF commit any pending zoom/layout, but do not
+                        // force a synchronous layout or draw the chart again.
+                        await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background);
+                        token.ThrowIfCancellationRequested();
                         if(closing||importing!=null)return false;
-                        if(saving!=revision){exportNotice.Text="Görünüm değişti. PNG’yi yeniden kaydet.";return false;}
-                        root.UpdateLayout();
-                        var plotsNow=showPulse?new[]{width,pri}:new[]{pa};
-                        var bitmap=MeasurementPng.Capture(plotsNow,Palette.Input);
+                        if(saveRevision!=revision){exportNotice.Text="Görünüm değişti. PNG’yi yeniden kaydet.";return false;}
+                        var chartsNow=showPulse?new[]{width,pri}:new[]{pa};
+                        var plotsNow=new MeasurementPng.Plot[chartsNow.Length];
+                        for(int i=0;i<chartsNow.Length;i++)
+                            if(!chartsNow[i].TryExportPlot(out plotsNow[i]))
+                                throw new InvalidOperationException("No ready chart snapshot.");
                         exportNotice.Text="Grafik kaydediliyor…";
-                        await Task.Run(()=>MeasurementPng.Save(bitmap,path,replace));
+                        await MeasurementPng.WriteAsync(plotsNow,Palette.Input,path,token);
                         if(!closing)exportNotice.Success("Grafik kaydedildi: "+Path.GetFileName(path));
                         return true;
                     }
-                }catch(OperationCanceledException){return false;}
-                catch(InvalidOperationException){
-                    if(!closing)exportNotice.Error("Grafik görüntüsü alınamadı. Pencereyi büyütüp tekrar dene.");
+                }catch(OperationCanceledException){
+                    if(!closing)exportNotice.Text="PNG kaydı iptal edildi.";
+                    return false;
+                }catch(InvalidOperationException){
+                    if(!closing)exportNotice.Error("Grafik henüz hazır değil veya çok küçük. Pencereyi büyütüp yeniden dene.");
                     return false;
                 }catch(Exception ex) when(ex is IOException||ex is UnauthorizedAccessException||
-                    ex is System.Security.SecurityException||ex is ArgumentException||ex is NotSupportedException){
+                    ex is System.Security.SecurityException||ex is ArgumentException||ex is NotSupportedException||
+                    ex is System.Runtime.InteropServices.COMException){
                     if(!closing)exportNotice.Error("PNG kaydedilemedi. Yazılabilir başka bir klasör seçip tekrar dene.");
                     return false;
-                }finally{exportBusy=false;UpdateExportButton();}
+                }finally{
+                    savingPng=null;saving.Dispose();exportBusy=false;
+                    cancelExport.Visibility=Visibility.Collapsed;UpdateExportButton();
+                }
             };
             export.Click+=async(s,e)=>{
                 if(!export.IsEnabled)return;
@@ -587,6 +606,13 @@ namespace PCManager {
             }
             if(screenBitmap==null)dc.DrawDrawing(vector);
             else dc.DrawImage(screenBitmap,new Rect(0,0,screenBitmap.Width,screenBitmap.Height));
+        }
+        internal bool TryExportPlot(out MeasurementPng.Plot plot){
+            plot=default(MeasurementPng.Plot);
+            if(frameDrawing==null||!frameDrawing.IsFrozen||frameSize!=RenderSize||
+                frameDpi!=VisualTreeHelper.GetDpi(this).PixelsPerDip||RenderSize.Width<140||RenderSize.Height<135)return false;
+            plot=new MeasurementPng.Plot(frameDrawing,frameSize);
+            return true;
         }
         internal DrawingGroup SnapshotDrawing(){
             var dpi=VisualTreeHelper.GetDpi(this).PixelsPerDip;

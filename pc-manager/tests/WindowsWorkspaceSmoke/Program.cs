@@ -757,6 +757,31 @@ internal static class Program {
         Console.WriteLine("PASS measurement import, exact PA and applied values, full sweep, Pulse Width and PRI, preserved chart on rejected file");
     }
 
+    static void VerifyPngBackground(Type screenType,Dispatcher dispatcher){
+        var type=screenType.Assembly.GetType("PCManager.MeasurementPng",true);
+        var run=type.GetMethod("RunSta",BindingFlags.Static|BindingFlags.NonPublic);
+        int ui=Thread.CurrentThread.ManagedThreadId,worker=ui;ApartmentState apartment=ApartmentState.Unknown;
+        using(var started=new ManualResetEventSlim())
+        using(var release=new ManualResetEventSlim()){
+            Action simulateSlowEncoder=delegate{
+                worker=Thread.CurrentThread.ManagedThreadId;apartment=Thread.CurrentThread.GetApartmentState();
+                started.Set();
+                if(!release.Wait(6000))throw new TimeoutException("worker fixture timed out");
+            };
+            var pending=(Task)run.Invoke(null,new object[]{simulateSlowEncoder,CancellationToken.None});
+            try{
+                WaitFor(dispatcher,()=>started.IsSet,"background PNG worker starts");
+                bool input=false;
+                dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(()=>input=true));
+                Pump(dispatcher);
+                Expect(worker!=ui&&apartment==ApartmentState.STA&&input&&!pending.IsCompleted,
+                    "PNG rendering must use its own STA and not block the UI dispatcher.");
+            }finally{release.Set();}
+            WaitFor(dispatcher,()=>pending.IsCompleted,"background PNG worker releases");
+            pending.GetAwaiter().GetResult();
+        }
+        Console.WriteLine("PASS PNG worker runs on a separate STA while the UI dispatches input.");
+    }
     static BitmapSource VerifyMeasurementPng(Func<string,Task<bool>> export,string path,Dispatcher dispatcher){
         Task<bool> saved=export(path);
         WaitFor(dispatcher,()=>saved.IsCompleted,"measurement PNG export");
@@ -893,6 +918,17 @@ internal static class Program {
         Expect(hovered.GetValue(chart)==null,"Leaving the plot must clear the hover overlay.");
         var export=(Func<string,Task<bool>>)RequiredField(screenType,"measurementExport").GetValue(screen);
         VerifyMeasurementPng(export,Path.Combine(folder,"Sentetik-yogun-PA.png"),screen.Dispatcher);
+        VerifyPngBackground(screenType,screen.Dispatcher);
+        string canceledPng=Path.Combine(folder,"Iptal.png");
+        File.WriteAllText(canceledPng,"Existing image should not be replaced");
+        var cancelled=export(canceledPng);
+        var cancel=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"PNG’yi iptal et"));
+        Expect(cancel.IsVisible,"PNG cancel action must be visible while saving.");
+        cancel.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>cancelled.IsCompleted,"PNG export cancellation");
+        Expect(!cancelled.GetAwaiter().GetResult()&&!cancel.IsVisible&&
+            File.ReadAllText(canceledPng)=="Existing image should not be replaced","Canceling PNG export must preserve an existing target.");
+
         var zin=PlotControl<Button>(page,"Grafiği yakınlaştır");
         var zout=PlotControl<Button>(page,"Grafiği uzaklaştır");
         var resetZoom=PlotControl<Button>(page,"Yakınlaştırmayı sıfırla");
