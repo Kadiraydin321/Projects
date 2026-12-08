@@ -183,6 +183,7 @@ internal static class Program {
                 screen.Width=1250;screen.Height=850;Pump(screen.Dispatcher);
                 VerifyDashboardZoom(screen,screenType,tabs,open);
                 VerifyMeasurement(screen,screenType,tabs,open,capture,Path.GetDirectoryName(exe));
+                VerifyAreaPalette(screen,screenType,tabs,capture,Path.GetDirectoryName(exe));
                 VerifyTouchstone(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
                 VerifyPrnConversion(screen,tabs,Path.GetDirectoryName(exe));
                 VerifyCableLoss(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
@@ -757,6 +758,48 @@ internal static class Program {
         Console.WriteLine("PASS measurement import, exact PA and applied values, full sweep, Pulse Width and PRI, preserved chart on rejected file");
     }
 
+    static void VerifyAreaPalette(Window screen,Type screenType,TabControl tabs,Action<string> capture,string folder){
+        var page=(FrameworkElement)tabs.SelectedContent;
+        var import=(Func<string,Task>)RequiredField(screenType,"measurementImport").GetValue(screen);
+        var export=(Func<string,Task<bool>>)RequiredField(screenType,"measurementExport").GetValue(screen);
+        string path=Path.Combine(folder,"Iki-Dinamik-Alan.xlsx");
+        CreateWorkbook(path,4,true);
+        var pending=import(path);
+        WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"multi-area workbook");
+        pending.GetAwaiter().GetResult();
+        Visuals(page).OfType<Button>().Single(x=>Equals(x.Content,"Tüm alanları seç")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Visuals(page).OfType<Button>().Single(x=>Equals(x.Content,"Tüm frekanslar")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        var chart=(FrameworkElement)Visuals(page).First(x=>x.GetType().Name=="MeasurementChart");
+        WaitFor(screen.Dispatcher,()=>Series(chart).Count==4,"two areas and two PA channels");
+        var theme=(ComboBox)RequiredField(screenType,"theme").GetValue(screen);
+        int prior=theme.SelectedIndex;
+        try{
+            foreach(int mode in new[]{0,1}){
+                theme.SelectedIndex=mode;Pump(screen.Dispatcher);
+                var call=chart.GetType().GetMethod("TryExportPlot",Instance);
+                var args=new object[]{null};
+                Expect((bool)call.Invoke(chart,args),"Chart snapshot is current.");
+                var keys=(Array)RequiredField(args[0].GetType(),"Keys").GetValue(args[0]);
+                var colors=new HashSet<Color>();
+                var pairs=new HashSet<string>();
+                foreach(var key in keys){
+                    var type=key.GetType();
+                    colors.Add((Color)RequiredField(type,"Color").GetValue(key));
+                    pairs.Add((string)RequiredField(type,"Area").GetValue(key)+" / "+(string)RequiredField(type,"Channel").GetValue(key));
+                }
+                Expect(colors.Count==4&&pairs.Count==4,"Two dynamic areas must have four distinct PA colors in each theme.");
+                string outPath=Path.Combine(folder,"Iki-Alan-"+mode+".png");
+                var bitmap=VerifyMeasurementPng(export,outPath,screen.Dispatcher);
+                Expect(bitmap.PixelHeight>chart.ActualHeight*2,"Multi-area export must have space for its standalone color key.");
+            }
+            if(capture!=null){
+                theme.SelectedIndex=0;Pump(screen.Dispatcher);
+                PlotControl<Button>(page,"Ölçüm filtreleri").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+                capture("Olcum-Dinamik-Alanlar");
+            }
+        }finally{theme.SelectedIndex=prior;Pump(screen.Dispatcher);}
+        Console.WriteLine("PASS four distinct PA colors and a standalone PNG area key in both themes.");
+    }
     static void VerifyPngBackground(Type screenType,Dispatcher dispatcher){
         var type=screenType.Assembly.GetType("PCManager.MeasurementPng",true);
         var run=type.GetMethod("RunSta",BindingFlags.Static|BindingFlags.NonPublic);
@@ -1059,7 +1102,7 @@ internal static class Program {
     static void ZipText(ZipArchive zip,string name,string value){
         using(var writer=new StreamWriter(zip.CreateEntry(name).Open(),new UTF8Encoding(false)))writer.Write(value);
     }
-    static void CreateWorkbook(string path,int repeats=2){
+    static void CreateWorkbook(string path,int repeats=2,bool twoAreas=false){
         using(var fs=File.Create(path))
         using(var zip=new ZipArchive(fs,ZipArchiveMode.Create)){
             ZipText(zip,"[Content_Types].xml","<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'><Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/><Override PartName='/xl/workbook.xml' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml'/><Override PartName='/xl/worksheets/sheet1.xml' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml'/></Types>");
@@ -1078,9 +1121,11 @@ internal static class Program {
             for(int frequency=1000;frequency<=4000;frequency+=25)for(int repeat=0;repeat<repeats;repeat++){
                 row++;int bin=(frequency-1000)/25;
                 xml.Append("<row r='").Append(row).Append("'>");
+                bool areaB=twoAreas&&repeat>=repeats/2;
+                double offset=areaB?4:0;
                 string[] values={Number(frequency),"-12","2.5","200",Number(frequency-0.02),
                     Number(2.25+repeat*.11+Math.Sin(bin*.11)*.021),Number(201.25+repeat*.45+Math.Sin(bin*.14)*.2),
-                    Number(-20-repeat*.1+Math.Sin(bin*.17)*1.1),Number(-21-repeat*.2+Math.Sin(bin*.13)*.8),"Sentetik Alan A"};
+                    Number(-20-repeat*.1+Math.Sin(bin*.17)*1.1+offset),Number(-21-repeat*.2+Math.Sin(bin*.13)*.8+offset),areaB?"Sentetik Alan B":"Sentetik Alan A"};
                 for(int i=0;i<columns.Length;i++)xml.Append(Cell(columns[i],row,values[i],i==9));
                 xml.Append("</row>");
             }

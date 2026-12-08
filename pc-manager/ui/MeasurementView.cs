@@ -166,6 +166,16 @@ namespace PCManager {
             zoomReset.Click+=(s,e)=>SetZoom(null,null);
             foreach(var chart in charts)chart.ZoomChanged+=SetZoom;
             var items=new List<Tuple<CheckBox,MeasurementWorkbook.Group>>();
+            var areaKeys=new List<Tuple<TextBlock,TextBlock>>();
+            void StyleAreaKeys(bool pulseMode){
+                for(int i=0;i<areaKeys.Count;i++){
+                    var key=areaKeys[i];
+                    key.Item1.Text=pulseMode?"●":"PA 1";
+                    key.Item1.Foreground=MeasurementChart.SeriesBrush(Palette,i);
+                    key.Item2.Foreground=MeasurementChart.SeriesBrush(Palette,i,true);
+                    key.Item2.Visibility=pulseMode?Visibility.Collapsed:Visibility.Visible;
+                }
+            }
             MeasurementWorkbook.Result current=null;
             int[] workbookFrequencies=Array.Empty<int>();
             double? activeStart=null,activeEnd=null,lastSweepStart=null,lastSweepEnd=null;
@@ -206,7 +216,7 @@ namespace PCManager {
                             if(!chartsNow[i].TryExportPlot(out plotsNow[i]))
                                 throw new InvalidOperationException("No ready chart snapshot.");
                         exportNotice.Text="Grafik kaydediliyor…";
-                        await MeasurementPng.WriteAsync(plotsNow,Palette.Input,path,token);
+                        await MeasurementPng.WriteAsync(plotsNow,Palette.Input,Palette.Ink,path,token);
                         if(!closing)exportNotice.Success("Grafik kaydedildi: "+Path.GetFileName(path));
                         return true;
                     }
@@ -271,8 +281,7 @@ namespace PCManager {
                 }
                 var hint=workbook==null?"Grafiği görmek için bir Excel dosyası aç.":chosen.Count==0?
                     "En az bir dinamik alan seç.":hasRange?"Bu aralıkta çizilebilir ölçüm yok.":"Seçili ölçümlerde çizilebilir değer yok.";
-                foreach(var item in items.Select((x,i)=>new{x,i}))
-                    item.x.Item1.Foreground=MeasurementChart.SeriesBrush(Palette,item.i);
+                StyleAreaKeys(pulseMode);
                 pa.Visibility=pulseMode?Visibility.Collapsed:Visibility.Visible;
                 pulse.Visibility=pulseMode?Visibility.Visible:Visibility.Collapsed;
                 paView.IsEnabled=pulseView.IsEnabled=workbook!=null;
@@ -384,8 +393,7 @@ namespace PCManager {
             paView.Click+=(s,e)=>{if(showPulse){showPulse=false;Refresh();}};
             pulseView.Click+=(s,e)=>{if(!showPulse){lastSweep=null;lastSweepRequests=null;showPulse=true;Refresh();}};
             theme.SelectionChanged+=(s,e)=>{
-                foreach(var item in items.Select((x,i)=>new{x,i}))
-                    item.x.Item1.Foreground=MeasurementChart.SeriesBrush(Palette,item.i);
+                StyleAreaKeys(showPulse);
                 foreach(var chart in new[]{pa,width,pri})chart.RefreshAppearance();
             };
             pa1.Checked+= (s,e)=>Refresh();pa1.Unchecked+=(s,e)=>Refresh();
@@ -428,9 +436,15 @@ namespace PCManager {
                     rangeStart.Clear();rangeEnd.Clear();rangeNotice.Text="";UpdateRangeButton();
                     preparing?.Cancel();traceCache.Clear();lastSweep=null;lastSweepRequests=null;pa.ForgetSweep();
                     foreach(var chart in new[]{pa,width,pri})chart.Set("","",new PlotData.Frame(),null,"Grafik hazırlanıyor…");
-                    areas.Children.Clear();items.Clear();
+                    areas.Children.Clear();items.Clear();areaKeys.Clear();
                     foreach(var g in result.Groups){
-                        var option=new CheckBox{Content=g.Name,IsChecked=items.Count==0,Margin=new Thickness(0,0,14,5),ToolTip=g.Name};
+                        var content=new StackPanel{Orientation=Orientation.Horizontal};
+                        content.Children.Add(new TextBlock{Text=g.Name,TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=180});
+                        var one=new TextBlock{FontSize=10,FontWeight=FontWeights.SemiBold,Margin=new Thickness(7,2,0,0)};
+                        var two=new TextBlock{Text="PA 2",FontSize=10,FontWeight=FontWeights.SemiBold,Margin=new Thickness(5,2,0,0)};
+                        content.Children.Add(one);content.Children.Add(two);areaKeys.Add(Tuple.Create(one,two));
+                        var option=new CheckBox{Content=content,IsChecked=items.Count==0,Margin=new Thickness(0,0,14,5),ToolTip=g.Name};
+                        System.Windows.Automation.AutomationProperties.SetName(option,g.Name);
                         option.Checked+=(sender,eventArgs)=>Refresh();option.Unchecked+=(sender,eventArgs)=>Refresh();
                         items.Add(Tuple.Create(option,g));areas.Children.Add(option);
                     }
@@ -447,7 +461,7 @@ namespace PCManager {
                     if(closing)return;
                     if(committing){
                         loadingControls=true;
-                        current=null;showPulse=false;areas.Children.Clear();items.Clear();fileLabel.Text="Henüz dosya açılmadı";fileLabel.ToolTip=null;
+                        current=null;showPulse=false;areas.Children.Clear();items.Clear();areaKeys.Clear();fileLabel.Text="Henüz dosya açılmadı";fileLabel.ToolTip=null;
                         workbookFrequencies=Array.Empty<int>();activeStart=activeEnd=null;
                         rangeStart.Clear();rangeEnd.Clear();rangeNotice.Text="";UpdateRangeButton();
                         frequencyPicker.Reset(workbookFrequencies,null);
@@ -475,8 +489,13 @@ namespace PCManager {
     sealed class MeasurementChart : FrameworkElement {
         static readonly CultureInfo Tr=CultureInfo.GetCultureInfo("tr-TR");
         static readonly Typeface Face=new Typeface("Segoe UI");
-        static readonly string[] LightColors={"#2456D9","#9C4211","#157251","#8C3BC2","#A12E59","#246578","#77520F","#4C586F"};
-        static readonly string[] DarkColors={"#94C4FF","#FFBD87","#82E2AF","#D3B0FF","#FFA5CB","#73DFE7","#F0D978","#C4CFE6"};
+        static SolidColorBrush[] PaletteBrushes(params string[] colors)=>colors.Select(c=>{
+            var brush=(SolidColorBrush)BrushOf(c);brush.Freeze();return brush;
+        }).ToArray();
+        static readonly SolidColorBrush[] LightColors=PaletteBrushes("#2456D9","#157251","#A12E59","#685716","#246578","#513A9D","#8D2A29","#4C586F");
+        static readonly SolidColorBrush[] LightPa2=PaletteBrushes("#984019","#803395","#006C78","#933964","#A03A15","#526713","#006C58","#856417");
+        static readonly SolidColorBrush[] DarkColors=PaletteBrushes("#94C4FF","#82E2AF","#FFA5CB","#F0D978","#73DFE7","#D3B0FF","#FF9C98","#C4CFE6");
+        static readonly SolidColorBrush[] DarkPa2=PaletteBrushes("#FFC291","#E7AFFF","#7CE9E5","#FFA0C9","#FFC29A","#CEE789","#78E5C0","#F5DB97");
         readonly Func<ThemePalette> palette;
         PlotData.Frame data=new PlotData.Frame();
         List<PlotData.Series> series=>data.Series;
@@ -556,7 +575,10 @@ namespace PCManager {
             };
             AddVisualChild(crosshair);
         }
-        internal static Brush SeriesBrush(ThemePalette p,int index)=>BrushOf((p.Id=="dark"?DarkColors:LightColors)[index%LightColors.Length]);
+        internal static SolidColorBrush SeriesBrush(ThemePalette p,int index,bool pa2=false){
+            var colors=p.Id=="dark"?(pa2?DarkPa2:DarkColors):(pa2?LightPa2:LightColors);
+            return colors[index%colors.Length];
+        }
         protected override int VisualChildrenCount=>crosshair==null?0:1;
         protected override Visual GetVisualChild(int index){
             if(index!=0||crosshair==null)throw new ArgumentOutOfRangeException(nameof(index));
@@ -611,7 +633,9 @@ namespace PCManager {
             plot=default(MeasurementPng.Plot);
             if(frameDrawing==null||!frameDrawing.IsFrozen||frameSize!=RenderSize||
                 frameDpi!=VisualTreeHelper.GetDpi(this).PixelsPerDip||RenderSize.Width<140||RenderSize.Height<135)return false;
-            plot=new MeasurementPng.Plot(frameDrawing,frameSize);
+            var keys=series.Select(s=>new MeasurementPng.Key(s.Request.Group.Name,s.Request.Name,
+                SeriesBrush(palette(),s.Request.Color,s.Request.Dashed).Color)).ToArray();
+            plot=new MeasurementPng.Plot(frameDrawing,frameSize,keys);
             return true;
         }
         internal DrawingGroup SnapshotDrawing(){
@@ -643,8 +667,7 @@ namespace PCManager {
             }
             return frameDrawing;
         }
-        Brush TraceBrush(ThemePalette p,PlotData.Series item,bool singleArea)=>
-            singleArea&&item.Request.Dashed?BrushOf(p.Id=="dark"?"#FFC291":"#984019"):SeriesBrush(p,item.Request.Color);
+        Brush TraceBrush(ThemePalette p,PlotData.Series item)=>SeriesBrush(p,item.Request.Color,item.Request.Dashed);
         void DrawFrame(DrawingContext dc){
             var p=palette();var ink=BrushOf(p.Ink);var muted=BrushOf(p.Muted);
             dc.DrawRoundedRectangle(BrushOf(p.Input),new Pen(BrushOf(p.Edge),1),new Rect(RenderSize),9,9);
@@ -677,7 +700,7 @@ namespace PCManager {
                 int legendY=narrow?59:41;
                 foreach(var name in keys){
                     var trace=series.FirstOrDefault(item=>item.Request.Name==name);
-                    var keyBrush=singleArea&&trace!=null?TraceBrush(p,trace,true):muted;
+                    var keyBrush=singleArea&&trace!=null?TraceBrush(p,trace):muted;
                     dc.DrawLine(new Pen(keyBrush,1.8){DashStyle=name=="PA 2"?DashStyles.Dash:DashStyles.Solid},
                         new System.Windows.Point(keyX,legendY),new System.Windows.Point(keyX+17,legendY));
                     DrawText(dc,name,ink,keyX+21,legendY-7,11);
@@ -720,8 +743,8 @@ namespace PCManager {
             dc.PushClip(new RectangleGeometry(plot));
             if(compact){
                 int columns=Math.Max(1,Math.Min((int)Math.Ceiling(plot.Width),16000/series.Count));
-                foreach(var s in series)DrawCompact(dc,s,TraceBrush(p,s,singleArea),columns);
-            }else foreach(var s in series)DrawSeries(dc,s,TraceBrush(p,s,singleArea));
+                foreach(var s in series)DrawCompact(dc,s,TraceBrush(p,s),columns);
+            }else foreach(var s in series)DrawSeries(dc,s,TraceBrush(p,s));
             if(overlay&&!compact){
                 var marks=series.SelectMany(s=>s.Sweep.Estimates);
                 var pink=EstimateBrush;var edge=BrushOf(p.Input);
