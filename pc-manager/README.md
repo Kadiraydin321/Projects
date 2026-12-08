@@ -1,5 +1,7 @@
 # PC Manager v0.7.53
 
+Grafikte + / − ve Sığdır düğmeleri ya da Ctrl + fare tekerleğiyle frekans veya ölçüm sırası ekseni yakınlaştırılabilir. Dar görünümde PA tekrar çizgileri yeniden görünür.
+
 Ölçüm grafiğinde fare bilgisi yalnız ayrı bir katmanda güncellenir. Çok yoğun çizimlerde geçici min–maks ekran özeti gösterilir; MHz aralığını daraltınca tek tek PA tekrar çizgilerine dönülür. Excel ölçümleri korunur.
 
 Büyük Excel dosyaları: x64 sürümde dosya ve tek açılmış çalışma sayfası için 512 MiB, x86’da 256 MiB sınırı var. Ölçüm satırı sınırı x64’te 250.000, x86’da 100.000. Yalnız gerekli hücreler okunur; uzun aktarım iptal edilebilir.

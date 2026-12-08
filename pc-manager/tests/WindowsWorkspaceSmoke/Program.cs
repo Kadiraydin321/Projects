@@ -832,6 +832,20 @@ internal static class Program {
         Expect(hovered.GetValue(chart)==null,"Leaving the plot must clear the hover overlay.");
         var export=(Func<string,Task<bool>>)RequiredField(screenType,"measurementExport").GetValue(screen);
         VerifyMeasurementPng(export,Path.Combine(folder,"Sentetik-yogun-PA.png"),screen.Dispatcher);
+        var zin=PlotControl<Button>(page,"Grafiği yakınlaştır");
+        var zout=PlotControl<Button>(page,"Grafiği uzaklaştır");
+        var resetZoom=PlotControl<Button>(page,"Yakınlaştırmayı sıfırla");
+        object beforeZoom=Data(chart);
+        var viewMin=RequiredField(chart.GetType(),"viewMin");var viewMax=RequiredField(chart.GetType(),"viewMax");
+        zin.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+        double band=(double)viewMax.GetValue(chart)-(double)viewMin.GetValue(chart);
+        Expect(band<3000&&resetZoom.IsEnabled&&ReferenceEquals(beforeZoom,Data(chart)),
+            "Zoom must narrow the x viewport without changing the displayed source data.");
+        zout.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+        Expect(viewMin.GetValue(chart)==null,"Zooming out to the full band must reset the viewport.");
+        zin.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        resetZoom.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+        Expect(viewMin.GetValue(chart)==null&&!resetZoom.IsEnabled,"Fit action restores full sweep.");
         SetPlotRange(page,"1000","1050",screen.Dispatcher);
         WaitFor(screen.Dispatcher,()=>FrameBound(chart,"From")==1000&&FrameBound(chart,"To")==1050&&
             !(bool)Data(chart).GetType().GetProperty("CompactDisplay",Instance).GetValue(Data(chart),null),

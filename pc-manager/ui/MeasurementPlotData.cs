@@ -130,20 +130,35 @@ namespace PCManager {
             }
             internal void AddEstimate(double value){if(!Estimated){Estimate=value;Estimated=true;}}
         }
+        internal static void ViewRows(Series series,double from,double to,bool oneFrequency,out int first,out int end){
+            first=series.First;end=series.End;
+            if(oneFrequency){
+                first+=Math.Max(0,(int)Math.Floor(from)-1);
+                end=Math.Min(end,series.First+(int)Math.Ceiling(to));
+            }else{
+                PointRange(series.Request.Group.Points,null,from,to,out int a,out int b);
+                first=Math.Max(first,a);end=Math.Min(end,b);
+            }
+            if(end<first)end=first;
+        }
         internal static PreviewColumn[] ScreenColumns(Series series,double from,double to,bool oneFrequency,int columns){
             var result=new PreviewColumn[columns];
             int Column(double x)=>Math.Max(0,Math.Min(columns-1,(int)((x-from)/(to-from)*columns)));
             if(series.Sweep!=null){
                 foreach(var block in series.Sweep.Blocks.Values){
+                    if(block.Frequency<from)continue;
+                    if(block.Frequency>to)break;
                     int col=Column(block.Frequency);
                     if(block.Raw.Count>0)result[col].Add(block.Minimum,block.Maximum);
                     if(block.Estimate.HasValue)result[col].AddEstimate(block.Estimate.Value);
                 }
             }else{
                 var rows=series.Request.Group.Points;
-                for(int i=series.First;i<series.End;i++){
+                ViewRows(series,from,to,oneFrequency,out int first,out int end);
+                for(int i=first;i<end;i++){
                     var x=series.Request.Read(rows[i]);
-                    if(!double.IsNaN(x))result[Column(oneFrequency?i-series.First+1:rows[i].Frequency)].Add(x,x);
+                    double horizontal=oneFrequency?i-series.First+1:rows[i].Frequency;
+                    if(horizontal>=from&&horizontal<=to&&!double.IsNaN(x))result[Column(horizontal)].Add(x,x);
                 }
             }
             return result;

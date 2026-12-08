@@ -107,10 +107,21 @@ namespace PCManager {
             var footer=new StackPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(0,6,0,0)};
             Grid.SetRow(footer,2);root.Children.Add(footer);
             var footerBar=new DockPanel();
+            var zoomBar=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(6,0,0,0)};
+            var zoomIn=new Button{Content="+",MinWidth=30,Padding=new Thickness(5,1,5,1),Margin=new Thickness(0,0,3,0)};
+            var zoomOut=new Button{Content="−",MinWidth=30,Padding=new Thickness(5,1,5,1),Margin=new Thickness(0,0,3,0)};
+            var zoomReset=new Button{Content="Sığdır",Padding=new Thickness(8,1,8,1),Margin=new Thickness(0),IsEnabled=false};
+            System.Windows.Automation.AutomationProperties.SetName(zoomIn,"Grafiği yakınlaştır");
+            System.Windows.Automation.AutomationProperties.SetName(zoomOut,"Grafiği uzaklaştır");
+            System.Windows.Automation.AutomationProperties.SetName(zoomReset,"Yakınlaştırmayı sıfırla");
+            zoomIn.ToolTip="Grafiği yakınlaştır (Ctrl + fare tekerleği de kullanılabilir)";
+            zoomOut.ToolTip="Grafiği uzaklaştır";zoomReset.ToolTip="Tüm seçili ölçümleri ekrana sığdır";
+            zoomBar.Children.Add(zoomIn);zoomBar.Children.Add(zoomOut);zoomBar.Children.Add(zoomReset);
             var settingsToggle=new Button{Content="Test ayarları",Margin=new Thickness(8,0,0,0),
                 MinHeight=30,Padding=new Thickness(10,2,10,2),ToolTip="Excel’deki uygulanan frekans, genlik, Pulse Width ve PRI"};
             System.Windows.Automation.AutomationProperties.SetName(settingsToggle,"Uygulanan test ayarları");
             DockPanel.SetDock(settingsToggle,Dock.Right);footerBar.Children.Add(settingsToggle);
+            DockPanel.SetDock(zoomBar,Dock.Right);footerBar.Children.Add(zoomBar);
             var meta=Caption("");meta.FontSize=12;meta.TextTrimming=TextTrimming.CharacterEllipsis;
             meta.VerticalAlignment=VerticalAlignment.Center;meta.Margin=new Thickness(0);
             footerBar.Children.Add(meta);footer.Children.Add(footerBar);
@@ -131,6 +142,24 @@ namespace PCManager {
             var width=new MeasurementChart(()=>Palette);
             var pri=new MeasurementChart(()=>Palette);
             Grid.SetColumn(pri,2);pulse.Children.Add(width);pulse.Children.Add(pri);plots.Children.Add(pulse);
+            var charts=new[]{pa,width,pri};
+            void ZoomButtons(){
+                bool zoomed=charts.Any(c=>c.Zoomed);
+                zoomIn.IsEnabled=charts.Any(c=>c.IsVisible&&c.CanZoom);
+                zoomOut.IsEnabled=zoomReset.IsEnabled=zoomed;
+            }
+            void SetZoom(double? left,double? right){
+                foreach(var chart in charts)chart.ZoomWindow(left,right);
+                ZoomButtons();
+            }
+            void BtnZoom(int direction){
+                var chart=charts.FirstOrDefault(c=>c.IsVisible&&c.CanZoom);
+                chart?.ZoomAt(direction,null);
+            }
+            zoomIn.Click+=(s,e)=>BtnZoom(1);
+            zoomOut.Click+=(s,e)=>BtnZoom(-1);
+            zoomReset.Click+=(s,e)=>SetZoom(null,null);
+            foreach(var chart in charts)chart.ZoomChanged+=SetZoom;
             var items=new List<Tuple<CheckBox,MeasurementWorkbook.Group>>();
             MeasurementWorkbook.Result current=null;
             int[] workbookFrequencies=Array.Empty<int>();
@@ -260,6 +289,7 @@ namespace PCManager {
                         pri.Set("PRI",workbook?.PRILabel??"PRI",extra??new PlotData.Frame(),f,hint);
                     }else pa.Set("PA karşılaştırması","Genlik",main,f,first.Count==0&&chosen.Count>0?"PA 1 veya PA 2’yi seç.":hint);
                     exportReady=main.Series.Count>0||(extra!=null&&extra.Series.Count>0);
+                    SetZoom(null,null);
                     UpdateExportButton();
                     graphStatus.Text="";
                 }catch(OperationCanceledException){
@@ -418,7 +448,42 @@ namespace PCManager {
         readonly Func<ThemePalette> palette;
         PlotData.Frame data=new PlotData.Frame();
         List<PlotData.Series> series=>data.Series;
-        double from=>data.From; double to=>data.To;
+        double? viewMin,viewMax;
+        double from=>viewMin??data.From; double to=>viewMax??data.To;
+        internal bool Zoomed=>viewMin.HasValue;
+        internal bool CanZoom=>series.Count>0&&data.To-data.From>(selectedFrequency.HasValue?1:25);
+        internal event Action<double?,double?> ZoomChanged;
+        long ViewCost(){
+            if(!Zoomed)return data.DrawCost;
+            long total=0;
+            foreach(var s in series){
+                PlotData.ViewRows(s,from,to,selectedFrequency.HasValue,out int first,out int end);
+                total+=(long)(end-first)*(s.Sweep==null?1:3);
+            }
+            return total;
+        }
+        bool Compact=>Zoomed?ViewCost()>65000:data.CompactDisplay;
+        internal void ZoomWindow(double? left,double? right){
+            if(viewMin==left&&viewMax==right)return;
+            viewMin=left;viewMax=right;ClearHover();ForgetSweep();frameDrawing=null;InvalidateVisual();
+        }
+        internal void ZoomAt(int direction,double? anchor){
+            if(!CanZoom)return;
+            double full=data.To-data.From,span=to-from;
+            double next=Math.Min(full,Math.Max(selectedFrequency.HasValue?1:25,span*(direction>0?.6:1/.6)));
+            if(next>=full*(1-1e-9)){ZoomChanged?.Invoke(null,null);return;}
+            if(Math.Abs(next-span)<1e-9)return;
+            var center=anchor??(from+span/2);
+            var portion=Math.Max(0,Math.Min(1,(center-from)/span));
+            double left=Math.Max(data.From,Math.Min(data.To-next,center-next*portion));
+            ZoomChanged?.Invoke(left,left+next);
+        }
+        protected override void OnMouseWheel(MouseWheelEventArgs e){
+            base.OnMouseWheel(e);
+            var pointer=e.GetPosition(this);
+            if((Keyboard.Modifiers&ModifierKeys.Control)==0||!CanZoom||!plot.Contains(pointer)||e.Delta==0)return;
+            e.Handled=true;ZoomAt(Math.Sign(e.Delta),from+(pointer.X-plot.Left)/plot.Width*(to-from));
+        }
         double low=>data.Low; double high=>data.High; double step=>data.Step;
         readonly DrawingVisual crosshair=new DrawingVisual();
         DrawingGroup frameDrawing;
@@ -465,7 +530,8 @@ namespace PCManager {
         internal void RefreshAppearance(){ClearHover();ForgetSweep();frameDrawing=null;InvalidateVisual();}
         internal void Set(string title,string axisTitle,PlotData.Frame frame,double? frequency,string hint){
             ClearHover();
-            data=frame;
+            if(Zoomed)ForgetSweep();
+            data=frame;viewMin=viewMax=null;
             selectedFrequency=frequency;
             this.title=frequency.HasValue?title+" · "+frequency.Value.ToString("0",Tr)+" MHz":title;
             if(overlay)this.title+=data.RangeActive?" · Seçili aralık":" · Tüm frekanslar";
@@ -481,7 +547,7 @@ namespace PCManager {
 
         protected override void OnRender(DrawingContext dc){
             var vector=SnapshotDrawing();
-            if(data.DrawCost<7000||plot.IsEmpty){screenSource=null;screenBitmap=null;dc.DrawDrawing(vector);return;}
+            if(ViewCost()<7000||plot.IsEmpty){screenSource=null;screenBitmap=null;dc.DrawDrawing(vector);return;}
             if(!ReferenceEquals(vector,screenSource)){
                 screenSource=vector;screenBitmap=null;
                 var dpi=VisualTreeHelper.GetDpi(this);
@@ -536,7 +602,8 @@ namespace PCManager {
             var p=palette();var ink=BrushOf(p.Ink);var muted=BrushOf(p.Muted);
             dc.DrawRoundedRectangle(BrushOf(p.Input),new Pen(BrushOf(p.Edge),1),new Rect(RenderSize),9,9);
             if(ActualWidth<140||ActualHeight<135)return;
-            var heading=Format(data.CompactDisplay?title+" · Min–maks özeti":title,ink,16);
+            bool compact=Compact;
+            var heading=Format(title+(Zoomed?" · Yakınlaştırıldı":"")+(compact?" · Min–maks özeti":""),ink,16);
             heading.MaxTextWidth=Math.Max(1,ActualWidth-32);heading.MaxLineCount=1;
             heading.Trimming=TextTrimming.CharacterEllipsis;
             dc.DrawText(heading,new System.Windows.Point(16,9));
@@ -604,14 +671,15 @@ namespace PCManager {
             var axis=Format(selectedFrequency.HasValue?"Ölçüm sırası":"Frekans (MHz)",muted);
             dc.DrawText(axis,new System.Windows.Point(plot.Left+(plot.Width-axis.Width)/2,plot.Bottom+24));
             dc.PushClip(new RectangleGeometry(plot));
-            if(data.CompactDisplay){
+            if(compact){
                 int columns=Math.Max(1,Math.Min((int)Math.Ceiling(plot.Width),16000/series.Count));
                 foreach(var s in series)DrawCompact(dc,s,TraceBrush(p,s,singleArea),columns);
             }else foreach(var s in series)DrawSeries(dc,s,TraceBrush(p,s,singleArea));
-            if(overlay&&!data.CompactDisplay){
+            if(overlay&&!compact){
                 var marks=series.SelectMany(s=>s.Sweep.Estimates);
                 var pink=EstimateBrush;var edge=BrushOf(p.Input);
-                foreach(var gap in marks)Diamond(dc,pink,edge,X(gap.Frequency),Y(gap.Estimate.Value));
+                foreach(var gap in marks)
+                    if(gap.Frequency>=from&&gap.Frequency<=to)Diamond(dc,pink,edge,X(gap.Frequency),Y(gap.Estimate.Value));
             }
             dc.Pop();
         }
@@ -669,7 +737,12 @@ namespace PCManager {
                 var pixels=s.Repeated?new HashSet<int>():null;
                 int lastX=int.MinValue;
                 var points=s.Request.Group.Points;
-                for(int i=s.First;i<s.End;i++){
+                int first=s.First,end=s.End;
+                if(Zoomed){
+                    PlotData.ViewRows(s,from,to,selectedFrequency.HasValue,out first,out end);
+                    first=Math.Max(s.First,first-1);end=Math.Min(s.End,end+1);
+                }
+                for(int i=first;i<end;i++){
                     var at=points[i];
                     double val=s.Request.Read(at);if(double.IsNaN(val)){start=true;continue;}
                     var pt=new System.Windows.Point(X(selectedFrequency.HasValue?i-s.First+1:at.Frequency),Y(val));
@@ -710,6 +783,8 @@ namespace PCManager {
                     double lastFrequency=double.NaN;
                     bool lastEstimate=false;
                     foreach(var edge in track){
+                        if(edge.RightFrequency<from)continue;
+                        if(edge.LeftFrequency>to)break;
                         bool isEstimate=edge.StartEstimated||edge.EndEstimated;
                         var ctx=isEstimate?forecast:measured;
                         var start=new System.Windows.Point(X(edge.LeftFrequency),Y(edge.StartValue));
@@ -732,6 +807,8 @@ namespace PCManager {
             var radius=s.Sweep.Blocks.Count<=30?1.65:0.85;
             using(var dots=markers.Open()){
                 foreach(var block in s.Sweep.Blocks.Values){
+                    if(block.Frequency<from)continue;
+                    if(block.Frequency>to)break;
                     pixels.Clear();
                     double x=X(block.Frequency);
                     foreach(var value in block.Raw){
