@@ -206,15 +206,20 @@ namespace PCManager {
                     using(await graphWork.Enter(token)){
                         // Let WPF commit any pending zoom/layout, but do not
                         // force a synchronous layout or draw the chart again.
-                        await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background);
-                        token.ThrowIfCancellationRequested();
-                        if(closing||importing!=null)return false;
-                        if(saveRevision!=revision){exportNotice.Text="Görünüm değişti. PNG’yi yeniden kaydet.";return false;}
                         var chartsNow=showPulse?new[]{width,pri}:new[]{pa};
                         var plotsNow=new MeasurementPng.Plot[chartsNow.Length];
-                        for(int i=0;i<chartsNow.Length;i++)
-                            if(!chartsNow[i].TryExportPlot(out plotsNow[i]))
-                                throw new InvalidOperationException("No ready chart snapshot.");
+                        bool captured=false;
+                        for(int attempt=0;attempt<4&&!captured;attempt++){
+                            if(attempt>0)await Task.Delay(18,token);
+                            await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background);
+                            token.ThrowIfCancellationRequested();
+                            if(closing||importing!=null)return false;
+                            if(saveRevision!=revision){exportNotice.Text="Görünüm değişti. PNG’yi yeniden kaydet.";return false;}
+                            captured=true;
+                            for(int i=0;i<chartsNow.Length;i++)
+                                if(!chartsNow[i].TryExportPlot(out plotsNow[i])){captured=false;break;}
+                        }
+                        if(!captured)throw new InvalidOperationException("No ready chart snapshot.");
                         exportNotice.Text="Grafik kaydediliyor…";
                         await MeasurementPng.WriteAsync(plotsNow,Palette.Input,Palette.Ink,path,token);
                         if(!closing)exportNotice.Success("Grafik kaydedildi: "+Path.GetFileName(path));

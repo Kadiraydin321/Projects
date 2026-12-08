@@ -778,7 +778,7 @@ internal static class Program {
                 theme.SelectedIndex=mode;Pump(screen.Dispatcher);
                 var call=chart.GetType().GetMethod("TryExportPlot",Instance);
                 var args=new object[]{null};
-                Expect((bool)call.Invoke(chart,args),"Chart snapshot is current.");
+                WaitFor(screen.Dispatcher,()=>(bool)call.Invoke(chart,args),"current chart snapshot after theme change");
                 var keys=(Array)RequiredField(args[0].GetType(),"Keys").GetValue(args[0]);
                 var colors=new HashSet<Color>();
                 var pairs=new HashSet<string>();
