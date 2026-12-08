@@ -1,0 +1,2 @@
+1c0bfed3fd4184c057945b8ef3c0e750acebcb3bf5433a533e4ea6678720a6f5  PC-Manager-v0.7.59-Portable-x64.zip
+ffa35adcecb8b02889a0e684bee17d12f9a29acf9d2aeb7c9138b9810149f1da  PC-Manager-v0.7.59-Portable-x86.zip
