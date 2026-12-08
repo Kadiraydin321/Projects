@@ -320,7 +320,7 @@ namespace PCManager {
             }
             internal readonly SortedDictionary<double,Block> Blocks=new SortedDictionary<double,Block>();
             internal int Expected {get;private set;}
-            internal static FrequencyTrace Build(Group area,Func<Point,double> value,CancellationToken token=default(CancellationToken)){
+            internal static FrequencyTrace Build(Group area,Func<Point,double> value,CancellationToken token=default(CancellationToken),bool estimateMissing=true){
                 var trace=new FrequencyTrace();int checkedRows=0;
                 foreach(var point in area.Points){ // ordered by MHz, then Excel row
                     if((checkedRows++&255)==0)token.ThrowIfCancellationRequested();
@@ -342,6 +342,7 @@ namespace PCManager {
                     }
                     if(block.Raw.Count>0)measuredBlocks.Add(block);
                 }
+                if(!estimateMissing)return trace;
                 // A frequency with no values can be estimated only when both
                 // immediate neighbors on the 25 MHz grid have real measurements.
                 for(int i=1;i<measuredBlocks.Count;i++){

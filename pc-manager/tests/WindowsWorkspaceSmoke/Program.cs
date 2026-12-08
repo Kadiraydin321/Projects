@@ -731,6 +731,17 @@ internal static class Program {
         VerifyMeasurementPng(export,exportPA,screen.Dispatcher);
         File.WriteAllText(exportPA,"Overwrite fixture");
         VerifyMeasurementPng(export,exportPA,screen.Dispatcher);
+        var difference=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"PA farkı"));
+        difference.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>Series(charts[0]).Count==1&&Equals(difference.Tag,"primary"),"PA difference sweep");
+        Expect(FirstValue(charts[0],0)==1&&freq.Text=="","The difference must be signed PA 1 minus PA 2 at every frequency.");
+        if(capture!=null)capture("PA-Farki");
+        chart.GetType().GetMethod("SnapshotDrawing",Instance).Invoke(chart,null);
+        VerifyMeasurementPng(export,Path.Combine(folder,"Sentetik-PA-Farki.png"),screen.Dispatcher);
+        var compare=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"PA karşılaştırması"));
+        compare.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>Series(charts[0]).Count==2&&Equals(compare.Tag,"primary"),"return to PA comparison");
+        Console.WriteLine("PASS PA difference button, signed value, PNG and return to both channels");
         freq.Text="1000 MHz";
         go.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         Expect(freq.Text=="1000"&&fields[0].Text=="1000 MHz","Exact MHz input did not select the requested frequency.");

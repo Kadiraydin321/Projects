@@ -7,16 +7,17 @@ using System.Threading;
 namespace PCManager {
     // Background preparation only. This file has no dependency on the window or WPF.
     internal static class MeasurementPlotData {
-        internal enum Channel { PA1, PA2, PulseWidth, PRI }
+        internal enum Channel { PA1, PA2, PulseWidth, PRI, Difference }
         internal sealed class Request {
             internal readonly MeasurementWorkbook.Group Group;
             internal readonly int Color;
             internal readonly Channel Kind;
             internal Request(MeasurementWorkbook.Group group,int color,Channel kind){Group=group;Color=color;Kind=kind;}
-            internal string Name=>Kind==Channel.PA1?"PA 1":Kind==Channel.PA2?"PA 2":"";
+            internal string Name=>Kind==Channel.PA1?"PA 1":Kind==Channel.PA2?"PA 2":Kind==Channel.Difference?"PA 1 − PA 2":"";
             internal bool Dashed=>Kind==Channel.PA2;
             internal double Read(MeasurementWorkbook.Point p){
                 switch(Kind){case Channel.PA1:return p.PA1;case Channel.PA2:return p.PA2;
+                    case Channel.Difference:return p.PA1-p.PA2; // NaN if either measurement is missing
                     case Channel.PulseWidth:return p.PulseWidth;default:return p.PRI;}
             }
         }
@@ -54,7 +55,7 @@ namespace PCManager {
             internal long EstimatedBytes {get;private set;}
             internal Overlay(MeasurementWorkbook.Group group,Channel channel,CancellationToken token){
                 var req=new Request(group,0,channel);
-                var trace=MeasurementWorkbook.FrequencyTrace.Build(group,req.Read,token);
+                var trace=MeasurementWorkbook.FrequencyTrace.Build(group,req.Read,token,channel!=Channel.Difference);
                 Expected=trace.Expected;Blocks=trace.Blocks;
                 var bins=new Dictionary<int,List<MeasurementWorkbook.FrequencyTrace.Step>>();
                 foreach(var edge in trace.Steps(token)){
@@ -168,7 +169,7 @@ namespace PCManager {
         internal sealed class Frame {
             internal readonly List<Series> Series=new List<Series>();
             internal double From,To,Low,High,Step;
-            internal bool HasPA1,HasPA2,HasEstimates,RangeActive;
+            internal bool HasPA1,HasPA2,HasDifference,HasEstimates,RangeActive;
             internal long DrawCost;
             internal bool CompactDisplay=>DrawCost>65000;
         }
@@ -358,6 +359,7 @@ namespace PCManager {
                     fmin=1;fmax=Math.Max(fmax,afterLast-first);
                 }
                 frame.HasPA1|=req.Kind==Channel.PA1;frame.HasPA2|=req.Kind==Channel.PA2;
+                frame.HasDifference|=req.Kind==Channel.Difference;
                 frame.Series.Add(new Series(req,first,afterLast,sweep,repeated));
                 frame.DrawCost+=(long)(afterLast-first)+(sweep==null?0L:(long)sweep.EdgeCount+sweep.Estimates.Length);
             }
@@ -365,7 +367,8 @@ namespace PCManager {
             if(frame.Series.Count>0){
                 frame.From=fmin;frame.To=fmax;
                 if(frame.From==frame.To){double pad=frequency.HasValue?0.5:25;frame.From-=pad;frame.To+=pad;}
-                MeasurementWorkbook.AxisY(min,max,amplitude,out frame.Low,out frame.High,out frame.Step);
+                if(frame.HasDifference){min=Math.Min(0,min);max=Math.Max(0,max);}
+                MeasurementWorkbook.AxisY(min,max,amplitude&&!frame.HasDifference,out frame.Low,out frame.High,out frame.Step);
             }
             return frame;
         }

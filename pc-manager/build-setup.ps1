@@ -1,7 +1,7 @@
 param(
     [string]$Payload = (Join-Path $PSScriptRoot 'portable'),
     [string]$Output = (Join-Path $PSScriptRoot 'dist\PC-Manager-Setup-x86-x64.exe'),
-    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version = '0.7.58',
+    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version = '0.7.59',
     [string]$MakeNsis
 )
 $ErrorActionPreference = 'Stop'

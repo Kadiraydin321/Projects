@@ -58,7 +58,8 @@ namespace PCManager {
             controls.Children.Add(actions);
             var paView=new Button{Content="PA karşılaştırması",IsEnabled=false,Margin=new Thickness(0,0,5,4)};
             var pulseView=new Button{Content="Darbe ölçümleri",IsEnabled=false,Margin=new Thickness(0,0,12,4)};
-            actions.Children.Add(paView);actions.Children.Add(pulseView);
+            var deltaView=new Button{Content="PA farkı",ToolTip="Aynı satırdaki PA 1 − PA 2 farkını göster",IsEnabled=false,Margin=new Thickness(0,0,8,4)};
+            actions.Children.Add(paView);actions.Children.Add(deltaView);actions.Children.Add(pulseView);
             var frequencyPicker=new MeasurementFrequencyPicker(actions,controls);
             var filterToggle=new Button{Content="Filtreler",Margin=new Thickness(5,0,0,4),
                 MinHeight=32,Padding=new Thickness(10,3,10,3),ToolTip="PA serileri, dinamik alanlar ve frekans aralığı"};
@@ -167,13 +168,13 @@ namespace PCManager {
             foreach(var chart in charts)chart.ZoomChanged+=SetZoom;
             var items=new List<Tuple<CheckBox,MeasurementWorkbook.Group>>();
             var areaKeys=new List<Tuple<TextBlock,TextBlock>>();
-            void StyleAreaKeys(bool pulseMode){
+            void StyleAreaKeys(bool pulseMode,bool deltaMode){
                 for(int i=0;i<areaKeys.Count;i++){
                     var key=areaKeys[i];
-                    key.Item1.Text=pulseMode?"●":"PA 1";
+                    key.Item1.Text=pulseMode?"●":deltaMode?"Fark":"PA 1";
                     key.Item1.Foreground=MeasurementChart.SeriesBrush(Palette,i);
                     key.Item2.Foreground=MeasurementChart.SeriesBrush(Palette,i,true);
-                    key.Item2.Visibility=pulseMode?Visibility.Collapsed:Visibility.Visible;
+                    key.Item2.Visibility=pulseMode||deltaMode?Visibility.Collapsed:Visibility.Visible;
                 }
             }
             MeasurementWorkbook.Result current=null;
@@ -181,7 +182,7 @@ namespace PCManager {
             double? activeStart=null,activeEnd=null,lastSweepStart=null,lastSweepEnd=null;
             PlotData.Frame lastSweep=null;
             List<PlotData.Request> lastSweepRequests=null;
-            bool showPulse=false, loadingControls=false;
+            bool showPulse=false,showDelta=false,loadingControls=false;
             CancellationTokenSource preparing=null,importing=null,savingPng=null;
             var lifetime=new CancellationTokenSource();
             var traceCache=new PlotData.SweepCache();
@@ -247,7 +248,7 @@ namespace PCManager {
                 if(!export.IsEnabled)return;
                 var picker=new Microsoft.Win32.SaveFileDialog{Title="Ölçüm grafiğini kaydet",
                     Filter="PNG görüntüsü (*.png)|*.png",DefaultExt=".png",AddExtension=true,OverwritePrompt=true,
-                    FileName=showPulse?"PC-Manager-Darbe-Olcumleri.png":"PC-Manager-PA-Grafigi.png"};
+                    FileName=showPulse?"PC-Manager-Darbe-Olcumleri.png":showDelta?"PC-Manager-PA-Farki.png":"PC-Manager-PA-Grafigi.png"};
                 try{if(picker.ShowDialog(this)!=true)return;}
                 catch(SystemException){
                     exportNotice.Error("Dosya kaydetme penceresi açılamadı.");
@@ -272,7 +273,9 @@ namespace PCManager {
                 double? f=frequencyPicker.Selected;
                 var start=activeStart;var end=activeEnd;bool hasRange=start.HasValue||end.HasValue;
                 var workbook=current;
-                var pulseMode=showPulse;
+                var pulseMode=showPulse;var deltaMode=showDelta;
+                var paTitle=deltaMode?"PA 1 − PA 2":"PA karşılaştırması";
+                var paAxis=deltaMode?"Genlik farkı (dB)":"Genlik";
                 settingCard.Update(workbook,chosen.Select(x=>x.x.Item2).ToList(),f);
                 var first=new List<PlotData.Request>();
                 var second=new List<PlotData.Request>();
@@ -281,25 +284,29 @@ namespace PCManager {
                     if(pulseMode){
                         first.Add(new PlotData.Request(g,n,Channel.PulseWidth));
                         second.Add(new PlotData.Request(g,n,Channel.PRI));
+                    }else if(deltaMode){
+                        first.Add(new PlotData.Request(g,n,Channel.Difference));
                     }else{
                         if(pa1.IsChecked==true)first.Add(new PlotData.Request(g,n,Channel.PA1));
                         if(pa2.IsChecked==true)first.Add(new PlotData.Request(g,n,Channel.PA2));
                     }
                 }
                 var hint=workbook==null?"Grafiği görmek için bir Excel dosyası aç.":chosen.Count==0?
-                    "En az bir dinamik alan seç.":hasRange?"Bu aralıkta çizilebilir ölçüm yok.":"Seçili ölçümlerde çizilebilir değer yok.";
-                StyleAreaKeys(pulseMode);
+                    "En az bir dinamik alan seç.":hasRange?"Bu aralıkta çizilebilir ölçüm yok.":deltaMode?"Bu seçimde PA 1 ve PA 2 birlikte ölçülmemiş.":"Seçili ölçümlerde çizilebilir değer yok.";
+                StyleAreaKeys(pulseMode,deltaMode);
                 pa.Visibility=pulseMode?Visibility.Collapsed:Visibility.Visible;
                 pulse.Visibility=pulseMode?Visibility.Visible:Visibility.Collapsed;
-                paView.IsEnabled=pulseView.IsEnabled=workbook!=null;
-                paView.Tag=!pulseMode&&workbook!=null?"primary":null;
+                paView.IsEnabled=deltaView.IsEnabled=pulseView.IsEnabled=workbook!=null;
+                paView.Tag=!pulseMode&&!deltaMode&&workbook!=null?"primary":null;
+                deltaView.Tag=deltaMode&&workbook!=null?"primary":null;
                 pulseView.Tag=pulseMode&&workbook!=null?"primary":null;
-                channels.Visibility=pulseMode?Visibility.Collapsed:Visibility.Visible;
+                channels.Visibility=pulseMode||deltaMode?Visibility.Collapsed:Visibility.Visible;
                 actions.Visibility=footer.Visibility=workbook!=null?Visibility.Visible:Visibility.Collapsed;
                 if(workbook==null){ShowFilters(false);ShowSettings(false);}
                 filterToggle.ToolTip=chosen.Count+"/"+items.Count+" dinamik alan seçili · PA çizgileri ve MHz aralığı";
                 allAreas.IsEnabled=chosen.Count<items.Count;
-                System.Windows.Automation.AutomationProperties.SetItemStatus(paView,!pulseMode?"Seçili":"");
+                System.Windows.Automation.AutomationProperties.SetItemStatus(paView,!pulseMode&&!deltaMode?"Seçili":"");
+                System.Windows.Automation.AutomationProperties.SetItemStatus(deltaView,deltaMode?"Seçili":"");
                 System.Windows.Automation.AutomationProperties.SetItemStatus(pulseView,pulseMode?"Seçili":"");
                 string rangeText=!hasRange?"":start.HasValue&&end.HasValue?
                     start.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR"))+"–"+end.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR"))+" MHz":
@@ -334,7 +341,7 @@ namespace PCManager {
                     if(pulseMode){
                         width.Set("Pulse Width",workbook?.PulseWidthLabel??"Pulse Width",main,f,hint);
                         pri.Set("PRI",workbook?.PRILabel??"PRI",extra??new PlotData.Frame(),f,hint);
-                    }else pa.Set("PA karşılaştırması","Genlik",main,f,first.Count==0&&chosen.Count>0?"PA 1 veya PA 2’yi seç.":hint);
+                    }else pa.Set(paTitle,paAxis,main,f,first.Count==0&&chosen.Count>0?"PA 1 veya PA 2’yi seç.":hint);
                     exportReady=main.Series.Count>0||(extra!=null&&extra.Series.Count>0);
                     SetZoom(null,null);
                     UpdateExportButton();
@@ -349,7 +356,7 @@ namespace PCManager {
                         if(pulseMode){
                             width.Set("Pulse Width",workbook?.PulseWidthLabel??"Pulse Width",failed,f,"Grafik hazırlanamadı.");
                             pri.Set("PRI",workbook?.PRILabel??"PRI",failed,f,"Grafik hazırlanamadı.");
-                        }else pa.Set("PA karşılaştırması","Genlik",failed,f,"Grafik hazırlanamadı.");
+                        }else pa.Set(paTitle,paAxis,failed,f,"Grafik hazırlanamadı.");
                         StartupReport.Record("measurement-frame",ex);
                         graphStatus.Error("Grafik hazırlanamadı. Filtreyi değiştirip yeniden dene.");
                     }
@@ -397,10 +404,19 @@ namespace PCManager {
             KeyEventHandler rangeKey=(s,e)=>{if(e.Key==Key.Enter){e.Handled=true;ApplyRange();}};
             rangeStart.PreviewKeyDown+=rangeKey;rangeEnd.PreviewKeyDown+=rangeKey;
             frequencyPicker.Changed+=Refresh;
-            paView.Click+=(s,e)=>{if(showPulse){showPulse=false;Refresh();}};
-            pulseView.Click+=(s,e)=>{if(!showPulse){lastSweep=null;lastSweepRequests=null;showPulse=true;Refresh();}};
+            void SwitchGraph(bool pulseMode,bool deltaMode){
+                if(showPulse==pulseMode&&showDelta==deltaMode)return;
+                showPulse=pulseMode;showDelta=deltaMode;
+                if(pulseMode){lastSweep=null;lastSweepRequests=null;}
+                else pa.Set(deltaMode?"PA 1 − PA 2":"PA karşılaştırması",deltaMode?"Genlik farkı (dB)":"Genlik",
+                    new PlotData.Frame(),frequencyPicker.Selected,"Grafik hazırlanıyor…");
+                Refresh();
+            }
+            paView.Click+=(s,e)=>SwitchGraph(false,false);
+            deltaView.Click+=(s,e)=>SwitchGraph(false,true);
+            pulseView.Click+=(s,e)=>SwitchGraph(true,false);
             theme.SelectionChanged+=(s,e)=>{
-                StyleAreaKeys(showPulse);
+                StyleAreaKeys(showPulse,showDelta);
                 foreach(var chart in new[]{pa,width,pri})chart.RefreshAppearance();
             };
             pa1.Checked+= (s,e)=>Refresh();pa1.Unchecked+=(s,e)=>Refresh();
@@ -438,7 +454,7 @@ namespace PCManager {
                     var result=imported.Item1;
                     if(closing)return;
                     committing=true;loadingControls=true;
-                    current=result; showPulse=false;
+                    current=result; showPulse=showDelta=false;
                     workbookFrequencies=imported.Item2;activeStart=activeEnd=null;
                     rangeStart.Clear();rangeEnd.Clear();rangeNotice.Text="";UpdateRangeButton();
                     preparing?.Cancel();traceCache.Clear();lastSweep=null;lastSweepRequests=null;pa.ForgetSweep();
@@ -468,7 +484,7 @@ namespace PCManager {
                     if(closing)return;
                     if(committing){
                         loadingControls=true;
-                        current=null;showPulse=false;areas.Children.Clear();items.Clear();areaKeys.Clear();fileLabel.Text="Henüz dosya açılmadı";fileLabel.ToolTip=null;
+                        current=null;showPulse=showDelta=false;areas.Children.Clear();items.Clear();areaKeys.Clear();fileLabel.Text="Henüz dosya açılmadı";fileLabel.ToolTip=null;
                         workbookFrequencies=Array.Empty<int>();activeStart=activeEnd=null;
                         rangeStart.Clear();rangeEnd.Clear();rangeNotice.Text="";UpdateRangeButton();
                         frequencyPicker.Reset(workbookFrequencies,null);
@@ -743,6 +759,13 @@ namespace PCManager {
                 for(double tick=Math.Ceiling(from/xstep)*xstep;tick<=to;tick+=xstep)
                     if(tick>first&&tick<last&&X(tick)-X(first)>=37&&X(last)-X(tick)>=37)Tick(tick);
                 if(last>first&&X(last)-X(first)>=36)Tick(last);
+            }
+            if(data.HasDifference){
+                double zero=Y(0);
+                dc.DrawLine(new Pen(muted,1){DashStyle=DashStyles.Dash},
+                    new System.Windows.Point(plot.Left,zero),new System.Windows.Point(plot.Right,zero));
+                var label=Format("0 dB",muted,11);
+                dc.DrawText(label,new System.Windows.Point(plot.Right-label.Width-3,zero-label.Height-2));
             }
             dc.DrawLine(new Pen(muted,1),plot.BottomLeft,plot.BottomRight);
             dc.DrawLine(new Pen(muted,1),plot.TopLeft,plot.BottomLeft);

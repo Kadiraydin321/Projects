@@ -137,9 +137,40 @@ static class Program {
             "the overview never joins across a missing measurement run");
         Console.WriteLine("PASS connected preview keeps real variations, bounded geometry and gaps.");
     }
+    static void VerifyPaDifference(){
+        var a=new MeasurementWorkbook.Group{Name="A"};
+        var b=new MeasurementWorkbook.Group{Name="B"};
+        void Add(MeasurementWorkbook.Group g,int mhz,double pa1,double pa2)=>
+            g.Points.Add(new MeasurementWorkbook.Point{Frequency=mhz,PA1=pa1,PA2=pa2});
+        Add(a,1000,-20,-21);Add(a,1000,double.NaN,-20);Add(a,1000,-23,-21);
+        Add(a,1025,-20,-20);Add(a,1025,-21,-22);Add(a,1025,-25,-22);
+        Add(b,1000,-16,-20);Add(b,1025,-17,-20);
+        var req=new MeasurementPlotData.Request(a,0,MeasurementPlotData.Channel.Difference);
+        var two=new MeasurementPlotData.Request(b,1,MeasurementPlotData.Channel.Difference);
+        var f=MeasurementPlotData.Prepare(new[]{req,two},true,null,default);
+        Check(f.HasDifference&&!f.HasPA1&&!f.HasPA2&&!f.HasEstimates&&f.Series.Count==2,
+            "difference is independent of the individual channels and retains area groups");
+        var sweep=f.Series[0].Sweep;
+        Check(sweep.Blocks[1000].Raw.SequenceEqual(new[]{1.0,-2.0})&&
+            sweep.Blocks[1025].Raw.SequenceEqual(new[]{0.0,1.0,-3.0})&&
+            f.Series[1].Sweep.Blocks[1000].Raw.Single()==4,"signed PA1 minus PA2 from the same row");
+        Check(sweep.Tracks.Select(t=>t[0].Repeat).OrderBy(x=>x).SequenceEqual(new[]{1,3}),
+            "an unpaired reading breaks only its own lane without shifting or filling rows");
+        f=MeasurementPlotData.Prepare(new[]{req},true,1000,default);
+        Check(f.Series.Count==1&&f.Series[0].Sweep==null&&f.From==1&&f.To==3&&
+            double.IsNaN(req.Read(a.Points[1])),"single frequency keeps the gap in source order");
+        f=MeasurementPlotData.Prepare(new[]{two},true,null,default,1025,1025);
+        Check(f.Series.Single().Sweep.Blocks.Single().Key==1025&&f.Low<0&&f.High>3,
+            "inclusive range and visible zero even if all differences are positive");
+        Add(a,1050,-20,double.NaN);
+        f=MeasurementPlotData.Prepare(new[]{req},true,1050,default);
+        Check(f.Series.Count==0,"unpaired selections do not produce a plot");
+        Console.WriteLine("PASS PA1 − PA2: signed same-row pairs, gaps, independent areas, MHz filtering and zero line");
+    }
     static void Main(){
         CheckConnectedPreview();
         VerifySweepCache();
+        VerifyPaDifference();
         LargeWorkbook();
         var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".xlsx");
         try{
