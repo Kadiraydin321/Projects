@@ -172,7 +172,7 @@ namespace PCManager {
                     reading=new CancellationTokenSource();
                     var token=reading.Token;
                     open.IsEnabled=range.IsEnabled=false;status.Text="Dosya okunuyor…";
-                    var loaded=await Task.Run(()=>{
+                    var loaded=await graphWork.Run(()=>{
                         var parsed=TouchstoneReader.Read(path,token);
                         var table=new TouchstoneGridRow[parsed.Points.Count];
                         for(int i=0;i<table.Length;i++){

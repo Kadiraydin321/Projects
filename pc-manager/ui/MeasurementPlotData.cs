@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace PCManager {
@@ -47,21 +46,36 @@ namespace PCManager {
             bound=value;return true;
         }
         internal sealed class Overlay {
-            internal readonly MeasurementWorkbook.FrequencyTrace Trace;
+            internal readonly int Expected;
             internal readonly SortedDictionary<double,MeasurementWorkbook.FrequencyTrace.Block> Blocks;
             internal readonly MeasurementWorkbook.FrequencyTrace.Step[][] Tracks;
             internal readonly int EdgeCount;
             internal readonly MeasurementWorkbook.FrequencyTrace.Block[] Estimates;
-            internal Overlay(MeasurementWorkbook.Group group,Channel channel){
+            internal long EstimatedBytes {get;private set;}
+            internal Overlay(MeasurementWorkbook.Group group,Channel channel,CancellationToken token){
                 var req=new Request(group,0,channel);
-                Trace=MeasurementWorkbook.FrequencyTrace.Build(group,req.Read);
-                Blocks=Trace.Blocks;
-                Tracks=Trace.Steps().GroupBy(s=>s.Repeat).Select(g=>g.ToArray()).ToArray();
-                EdgeCount=Tracks.Sum(t=>t.Length);
-                Estimates=Blocks.Values.Where(b=>b.Estimate.HasValue).ToArray();
+                var trace=MeasurementWorkbook.FrequencyTrace.Build(group,req.Read,token);
+                Expected=trace.Expected;Blocks=trace.Blocks;
+                var bins=new Dictionary<int,List<MeasurementWorkbook.FrequencyTrace.Step>>();
+                foreach(var edge in trace.Steps(token)){
+                    if(!bins.TryGetValue(edge.Repeat,out var bin))bins.Add(edge.Repeat,bin=new List<MeasurementWorkbook.FrequencyTrace.Step>());
+                    bin.Add(edge);EdgeCount++;
+                }
+                Tracks=new MeasurementWorkbook.FrequencyTrace.Step[bins.Count][];
+                int slot=0;
+                foreach(var bin in bins.Values){token.ThrowIfCancellationRequested();Tracks[slot++]=bin.ToArray();}
+                var estimated=new List<MeasurementWorkbook.FrequencyTrace.Block>();
+                long size=1024L+64L*EdgeCount+64L*Tracks.Length;
+                foreach(var block in Blocks.Values){
+                    token.ThrowIfCancellationRequested();
+                    size+=256L+8L*(block.Raw.Capacity+block.Samples.Capacity);
+                    if(block.Estimate.HasValue)estimated.Add(block);
+                }
+                Estimates=estimated.ToArray();
+                EstimatedBytes=size+8L*Estimates.Length;
             }
             Overlay(Overlay source,double? start,double? end,CancellationToken token){
-                Trace=source.Trace;
+                Expected=source.Expected;
                 Blocks=new SortedDictionary<double,MeasurementWorkbook.FrequencyTrace.Block>();
                 foreach(var entry in source.Blocks){
                     token.ThrowIfCancellationRequested();
@@ -95,16 +109,53 @@ namespace PCManager {
             internal Overlay Restrict(double? start,double? end,CancellationToken token)=>
                 start.HasValue||end.HasValue?new Overlay(this,start,end,token):this;
         }
-        sealed class Pair {
-            internal readonly Lazy<Overlay> PA1,PA2;
-            internal Pair(MeasurementWorkbook.Group group){
-                PA1=new Lazy<Overlay>(()=>new Overlay(group,Channel.PA1),true);
-                PA2=new Lazy<Overlay>(()=>new Overlay(group,Channel.PA2),true);
+        // Extra reusable traces only; the active drawing and source workbook
+        // are separate. A restricted frame keeps just its own blocks and edges.
+        internal sealed class SweepCache {
+            sealed class Entry {
+                internal MeasurementWorkbook.Group Group;
+                internal Channel Channel;
+                internal Overlay Value;
+            }
+            readonly LinkedList<Entry> recent=new LinkedList<Entry>();
+            readonly object sync=new object();
+            readonly int maxItems;
+            readonly long maxBytes;
+            long bytes,generation;
+            internal SweepCache(int maxItems=8,long? maxBytes=null){
+                this.maxItems=Math.Max(0,maxItems);
+                this.maxBytes=Math.Max(0,maxBytes??(Environment.Is64BitProcess?48L:24L)*1024*1024);
+            }
+            internal int Count {get{lock(sync)return recent.Count;}}
+            internal long Bytes {get{lock(sync)return bytes;}}
+            internal void Clear(){lock(sync){recent.Clear();bytes=0;generation++;}}
+            Overlay Locate(MeasurementWorkbook.Group group,Channel channel){
+                for(var n=recent.First;n!=null;n=n.Next)if(ReferenceEquals(n.Value.Group,group)&&n.Value.Channel==channel){
+                    recent.Remove(n);recent.AddFirst(n);return n.Value.Value;
+                }
+                return null;
+            }
+            internal Overlay Get(MeasurementWorkbook.Group group,Channel channel,CancellationToken token){
+                token.ThrowIfCancellationRequested();
+                long stamp;
+                lock(sync){var found=Locate(group,channel);if(found!=null)return found;stamp=generation;}
+                var value=new Overlay(group,channel,token);
+                token.ThrowIfCancellationRequested();
+                if(maxItems==0||value.EstimatedBytes>maxBytes)return value;
+                lock(sync){
+                    token.ThrowIfCancellationRequested();
+                    if(stamp!=generation)return value;
+                    var found=Locate(group,channel);if(found!=null)return found;
+                    while(recent.Count>=maxItems||bytes+value.EstimatedBytes>maxBytes){
+                        bytes-=recent.Last.Value.Value.EstimatedBytes;recent.RemoveLast();
+                    }
+                    recent.AddFirst(new Entry{Group=group,Channel=channel,Value=value});
+                    bytes+=value.EstimatedBytes;
+                }
+                return value;
             }
         }
-        // Groups are immutable after import. Cache only the two full sweep traces;
-        // opening a different workbook lets the previous groups/cache be collected.
-        static readonly ConditionalWeakTable<MeasurementWorkbook.Group,Pair> Cache=new ConditionalWeakTable<MeasurementWorkbook.Group,Pair>();
+        static readonly SweepCache DefaultCache=new SweepCache();
         internal sealed class Series {
             internal readonly Request Request;
             internal readonly int First,End;
@@ -164,7 +215,7 @@ namespace PCManager {
             return result;
         }
         internal static Frame Prepare(IEnumerable<Request> requests,bool amplitude,double? frequency,CancellationToken ct,
-            double? start=null,double? end=null){
+            double? start=null,double? end=null,SweepCache cache=null){
             var frame=new Frame{RangeActive=start.HasValue||end.HasValue};
             double fmin=double.PositiveInfinity,fmax=double.NegativeInfinity,min=fmin,max=fmax;
             foreach(var req in requests){
@@ -187,8 +238,7 @@ namespace PCManager {
                 if(amplitude&&!frequency.HasValue){
                     // An otherwise empty bounded view can still contain a marked
                     // estimate (e.g. a 1025 MHz hole between 1000 and 1050 MHz).
-                    var pair=Cache.GetValue(req.Group,g=>new Pair(g));
-                    sweep=(req.Kind==Channel.PA1?pair.PA1:pair.PA2).Value.Restrict(start,end,ct);
+                    sweep=(cache??DefaultCache).Get(req.Group,req.Kind,ct).Restrict(start,end,ct);
                     foreach(var block in sweep.Estimates){
                         any=true;
                         double estimate=block.Estimate.Value;

@@ -294,8 +294,10 @@ namespace PCManager {
                 internal double Frequency;
                 internal readonly List<double> Raw=new List<double>();
                 internal double Minimum=double.PositiveInfinity,Maximum=double.NegativeInfinity;
+                double sum;
+                internal double Mean=>sum/Raw.Count;
                 internal void AddReading(double value){
-                    Raw.Add(value);Minimum=Math.Min(Minimum,value);Maximum=Math.Max(Maximum,value);
+                    Raw.Add(value);sum+=value;Minimum=Math.Min(Minimum,value);Maximum=Math.Max(Maximum,value);
                 }
                 // Keep blank cells in the sequence. Otherwise the next measured
                 // value could be paired with the preceding repeat by mistake.
@@ -318,9 +320,10 @@ namespace PCManager {
             }
             internal readonly SortedDictionary<double,Block> Blocks=new SortedDictionary<double,Block>();
             internal int Expected {get;private set;}
-            internal static FrequencyTrace Build(Group area,Func<Point,double> value){
-                var trace=new FrequencyTrace();
-                foreach(var point in area.Points){ // already sorted by nominal frequency, then Excel row
+            internal static FrequencyTrace Build(Group area,Func<Point,double> value,CancellationToken token=default(CancellationToken)){
+                var trace=new FrequencyTrace();int checkedRows=0;
+                foreach(var point in area.Points){ // ordered by MHz, then Excel row
+                    if((checkedRows++&255)==0)token.ThrowIfCancellationRequested();
                     if(!trace.Blocks.TryGetValue(point.Frequency,out var block))
                         trace.Blocks.Add(point.Frequency,block=new Block{Frequency=point.Frequency});
                     block.SourceRows++;
@@ -328,38 +331,49 @@ namespace PCManager {
                     block.Samples.Add(measured);
                     if(!double.IsNaN(measured))block.AddReading(measured);
                 }
-                var typical=trace.Blocks.Values.GroupBy(b=>b.SourceRows)
-                    .OrderByDescending(g=>g.Count()).ThenBy(g=>g.Key).FirstOrDefault();
-                trace.Expected=typical?.Key??0;
+                var histogram=new Dictionary<int,int>();
+                var measuredBlocks=new List<Block>();
+                int typicalCount=0;
+                foreach(var block in trace.Blocks.Values){
+                    token.ThrowIfCancellationRequested();
+                    histogram.TryGetValue(block.SourceRows,out int n);histogram[block.SourceRows]=++n;
+                    if(n>typicalCount||n==typicalCount&&block.SourceRows<trace.Expected){
+                        typicalCount=n;trace.Expected=block.SourceRows;
+                    }
+                    if(block.Raw.Count>0)measuredBlocks.Add(block);
+                }
                 // A frequency with no values can be estimated only when both
                 // immediate neighbors on the 25 MHz grid have real measurements.
-                var measuredBlocks=trace.Blocks.Values.Where(b=>b.Raw.Count>0).ToArray();
-                for(int i=1;i<measuredBlocks.Length;i++){
+                for(int i=1;i<measuredBlocks.Count;i++){
+                    token.ThrowIfCancellationRequested();
                     var before=measuredBlocks[i-1];var after=measuredBlocks[i];
                     if(after.Frequency-before.Frequency!=50)continue;
                     double gap=before.Frequency+25;
                     if(!trace.Blocks.TryGetValue(gap,out var block))
                         trace.Blocks.Add(gap,block=new Block{Frequency=gap});
-                    block.Estimate=before.Raw.Average()/2+after.Raw.Average()/2;
+                    block.Estimate=before.Mean/2+after.Mean/2;
                     block.EstimatedCount=Math.Max(trace.Expected,block.SourceRows);
                 }
                 foreach(var block in trace.Blocks.Values){
+                    token.ThrowIfCancellationRequested();
                     if(block.Raw.Count==0)continue;
                     block.ExtraCount=Math.Max(0,block.Raw.Count-trace.Expected);
                     int missing=Math.Max(trace.Expected,block.SourceRows)-block.Raw.Count;
                     if(missing<=0)continue;
-                    block.Estimate=block.Raw.Average();
+                    block.Estimate=block.Mean;
                     block.EstimatedCount=missing;
                 }
                 return trace;
             }
-            internal IEnumerable<Step> Steps(){
+            internal IEnumerable<Step> Steps(CancellationToken token=default(CancellationToken)){
                 Block left=null;
                 foreach(var right in Blocks.Values){
+                    token.ThrowIfCancellationRequested();
                     if(left!=null){
                         int count=Math.Min(left.Count(Expected),right.Count(Expected));
                         int realSlots=Math.Max(left.Samples.Count,right.Samples.Count);
                         for(int i=0;i<count;i++){
+                            if((i&255)==0)token.ThrowIfCancellationRequested();
                             if(left.TryValue(i,Expected,out var a,out var aEstimated)&&right.TryValue(i,Expected,out var b,out var bEstimated)){
                                 yield return new Step{Repeat=i+1,LeftFrequency=left.Frequency,RightFrequency=right.Frequency,
                                     StartValue=a,EndValue=b,StartEstimated=aEstimated,EndEstimated=bEstimated};

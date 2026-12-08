@@ -16,6 +16,7 @@ using Channel=PCManager.MeasurementPlotData.Channel;
 
 namespace PCManager {
     sealed partial class Screen {
+        readonly MeasurementWork graphWork=new MeasurementWork();
         Func<string,Task> measurementImport;
         Func<string,Task<bool>> measurementExport;
         UIElement BuildMeasurement(){
@@ -143,12 +144,14 @@ namespace PCManager {
             var pri=new MeasurementChart(()=>Palette);
             Grid.SetColumn(pri,2);pulse.Children.Add(width);pulse.Children.Add(pri);plots.Children.Add(pulse);
             var charts=new[]{pa,width,pri};
+            long revision=0;
             void ZoomButtons(){
                 bool zoomed=charts.Any(c=>c.Zoomed);
                 zoomIn.IsEnabled=charts.Any(c=>c.IsVisible&&c.CanZoom);
                 zoomOut.IsEnabled=zoomReset.IsEnabled=zoomed;
             }
             void SetZoom(double? left,double? right){
+                revision++;
                 foreach(var chart in charts)chart.ZoomWindow(left,right);
                 ZoomButtons();
             }
@@ -168,6 +171,8 @@ namespace PCManager {
             List<PlotData.Request> lastSweepRequests=null;
             bool showPulse=false, loadingControls=false;
             CancellationTokenSource preparing=null,importing=null;
+            var lifetime=new CancellationTokenSource();
+            var traceCache=new PlotData.SweepCache();
             bool exportReady=false,exportBusy=false;
             cancelImport.Click+=(s,e)=>{
                 if(importing==null)return;
@@ -179,15 +184,21 @@ namespace PCManager {
                 // Snapshot the current drawing on the dispatcher, then encode and write off it.
                 bool replace=File.Exists(path);
                 exportBusy=true;UpdateExportButton();
+                long saving=revision;
                 try{
-                    root.UpdateLayout();
-                    var plotsNow=showPulse?new[]{width,pri}:new[]{pa};
-                    var bitmap=MeasurementPng.Capture(plotsNow,Palette.Input);
-                    exportNotice.Text="Grafik kaydediliyor…";
-                    await Task.Run(()=>MeasurementPng.Save(bitmap,path,replace));
-                    if(!closing)exportNotice.Success("Grafik kaydedildi: "+Path.GetFileName(path));
-                    return true;
-                }catch(InvalidOperationException){
+                    using(await graphWork.Enter(lifetime.Token)){
+                        if(closing||importing!=null)return false;
+                        if(saving!=revision){exportNotice.Text="Görünüm değişti. PNG’yi yeniden kaydet.";return false;}
+                        root.UpdateLayout();
+                        var plotsNow=showPulse?new[]{width,pri}:new[]{pa};
+                        var bitmap=MeasurementPng.Capture(plotsNow,Palette.Input);
+                        exportNotice.Text="Grafik kaydediliyor…";
+                        await Task.Run(()=>MeasurementPng.Save(bitmap,path,replace));
+                        if(!closing)exportNotice.Success("Grafik kaydedildi: "+Path.GetFileName(path));
+                        return true;
+                    }
+                }catch(OperationCanceledException){return false;}
+                catch(InvalidOperationException){
                     if(!closing)exportNotice.Error("Grafik görüntüsü alınamadı. Pencereyi büyütüp tekrar dene.");
                     return false;
                 }catch(Exception ex) when(ex is IOException||ex is UnauthorizedAccessException||
@@ -212,10 +223,11 @@ namespace PCManager {
                 VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(12,12,15,0),IsHitTestVisible=false};
             graphStatus.SetResourceReference(TextBlock.BackgroundProperty,"PingSoft");
             Grid.SetRow(graphStatus,1);root.Children.Add(graphStatus);
-            Closed+=(o,e)=>{preparing?.Cancel();importing?.Cancel();};
+            Closed+=(o,e)=>{preparing?.Cancel();importing?.Cancel();lifetime.Cancel();traceCache.Clear();};
             async void Refresh(){
                 if(loadingControls||closing)return;
                 preparing?.Cancel();
+                revision++;
                 exportReady=false;UpdateExportButton();
                 if(!exportBusy)exportNotice.Text="";
                 var work=new CancellationTokenSource();
@@ -277,9 +289,9 @@ namespace PCManager {
                     if(reuse)main=lastSweep;
                     else if(working){
                         await Task.Delay(25,work.Token); // coalesce rapid filter changes
-                        var result=await Task.Run(()=>Tuple.Create(
-                            PlotData.Prepare(first,!pulseMode,f,work.Token,start,end),
-                            pulseMode?PlotData.Prepare(second,false,f,work.Token,start,end):null),work.Token);
+                        var result=await graphWork.Run(()=>Tuple.Create(
+                            PlotData.Prepare(first,!pulseMode,f,work.Token,start,end,traceCache),
+                            pulseMode?PlotData.Prepare(second,false,f,work.Token,start,end,traceCache):null),work.Token);
                         main=result.Item1;extra=result.Item2;
                     }else main=new PlotData.Frame();
                     if(closing||work.IsCancellationRequested||preparing!=work)return;
@@ -351,7 +363,7 @@ namespace PCManager {
             rangeStart.PreviewKeyDown+=rangeKey;rangeEnd.PreviewKeyDown+=rangeKey;
             frequencyPicker.Changed+=Refresh;
             paView.Click+=(s,e)=>{if(showPulse){showPulse=false;Refresh();}};
-            pulseView.Click+=(s,e)=>{if(!showPulse){showPulse=true;Refresh();}};
+            pulseView.Click+=(s,e)=>{if(!showPulse){lastSweep=null;lastSweepRequests=null;showPulse=true;Refresh();}};
             theme.SelectionChanged+=(s,e)=>{
                 foreach(var item in items.Select((x,i)=>new{x,i}))
                     item.x.Item1.Foreground=MeasurementChart.SeriesBrush(Palette,item.i);
@@ -374,10 +386,11 @@ namespace PCManager {
                 if(!choose.IsEnabled||closing)return;
                 bool committing=false;
                 var import=importing=new CancellationTokenSource();
+                revision++;
                 choose.IsEnabled=false;cancelImport.Visibility=Visibility.Visible;cancelImport.IsEnabled=true;
                 UpdateExportButton();notice.Text="Excel dosyası okunuyor…";
                 try{
-                    var imported=await Task.Run(()=>{
+                    var imported=await graphWork.Run(()=>{
                         var data=MeasurementWorkbook.Read(path,import.Token);
                         var values=new SortedSet<int>();
                         foreach(var g in data.Groups)for(int i=0;i<g.Points.Count;i++){
@@ -394,7 +407,7 @@ namespace PCManager {
                     current=result; showPulse=false;
                     workbookFrequencies=imported.Item2;activeStart=activeEnd=null;
                     rangeStart.Clear();rangeEnd.Clear();rangeNotice.Text="";UpdateRangeButton();
-                    lastSweep=null;lastSweepRequests=null;pa.ForgetSweep();
+                    preparing?.Cancel();traceCache.Clear();lastSweep=null;lastSweepRequests=null;pa.ForgetSweep();
                     foreach(var chart in new[]{pa,width,pri})chart.Set("","",new PlotData.Frame(),null,"Grafik hazırlanıyor…");
                     areas.Children.Clear();items.Clear();
                     foreach(var g in result.Groups){
@@ -517,7 +530,11 @@ namespace PCManager {
                 var pointer=pendingPointer;pendingPointer=null;
                 if(pointer.HasValue)UpdateHover(pointer.Value);
             };
-            Unloaded+=(s,e)=>{ClearHover();ClearScreenCache();};
+            Unloaded+=(s,e)=>{ClearHover();ForgetSweep();frameDrawing=null;};
+            IsVisibleChanged+=(s,e)=>{
+                if(!IsVisible){ClearHover();ForgetSweep();frameDrawing=null;}
+                else InvalidateVisual();
+            };
             AddVisualChild(crosshair);
         }
         internal static Brush SeriesBrush(ThemePalette p,int index)=>BrushOf((p.Id=="dark"?DarkColors:LightColors)[index%LightColors.Length]);
@@ -802,7 +819,7 @@ namespace PCManager {
                 }
             }
             real.Freeze();estimated.Freeze();
-            var width=s.Sweep.Trace.Expected<=8?1.65:1.0;
+            var width=s.Sweep.Expected<=8?1.65:1.0;
             dc.DrawGeometry(null,new Pen(brush,width){DashStyle=s.Request.Dashed?DashStyles.Dash:DashStyles.Solid},real);
             if(!estimated.IsEmpty())dc.DrawGeometry(null,new Pen(EstimateBrush,1.15){DashStyle=DashStyles.Dot},estimated);
             // Keep individual real endpoints readable, including unpaired extra repeats.

@@ -124,7 +124,7 @@ namespace PCManager {
                 var active=reading=new CancellationTokenSource();
                 open.IsEnabled=direction.IsEnabled=range.IsEnabled=false;status.Text="Ölçüm dosyası okunuyor…";
                 try{
-                    var loaded=await Task.Run(()=>CableLossInput.Read(path,active.Token),active.Token);
+                    var loaded=await graphWork.Run(()=>CableLossInput.Read(path,active.Token),active.Token);
                     if(closing)return;
                     loadedFile=loaded;loadedName=Path.GetFileName(path);range.Reset();
                     settingDirection=true;

@@ -853,6 +853,13 @@ internal static class Program {
         pa2.IsChecked=true;
         WaitFor(screen.Dispatcher,()=>Series(chart).Count==2&&drawing.GetValue(chart)!=null,"Restoring PA 2");
         Expect(!ReferenceEquals(firstFrame,Data(chart)),"Changed channel filters should not reuse the wrong prepared frame.");
+        // A rapid filter burst must render the last selection, not an obsolete frame.
+        for(int i=0;i<40;i++)pa2.IsChecked=i%2==0;
+        pa2.IsChecked=true;
+        WaitFor(screen.Dispatcher,()=>Series(chart).Count==2&&drawing.GetValue(chart)!=null,"latest PA filter after burst");
+        Thread.Sleep(100);Pump(screen.Dispatcher);
+        Expect(Series(chart).Count==2,"An obsolete PA result replaced the latest filter.");
+        Console.WriteLine("PASS rapid filter replacement leaves the latest PA frame visible.");
         Console.WriteLine("PASS native PA benchmark {0} rows: import {1} ms; first sweep {2} ms; warm sweeps {3} ms",
             repeats*frequencies,imported,timings[0],string.Join(", ",timings.Skip(1)));
         VerifyMeasurementRange(screen,page,chart);

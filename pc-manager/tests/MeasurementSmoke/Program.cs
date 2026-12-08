@@ -91,7 +91,32 @@ static class Program {
             Console.WriteLine("PASS large XML and cancellation.");
         }finally{File.Delete(path);}
     }
+    static void VerifySweepCache(){
+        var cache=new MeasurementPlotData.SweepCache(2,1024*1024);
+        var groups=new[]{"a","b","c"}.Select(name=>new MeasurementWorkbook.Group{Name=name}).ToArray();
+        foreach(var group in groups)for(int i=0;i<5;i++)group.Points.Add(new MeasurementWorkbook.Point{Frequency=1000+25*i,PA1=i});
+        var k=MeasurementPlotData.Channel.PA1;
+        var a=cache.Get(groups[0],k,default);
+        var b=cache.Get(groups[1],k,default);
+        Check(ReferenceEquals(a,cache.Get(groups[0],k,default)),"hot trace returns the same object");
+        cache.Get(groups[2],k,default);
+        Check(cache.Count==2&&cache.Bytes<=1024*1024&&ReferenceEquals(a,cache.Get(groups[0],k,default))&&
+            !ReferenceEquals(b,cache.Get(groups[1],k,default)),"least recently used trace is evicted");
+        var tiny=new MeasurementPlotData.SweepCache(8,24);
+        Check(tiny.Get(groups[0],k,default).Blocks.Count==5&&tiny.Count==0&&tiny.Bytes==0,"a trace that exceeds the cache budget is still usable but not retained");
+        cache.Clear();
+        Check(cache.Count==0&&cache.Bytes==0&&!ReferenceEquals(a,cache.Get(groups[0],k,default)),"new workbook clears cache");
+        using(var cts=new System.Threading.CancellationTokenSource()){
+            int n=0;
+            try{
+                MeasurementWorkbook.FrequencyTrace.Build(groups[0],p=>{if(++n==2)cts.Cancel();return p.PA1;},cts.Token);
+                throw new Exception("canceled trace work did not stop");
+            }catch(OperationCanceledException){}
+        }
+        Console.WriteLine("PASS bounded sweep cache, eviction and canceled trace preparation.");
+    }
     static void Main(){
+        VerifySweepCache();
         LargeWorkbook();
         var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".xlsx");
         try{
@@ -227,7 +252,7 @@ static class Program {
                 var oldTrack=freq.Steps().GroupBy(t=>t.Repeat).SelectMany(t=>t);
                 var newTrack=sweep.Series[0].Sweep.Tracks.SelectMany(t=>t);
                 Check(oldTrack.SequenceEqual(newTrack),"cached sweep keeps the original segments, repeat order and estimates");
-                Check(sweep.Series[0].Sweep.Trace.Blocks[1050].Raw.Count==121&&sweep.HasEstimates&&sweep.HasPA1&&sweep.HasPA2,
+                Check(sweep.Series[0].Sweep.Blocks[1050].Raw.Count==121&&sweep.HasEstimates&&sweep.HasPA1&&sweep.HasPA2,
                     "both PA series and unmatched measurements survive preparation");
                 var filtered=MeasurementPlotData.Prepare(requests,true,1025,cancelled.Token);
                 Check(filtered.Series[0].Sweep==null&&filtered.Series[0].First==120&&filtered.Series[0].End==239&&filtered.From==1&&filtered.To==119,
