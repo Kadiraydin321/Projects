@@ -507,8 +507,8 @@ namespace PCManager {
         bool overlay=>series.Count>0&&series[0].Sweep!=null;
         readonly DispatcherTimer hoverClock;
         System.Windows.Point? pendingPointer;
-        DrawingGroup screenSource;
-        BitmapSource screenBitmap;
+        DrawingGroup screenSource,cachedSweepSource;
+        BitmapSource screenBitmap,cachedSweepBitmap;
         internal MeasurementChart(Func<ThemePalette> palette){
             this.palette=palette;ClipToBounds=true;
             hoverClock=new DispatcherTimer(DispatcherPriority.Background,Dispatcher){Interval=TimeSpan.FromMilliseconds(24)};
@@ -517,7 +517,7 @@ namespace PCManager {
                 var pointer=pendingPointer;pendingPointer=null;
                 if(pointer.HasValue)UpdateHover(pointer.Value);
             };
-            Unloaded+=(s,e)=>{ClearHover();screenSource=null;screenBitmap=null;};
+            Unloaded+=(s,e)=>{ClearHover();ClearScreenCache();};
             AddVisualChild(crosshair);
         }
         internal static Brush SeriesBrush(ThemePalette p,int index)=>BrushOf((p.Id=="dark"?DarkColors:LightColors)[index%LightColors.Length]);
@@ -526,7 +526,8 @@ namespace PCManager {
             if(index!=0||crosshair==null)throw new ArgumentOutOfRangeException(nameof(index));
             return crosshair;
         }
-        internal void ForgetSweep(){sweepDrawing=previousSweepDrawing=null;sweepData=null;screenSource=null;screenBitmap=null;}
+        void ClearScreenCache(){screenSource=cachedSweepSource=null;screenBitmap=cachedSweepBitmap=null;}
+        internal void ForgetSweep(){sweepDrawing=previousSweepDrawing=null;sweepData=null;ClearScreenCache();}
         internal void RefreshAppearance(){ClearHover();ForgetSweep();frameDrawing=null;InvalidateVisual();}
         internal void Set(string title,string axisTitle,PlotData.Frame frame,double? frequency,string hint){
             ClearHover();
@@ -548,6 +549,9 @@ namespace PCManager {
         protected override void OnRender(DrawingContext dc){
             var vector=SnapshotDrawing();
             if(ViewCost()<7000||plot.IsEmpty){screenSource=null;screenBitmap=null;dc.DrawDrawing(vector);return;}
+            if(!ReferenceEquals(vector,screenSource)&&ReferenceEquals(vector,cachedSweepSource)){
+                screenSource=vector;screenBitmap=cachedSweepBitmap;
+            }
             if(!ReferenceEquals(vector,screenSource)){
                 screenSource=vector;screenBitmap=null;
                 var dpi=VisualTreeHelper.GetDpi(this);
@@ -559,6 +563,7 @@ namespace PCManager {
                     using(var c=visual.RenderOpen())c.DrawDrawing(vector);
                     var bitmap=new RenderTargetBitmap(w,h,96*sx,96*sy,PixelFormats.Pbgra32);
                     bitmap.Render(visual);bitmap.Freeze();screenBitmap=bitmap;
+                    if(overlay&&!Zoomed){cachedSweepSource=vector;cachedSweepBitmap=bitmap;}
                 }catch(System.Runtime.InteropServices.COMException){
                     // Some remote/virtual displays cannot allocate an offscreen frame.
                     // The vector drawing is already bounded in the dense view.

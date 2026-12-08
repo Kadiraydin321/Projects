@@ -756,7 +756,8 @@ internal static class Program {
         chart.Height=Math.Max(176,chart.ActualHeight);
         Pump(screen.Dispatcher);
         var timings=new List<long>();
-        object firstFrame=null,firstDrawing=null;
+        object firstFrame=null,firstDrawing=null,firstBitmap=null;
+        var bitmapField=RequiredField(chart.GetType(),"screenBitmap");
         for(int trial=0;trial<4;trial++){
             object prior=Data(chart);
             clock.Restart();
@@ -768,8 +769,9 @@ internal static class Program {
             timings.Add(clock.ElapsedMilliseconds);
             var bounds=(Rect)plot.GetValue(chart);
             Expect(!bounds.IsEmpty,"Benchmark needs the measured plot, not only the chart background: "+chart.RenderSize);
-            if(trial==0){firstFrame=Data(chart);firstDrawing=drawing.GetValue(chart);}
-            else Expect(ReferenceEquals(firstFrame,Data(chart))&&ReferenceEquals(firstDrawing,drawing.GetValue(chart)),
+            if(trial==0){firstFrame=Data(chart);firstDrawing=drawing.GetValue(chart);firstBitmap=bitmapField.GetValue(chart);}
+            else Expect(ReferenceEquals(firstFrame,Data(chart))&&ReferenceEquals(firstDrawing,drawing.GetValue(chart))&&
+                firstBitmap!=null&&ReferenceEquals(firstBitmap,bitmapField.GetValue(chart)),
                 "Repeated full sweep reuse: frame="+ReferenceEquals(firstFrame,Data(chart))+
                 ", drawing="+ReferenceEquals(firstDrawing,drawing.GetValue(chart))+", viewport="+chart.RenderSize);
             foreach(var series in Series(chart)){
