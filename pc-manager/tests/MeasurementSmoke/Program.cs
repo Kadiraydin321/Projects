@@ -150,6 +150,9 @@ static class Program {
         var f=MeasurementPlotData.Prepare(new[]{req,two},true,null,default);
         Check(f.HasDifference&&!f.HasPA1&&!f.HasPA2&&!f.HasEstimates&&f.Series.Count==2,
             "difference is independent of the individual channels and retains area groups");
+        Check(f.DifferenceMax?.Value==4&&f.DifferenceMax?.Frequency==1000&&
+            f.DifferenceMin?.Value==-3&&f.DifferenceMin?.Frequency==1025,
+            "extrema use signed readings and actual nominal frequency across selected groups");
         var sweep=f.Series[0].Sweep;
         Check(sweep.Blocks[1000].Raw.SequenceEqual(new[]{1.0,-2.0})&&
             sweep.Blocks[1025].Raw.SequenceEqual(new[]{0.0,1.0,-3.0})&&
@@ -162,9 +165,11 @@ static class Program {
         f=MeasurementPlotData.Prepare(new[]{two},true,null,default,1025,1025);
         Check(f.Series.Single().Sweep.Blocks.Single().Key==1025&&f.Low<0&&f.High>3,
             "inclusive range and visible zero even if all differences are positive");
+        Check(f.DifferenceMin?.Value==3&&f.DifferenceMax?.Value==3&&f.DifferenceMin?.Frequency==1025,
+            "extrema respect frequency bounds and selected area");
         Add(a,1050,-20,double.NaN);
         f=MeasurementPlotData.Prepare(new[]{req},true,1050,default);
-        Check(f.Series.Count==0,"unpaired selections do not produce a plot");
+        Check(f.Series.Count==0&&!f.DifferenceMin.HasValue&&!f.DifferenceMax.HasValue,"unpaired selections do not produce a plot");
         Console.WriteLine("PASS PA1 − PA2: signed same-row pairs, gaps, independent areas, MHz filtering and zero line");
     }
     static void Main(){

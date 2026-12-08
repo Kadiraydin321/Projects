@@ -185,9 +185,10 @@ namespace PCManager {
             var body=new StackPanel();body.Children.Add(DashHeader(icon,title));
             value.FontWeight=FontWeights.SemiBold;body.Children.Add(value);
             info.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");body.Children.Add(info);
-            trend.Height=42;trend.Margin=new Thickness(0,6,0,0);
+            trend.Height=66;trend.Margin=new Thickness(0,6,0,0);
             trend.SetResourceReference(DashTrend.StrokeProperty,"PingAccent");
             trend.SetResourceReference(DashTrend.TrackProperty,"PingEdge");
+            trend.SetResourceReference(DashTrend.TickInkProperty,"PingMuted");
             AutomationProperties.SetName(trend,title+" kullanım grafiği");
             body.Children.Add(trend);
             var details=DashText("Ayrıntı için grafiğin üzerine gel.",11);
@@ -220,6 +221,11 @@ namespace PCManager {
                 new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
             internal static readonly DependencyProperty TrackProperty=DependencyProperty.Register("Track",typeof(Brush),typeof(DashTrend),
                 new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
+            internal static readonly DependencyProperty TickInkProperty=DependencyProperty.Register("TickInk",typeof(Brush),typeof(DashTrend),
+                new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
+            static readonly Typeface TickFont=new Typeface("Segoe UI");
+            static readonly CultureInfo TickCulture=CultureInfo.GetCultureInfo("tr-TR");
+            const double PlotLeft=33,PlotTop=7;
             readonly DashboardTrendHistory history=new DashboardTrendHistory();
             readonly DrawingVisual marker=new DrawingVisual();
             double?[] visible=Array.Empty<double?>();
@@ -249,10 +255,10 @@ namespace PCManager {
                 RefreshInspection(true);
                 InvalidateVisual();
             }
-            double PlotWidth=>Math.Max(0,ActualWidth-6);
-            double PlotHeight=>Math.Max(0,ActualHeight-3);
+            double PlotWidth=>Math.Max(0,ActualWidth-PlotLeft-3);
+            double PlotHeight=>Math.Max(0,ActualHeight-2*PlotTop);
             Point Coordinates(int count,int index,double value)=>new Point(
-                3+PlotWidth*DashboardTrendHistory.X(count,index,Slots),1+PlotHeight*(1-value/100));
+                PlotLeft+PlotWidth*DashboardTrendHistory.X(count,index,Slots),PlotTop+PlotHeight*(1-value/100));
             protected override void OnMouseMove(MouseEventArgs e){
                 base.OnMouseMove(e);pointer=e.GetPosition(this);RefreshInspection(false);
             }
@@ -266,7 +272,7 @@ namespace PCManager {
             }
             void RefreshInspection(bool force){
                 int index=pointer.HasValue&&PlotWidth>0?
-                    DashboardTrendHistory.PickIndex(visible.Length,Slots,Math.Max(0,Math.Min(1,(pointer.Value.X-3)/PlotWidth))):-1;
+                    DashboardTrendHistory.PickIndex(visible.Length,Slots,Math.Max(0,Math.Min(1,(pointer.Value.X-PlotLeft)/PlotWidth))):-1;
                 if(!force&&picked==index)return;
                 picked=index;
                 using(var dc=marker.RenderOpen()){
@@ -275,7 +281,7 @@ namespace PCManager {
                         var sample=visible[index];
                         var point=Coordinates(visible.Length,index,sample??0);
                         if(stroke!=null){
-                            dc.DrawLine(new Pen(stroke,1){DashStyle=DashStyles.Dot},new Point(point.X,1),new Point(point.X,1+PlotHeight));
+                            dc.DrawLine(new Pen(stroke,1){DashStyle=DashStyles.Dot},new Point(point.X,PlotTop),new Point(point.X,PlotTop+PlotHeight));
                             if(sample.HasValue)dc.DrawEllipse(stroke,null,point,3,3);
                         }
                     }
@@ -288,9 +294,16 @@ namespace PCManager {
                 if(w<1||h<2)return;
                 drawing.DrawRectangle(Brushes.Transparent,null,new Rect(0,0,ActualWidth,ActualHeight));
                 var track=(Brush)GetValue(TrackProperty);
-                if(track!=null)for(int i=0;i<3;i++){
-                    var y=1+h*i/2;
-                    drawing.DrawLine(new Pen(track,1),new Point(3,y),new Point(w+3,y));
+                var labels=(Brush)GetValue(TickInkProperty)??SystemColors.ControlTextBrush;
+                var dpi=VisualTreeHelper.GetDpi(this).PixelsPerDip;
+                int ticks=h>=46?4:h>=26?2:1;
+                var pen=track==null?null:new Pen(track,1);
+                for(int i=0;i<=ticks;i++){
+                    var y=PlotTop+h*i/ticks;
+                    if(pen!=null)drawing.DrawLine(pen,new Point(PlotLeft,y),new Point(w+PlotLeft,y));
+                    var label=new FormattedText("%"+(100-i*(100/ticks)).ToString(TickCulture),TickCulture,
+                        FlowDirection.LeftToRight,TickFont,9,labels,dpi);
+                    drawing.DrawText(label,new Point(PlotLeft-label.Width-5,y-label.Height/2));
                 }
                 var stroke=(Brush)GetValue(StrokeProperty);
                 var values=visible;

@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Collections;
 using System.Collections.Generic;
 using System.Windows;
@@ -19,11 +20,11 @@ namespace PCManager {
         TouchstoneReader.Sweep sweep;
         TouchstoneReader.Parameter parameter;
         bool phase,hasFiniteScale,noMatches;
-        double scale=1;
+        IntegerYAxis yAxis;
         DrawingGroup cachedDrawing;
         Rect plot;
         Size cachedSize;
-        double cachedDpi,lo,hi;
+        double cachedDpi;
         int selected=-1;
         internal event Action<int> PointPicked;
         internal TouchstoneChart(){
@@ -99,7 +100,7 @@ namespace PCManager {
             return first==last?plot.Left+plot.Width/2:plot.Left+plot.Width*((hz-first)/(last-first));
         }
         double Y(double db)=>double.IsNegativeInfinity(db)?plot.Bottom+5:
-            plot.Bottom-plot.Height*((db/scale-lo)/(hi-lo));
+            plot.Bottom-plot.Height*yAxis.Fraction(db);
         static FormattedText Label(string text,Brush ink,double dpi,double size=11)=>
             new FormattedText(text,Turkish,FlowDirection.LeftToRight,Font,size,ink,dpi);
         void DrawGraph(DrawingContext dc,double dpi){
@@ -112,8 +113,14 @@ namespace PCManager {
             dc.DrawRoundedRectangle(bg,new Pen(grid,1),bounds,8,8);
             plot=Rect.Empty;
             if(ActualWidth<210||ActualHeight<95)return;
-            dc.DrawText(Label(parameter+(phase?" faz (°)":" (dB)")+" · MHz"+(Viewport.IsZoomed?" · Yakın görünüm":""),ink,dpi,13),new Point(12,9));
+            void Title(string suffix=""){
+                var title=Label(parameter+(phase?" faz (°":" (dB")+suffix+") · MHz"+
+                    (Viewport.IsZoomed?" · Yakın görünüm":""),ink,dpi,13);
+                title.MaxTextWidth=Math.Max(1,ActualWidth-24);title.MaxLineCount=1;title.Trimming=TextTrimming.CharacterEllipsis;
+                dc.DrawText(title,new Point(12,9));
+            }
             if(sweep==null){
+                Title();
                 var hint=Label(noMatches?"Seçili aralıkta ölçüm yok. Aralığı değiştir veya temizle.":
                     "Grafiği görmek için .s1p veya .s2p dosyası aç.",muted,dpi);
                 hint.MaxTextWidth=Math.Max(1,ActualWidth-24);
@@ -122,6 +129,7 @@ namespace PCManager {
             plot=new Rect(68,33,ActualWidth-90,ActualHeight-61);
             firstVisible=Boundary(Viewport.Min,false);afterVisible=Boundary(Viewport.Max,true);
             if(firstVisible==afterVisible){
+                Title();
                 plot=Rect.Empty;
                 dc.DrawText(Label("Bu yakın görünümde ölçüm yok. Sığdır ile tam aralığa dön.",muted,dpi),new Point(12,33));
                 return;
@@ -129,43 +137,31 @@ namespace PCManager {
             IReadOnlyList<TouchstoneReader.Point> points=firstVisible==0&&afterVisible==sweep.Points.Count
                 ?sweep.Points:new PointSlice(sweep.Points,firstVisible,afterVisible);
             bool infinity=false;
-            hasFiniteScale=false;scale=1;
-            lo=double.PositiveInfinity;hi=double.NegativeInfinity;
+            hasFiniteScale=false;
+            double lo=double.PositiveInfinity,hi=double.NegativeInfinity;
             foreach(var point in points){
                 double y=YValue(point);
                 if(double.IsNaN(y)||double.IsInfinity(y)){infinity|=!phase&&double.IsNegativeInfinity(y);continue;}
                 hasFiniteScale=true;lo=Math.Min(lo,y);hi=Math.Max(hi,y);
             }
             if(!hasFiniteScale){lo=-1;hi=0;}
-            else{
-                if(hi==lo){
-                    double padding=Math.Max(1,Math.Abs(hi)*.005);
-                    lo=Math.Max(-double.MaxValue,lo-padding);hi=Math.Min(double.MaxValue,hi+padding);
-                }
-                // Normalize only very large values. The raw span could overflow.
-                if(double.IsInfinity(hi-lo))scale=Math.Max(Math.Abs(lo),Math.Abs(hi));
-                lo/=scale;hi/=scale;
-            }
             if(phase&&!hasFiniteScale){
+                Title();
                 dc.DrawText(Label("Bu ölçümlerde faz tanımsız.",muted,dpi),new Point(12,33));
                 plot=Rect.Empty;return;
             }
             var gridPen=new Pen(grid,1);
-            const int yTicks=3;
-            var yValues=new double[yTicks+1];
-            for(int i=0;i<=yTicks;i++){
-                double f=(double)i/yTicks;
-                yValues[i]=(lo*(1-f)+hi*f)*scale;
-            }
-            var yLabels=TouchstoneReader.AxisLabels(yValues,Turkish);
+            yAxis=IntegerYAxis.Fit(lo,hi,plot.Height,.04);
+            var yLabels=Enumerable.Range(0,yAxis.Count).Select(i=>yAxis.Label(i,Turkish)).ToArray();
+            Title(yAxis.ScaleSuffix);
             double gutter=68;
             foreach(string yLabel in yLabels)gutter=Math.Max(gutter,Label(yLabel,muted,dpi).Width+9);
             gutter=Math.Min(gutter,ActualWidth*.48);
             plot=new Rect(gutter,plot.Y,ActualWidth-gutter-22,plot.Height);
-            for(int i=0;i<=yTicks;i++){
-                double f=(double)i/yTicks,y=plot.Bottom-f*plot.Height;
+            for(int i=0;i<yAxis.Count;i++){
+                double y=plot.Bottom-yAxis.TickFraction(i)*plot.Height;
                 dc.DrawLine(gridPen,new Point(plot.Left,y),new Point(plot.Right,y));
-                if(hasFiniteScale){
+                if(hasFiniteScale&&yAxis.ShowLabel(i,plot.Height)){
                     var label=Label(yLabels[i],muted,dpi);
                     dc.DrawText(label,new Point(Math.Max(2,plot.Left-6-label.Width),y-label.Height/2));
                 }

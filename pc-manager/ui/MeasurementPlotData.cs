@@ -166,10 +166,23 @@ namespace PCManager {
                 Request=request;First=first;End=end;Sweep=sweep;Repeated=repeated;
             }
         }
+        internal readonly struct Extreme {
+            internal readonly double Value,Frequency;
+            internal Extreme(double value,double frequency){Value=value;Frequency=frequency;}
+        }
         internal sealed class Frame {
             internal readonly List<Series> Series=new List<Series>();
             internal double From,To,Low,High,Step;
             internal bool HasPA1,HasPA2,HasDifference,HasEstimates,RangeActive;
+            internal Extreme? DifferenceMin,DifferenceMax;
+            internal void IncludeDifference(double value,double frequency){
+                if(!DifferenceMin.HasValue||value<DifferenceMin.Value.Value||
+                    value==DifferenceMin.Value.Value&&frequency<DifferenceMin.Value.Frequency)
+                    DifferenceMin=new Extreme(value,frequency);
+                if(!DifferenceMax.HasValue||value>DifferenceMax.Value.Value||
+                    value==DifferenceMax.Value.Value&&frequency<DifferenceMax.Value.Frequency)
+                    DifferenceMax=new Extreme(value,frequency);
+            }
             internal long DrawCost;
             internal bool CompactDisplay=>DrawCost>65000;
         }
@@ -335,6 +348,7 @@ namespace PCManager {
                     if(!frequency.HasValue&&i>first&&points[i-1].Frequency==point.Frequency)repeated=true;
                     double v=req.Read(point);
                     if(double.IsNaN(v))continue;
+                    if(req.Kind==Channel.Difference)frame.IncludeDifference(v,point.Frequency);
                     any=true;min=Math.Min(min,v);max=Math.Max(max,v);
                     double at=frequency.HasValue?i-first+1:point.Frequency;
                     fmin=Math.Min(fmin,at);fmax=Math.Max(fmax,at);

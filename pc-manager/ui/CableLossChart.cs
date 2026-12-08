@@ -20,7 +20,8 @@ namespace PCManager {
         Size size;
         double dpi;
         Rect plot=Rect.Empty;
-        double start,end,low,high;
+        double start,end;
+        IntegerYAxis yAxis;
         int selected=-1;
         internal event Action<int> Picked;
         internal CableLossChart(){
@@ -56,7 +57,7 @@ namespace PCManager {
         internal void Select(int index){selected=index;DrawMarker();}
         Brush GetBrush(string key,Brush fallback)=>TryFindResource(key) as Brush??fallback;
         double X(double value)=>plot.Left+plot.Width*((value-start)/(end-start));
-        double Y(double value)=>plot.Bottom-plot.Height*((value-low)/(high-low));
+        double Y(double value)=>plot.Bottom-plot.Height*yAxis.Fraction(value);
         System.Windows.Point XY(CableLossReader.Point p)=>new System.Windows.Point(X(p.Frequency),Y(p.Loss));
         FormattedText Text(string text,Brush ink,double scale,double font=12)=>new FormattedText(text,
             CableLossReader.Turkish,FlowDirection.LeftToRight,Face,font,ink,scale);
@@ -77,14 +78,18 @@ namespace PCManager {
             var edge=new Pen(GetBrush("PingEdge",SystemColors.ActiveBorderBrush),1);
             dc.DrawRoundedRectangle(GetBrush("PingSoft",SystemColors.WindowBrush),edge,new Rect(RenderSize),8,8);
             plot=Rect.Empty;if(ActualWidth<180||ActualHeight<105)return;
-            var title=Text(Viewport.IsZoomed?heading+" · Yakınlaştırıldı":heading,ink,scale,15);
-            title.MaxTextWidth=Math.Max(1,ActualWidth-26);title.MaxLineCount=1;title.Trimming=TextTrimming.CharacterEllipsis;
-            dc.DrawText(title,new System.Windows.Point(13,9));
+            void Title(string suffix=""){
+                var title=Text(heading+suffix+(Viewport.IsZoomed?" · Yakınlaştırıldı":""),ink,scale,15);
+                title.MaxTextWidth=Math.Max(1,ActualWidth-26);title.MaxLineCount=1;title.Trimming=TextTrimming.CharacterEllipsis;
+                dc.DrawText(title,new System.Windows.Point(13,9));
+            }
             if(data.Length==0){
+                Title();
                 dc.DrawText(Text("Grafiği görmek için bir XML, .s1p veya .s2p dosyası aç.",subdued,scale),new System.Windows.Point(13,35));
                 return;
             }
             if(!Finite(min)){
+                Title();
                 dc.DrawText(Text("Çizilebilen dB değeri yok. Ölçümler tabloda.",subdued,scale),new System.Windows.Point(13,35));
                 return;
             }
@@ -102,12 +107,13 @@ namespace PCManager {
                 }
                 if(!Finite(floor)){floor=min;ceiling=max;}
             }
-            double pad=floor==ceiling?.5:Math.Max(.02,(ceiling-floor)*.08);
-            low=floor-pad;high=ceiling+pad;
-            for(int i=0;i<=4;i++){
-                double value=low+(high-low)*i/4,y=Y(value);
+            yAxis=IntegerYAxis.Fit(floor,ceiling,plot.Height,.08);
+            Title(yAxis.Exponent==0?"":" · dB"+yAxis.ScaleSuffix);
+            for(int i=0;i<yAxis.Count;i++){
+                double y=plot.Bottom-yAxis.TickFraction(i)*plot.Height;
                 dc.DrawLine(edge,new System.Windows.Point(plot.Left,y),new System.Windows.Point(plot.Right,y));
-                var label=Text(value.ToString("G5",CableLossReader.Turkish),subdued,scale,11);
+                if(!yAxis.ShowLabel(i,plot.Height))continue;
+                var label=Text(yAxis.Label(i,CableLossReader.Turkish),subdued,scale,11);
                 dc.DrawText(label,new System.Windows.Point(Math.Max(3,plot.Left-label.Width-6),y-label.Height/2));
             }
             int ticks=Math.Max(1,Math.Min(7,(int)(plot.Width/85)));
@@ -161,9 +167,9 @@ namespace PCManager {
             int end=CableLossReader.Bound(data,frequency,true);
             // During hover, large stacks do not trigger an O(n) repeated scan.
             if(!exactLoss&&end-first>48)return index;
-            double loss=low+(plot.Bottom-p.Y)/plot.Height*(high-low),best=double.PositiveInfinity;
+            double target=(plot.Bottom-p.Y)/plot.Height,best=double.PositiveInfinity;
             for(int i=first;i<end;i++)if(Finite(data[i].Loss)){
-                double distance=Math.Abs(data[i].Loss-loss);
+                double distance=Math.Abs(yAxis.Fraction(data[i].Loss)-target);
                 if(distance<best){index=i;best=distance;}
             }
             return index;

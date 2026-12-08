@@ -514,6 +514,7 @@ internal static class Program {
             grid.Items.Count==rows&&grid.SelectedIndex==selected,"RF zoom must change only the viewport.");
         fit.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(dispatcher);
         Expect(!(bool)zoom.GetValue(viewport,null)&&!fit.IsEnabled&&grid.Items.Count==rows,"RF fit action restores the view.");
+        VerifyIntegerAxis(graph);
         var rect=(Rect)RequiredField(graph.GetType(),"plot").GetValue(graph);
         Expect(!rect.IsEmpty,"RF plot must have a visible hit area.");
         bool cable=graph.GetType().Name=="CableLossChart";
@@ -527,6 +528,19 @@ internal static class Program {
             grid.SelectedIndex==selected,"RF hover must leave cached base graphics and table selection unchanged.");
         Console.WriteLine("PASS "+graph.GetType().Name+" zoom, fit, stable hover layer and intact table.");
 
+    }
+
+    static void VerifyIntegerAxis(FrameworkElement chart){
+        var axis=RequiredField(chart.GetType(),"yAxis").GetValue(chart);
+        var count=(int)RequiredField(axis.GetType(),"Count").GetValue(axis);
+        Expect(count>=2&&count<=28,"Y axis must produce a bounded set of labels: "+chart.GetType().Name);
+        var label=axis.GetType().GetMethod("Label",Instance);
+        var seen=new HashSet<long>();
+        for(int i=0;i<count;i++){
+            long number;
+            Expect(long.TryParse((string)label.Invoke(axis,new object[]{i,CultureInfo.GetCultureInfo("tr-TR")}),out number)&&seen.Add(number),
+                "Y axis labels must be distinct integers: "+chart.GetType().Name);
+        }
     }
 
     static string CableCell(object row,string name){
@@ -735,6 +749,15 @@ internal static class Program {
         difference.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         WaitFor(screen.Dispatcher,()=>Series(charts[0]).Count==1&&Equals(difference.Tag,"primary"),"PA difference sweep");
         Expect(FirstValue(charts[0],0)==1&&freq.Text=="","The difference must be signed PA 1 minus PA 2 at every frequency.");
+        chart.GetType().GetMethod("SnapshotDrawing",Instance).Invoke(chart,null);
+        VerifyIntegerAxis(chart);
+        var frame=Data(chart);
+        var maxDelta=RequiredField(frame.GetType(),"DifferenceMax").GetValue(frame);
+        var minDelta=RequiredField(frame.GetType(),"DifferenceMin").GetValue(frame);
+        Expect((double)RequiredField(maxDelta.GetType(),"Value").GetValue(maxDelta)>2&&
+            (double)RequiredField(minDelta.GetType(),"Value").GetValue(minDelta)<0&&
+            (double)RequiredField(maxDelta.GetType(),"Frequency").GetValue(maxDelta)>=1000,
+            "PA difference must display measured high and low values with their frequency.");
         if(capture!=null)capture("PA-Farki");
         chart.GetType().GetMethod("SnapshotDrawing",Instance).Invoke(chart,null);
         VerifyMeasurementPng(export,Path.Combine(folder,"Sentetik-PA-Farki.png"),screen.Dispatcher);

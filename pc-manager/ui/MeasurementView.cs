@@ -558,7 +558,7 @@ namespace PCManager {
             if((Keyboard.Modifiers&ModifierKeys.Control)==0||!CanZoom||!plot.Contains(pointer)||e.Delta==0)return;
             e.Handled=true;ZoomAt(Math.Sign(e.Delta),from+(pointer.X-plot.Left)/plot.Width*(to-from));
         }
-        double low=>data.Low; double high=>data.High; double step=>data.Step;
+        IntegerYAxis yAxis;
         readonly DrawingVisual crosshair=new DrawingVisual();
         DrawingGroup frameDrawing;
         Size frameSize;
@@ -568,6 +568,7 @@ namespace PCManager {
         sealed class SweepDrawing {
             internal DrawingGroup Drawing;
             internal Rect Plot;
+            internal IntegerYAxis Axis;
             internal Size Size;
             internal double Dpi;
             internal bool Fits(Size size,double dpi)=>Dpi==dpi&&
@@ -625,7 +626,7 @@ namespace PCManager {
         FormattedText Format(string text,Brush brush,double size=12)=>new FormattedText(text,Tr,FlowDirection.LeftToRight,Face,size,brush,VisualTreeHelper.GetDpi(this).PixelsPerDip);
         void DrawText(DrawingContext dc,string text,Brush brush,double x,double y,double size=12)=>dc.DrawText(Format(text,brush,size),new System.Windows.Point(x,y));
         double X(double value)=>plot.Left+(value-from)/(to-from)*plot.Width;
-        double Y(double value)=>plot.Bottom-(value-low)/(high-low)*plot.Height;
+        double Y(double value)=>plot.Bottom-yAxis.Fraction(value)*plot.Height;
 
         protected override void OnRender(DrawingContext dc){
             var vector=SnapshotDrawing();
@@ -674,7 +675,7 @@ namespace PCManager {
                     }
                 }
                 if(saved!=null){
-                    frameDrawing=saved.Drawing;plot=saved.Plot;
+                    frameDrawing=saved.Drawing;plot=saved.Plot;yAxis=saved.Axis;
                 }else{
                     plot=Rect.Empty;
                     var updated=new DrawingGroup();
@@ -683,7 +684,7 @@ namespace PCManager {
                     frameDrawing=updated;
                     if(overlay&&!Zoomed&&!plot.IsEmpty){
                         previousSweepDrawing=ReferenceEquals(sweepData,data)?sweepDrawing:null;
-                        sweepDrawing=new SweepDrawing{Drawing=updated,Plot=plot,Size=RenderSize,Dpi=dpi};
+                        sweepDrawing=new SweepDrawing{Drawing=updated,Plot=plot,Axis=yAxis,Size=RenderSize,Dpi=dpi};
                         sweepData=data;
                     }
                 }
@@ -708,16 +709,31 @@ namespace PCManager {
                 return;
             }
             bool singleArea=series.All(item=>ReferenceEquals(item.Request.Group,series[0].Request.Group));
-            int left=(int)Math.Max(48,Math.Min(86,Math.Max(Format(AxisValue(low),muted).Width,Format(AxisValue(high),muted).Width)+15));
             bool legend=data.HasPA1||data.HasPA2;
             bool narrow=ActualWidth<390;
-            int top=legend&&narrow?73:59;
-            plot=new Rect(left,top,Math.Max(1,ActualWidth-left-19),Math.Max(1,ActualHeight-top-45));
+            bool difference=data.DifferenceMin.HasValue&&data.DifferenceMax.HasValue;
+            int top=difference?(narrow?89:75):legend&&narrow?73:59;
+            var graphHeight=Math.Max(1,ActualHeight-top-45);
+            yAxis=IntegerYAxis.Fit(data.Low,data.High,graphHeight);
+            double width=Math.Max(Format(yAxis.Label(0,Tr),muted,11).Width,Format(yAxis.Label(yAxis.Count-1,Tr),muted,11).Width);
+            int left=(int)Math.Max(48,Math.Min(ActualWidth*.44,width+16));
+            plot=new Rect(left,top,Math.Max(1,ActualWidth-left-19),graphHeight);
             var grid=new Pen(BrushOf(p.GridLine),1);
-            var axisLabel=Format(axisTitle,muted,11);
+            var axisLabel=Format(axisTitle+yAxis.ScaleSuffix,muted,11);
             axisLabel.MaxTextWidth=Math.Max(1,ActualWidth-32);
             axisLabel.Trimming=TextTrimming.CharacterEllipsis;
             dc.DrawText(axisLabel,new System.Windows.Point(16,34));
+            if(difference){
+                void Stat(string name,PlotData.Extreme value,double y){
+                    var stat=Format(name+": "+value.Value.ToString("G12",Tr)+" dB @ "+
+                        value.Frequency.ToString("0",Tr)+" MHz",ink,11);
+                    stat.MaxTextWidth=Math.Max(1,narrow?ActualWidth-34:(ActualWidth-48)/2);
+                    stat.MaxLineCount=1;stat.Trimming=TextTrimming.CharacterEllipsis;
+                    dc.DrawText(stat,new System.Windows.Point(narrow||name=="Maks"?16:ActualWidth/2, y));
+                }
+                Stat("Maks",data.DifferenceMax.Value,51);
+                Stat("Min",data.DifferenceMin.Value,narrow?65:51);
+            }
             if(legend){
                 var keys=new[]{"PA 1","PA 2"}.Where(name=>name=="PA 1"?data.HasPA1:data.HasPA2).ToArray();
                 int keyX=Math.Max(16,(int)ActualWidth-17-keys.Length*55);
@@ -736,10 +752,12 @@ namespace PCManager {
                     DrawText(dc,"Tahmini",EstimateBrush,estimateX+10,legendY-7,11);
                 }
             }
-            var tickStep=step*Math.Max(1,Math.Ceiling((high-low)/(step*Math.Max(1,Math.Floor(plot.Height/30)))));
-            for(double tick=Math.Ceiling(low/tickStep)*tickStep;tick<=high+tickStep/1000;tick+=tickStep){
-                double y=Y(tick);dc.DrawLine(grid,new System.Windows.Point(plot.Left,y),new System.Windows.Point(plot.Right,y));
-                var mark=Format(AxisValue(tick),muted,11);dc.DrawText(mark,new System.Windows.Point(plot.Left-8-mark.Width,y-mark.Height/2));
+            for(int i=0;i<yAxis.Count;i++){
+                double y=plot.Bottom-yAxis.TickFraction(i)*plot.Height;
+                dc.DrawLine(grid,new System.Windows.Point(plot.Left,y),new System.Windows.Point(plot.Right,y));
+                if(!yAxis.ShowLabel(i,plot.Height))continue;
+                var mark=Format(yAxis.Label(i,Tr),muted,11);
+                dc.DrawText(mark,new System.Windows.Point(Math.Max(2,plot.Left-8-mark.Width),y-mark.Height/2));
             }
             {
                 var unit=selectedFrequency.HasValue?1:25;
@@ -836,7 +854,6 @@ namespace PCManager {
                 dc.DrawText(label,new System.Windows.Point(left+7,top+5));
             }
         }
-        static string AxisValue(double x)=>x==0?"0":Math.Abs(x)<0.001||Math.Abs(x)>=100000?x.ToString("0.###E+0",Tr):x.ToString("0.###",Tr);
         static void Circle(StreamGeometryContext ctx,System.Windows.Point point,double radius){
             var edge=new Size(radius,radius);
             var a=new System.Windows.Point(point.X-radius,point.Y);
