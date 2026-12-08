@@ -624,7 +624,7 @@ namespace PCManager {
             dc.DrawRoundedRectangle(BrushOf(p.Input),new Pen(BrushOf(p.Edge),1),new Rect(RenderSize),9,9);
             if(ActualWidth<140||ActualHeight<135)return;
             bool compact=Compact;
-            var heading=Format(title+(Zoomed?" · Yakınlaştırıldı":"")+(compact?" · Min–maks özeti":""),ink,16);
+            var heading=Format(title+(Zoomed?" · Yakınlaştırıldı":"")+(compact?" · Bağlantılı özet":""),ink,16);
             heading.MaxTextWidth=Math.Max(1,ActualWidth-32);heading.MaxLineCount=1;
             heading.Trimming=TextTrimming.CharacterEllipsis;
             dc.DrawText(heading,new System.Windows.Point(16,9));
@@ -704,21 +704,38 @@ namespace PCManager {
             }
             dc.Pop();
         }
-        // The dense screen preserves y-extrema in each x bin without sending
-        // hundreds of thousands of individual curves to WPF.
+        // Draw real connected repeat lanes under the same bounded drawing
+        // budget. Keep extrema as faint marks, never as invented vertical lines.
         void DrawCompact(DrawingContext dc,PlotData.Series series,Brush stroke,int count){
+            DrawPreviewLinks(dc,series,stroke,Math.Max(32,14000/this.series.Count));
             var cols=PlotData.ScreenColumns(series,from,to,selectedFrequency.HasValue,count);
-            var pen=new Pen(stroke,1.05){DashStyle=series.Request.Dashed?DashStyles.Dash:DashStyles.Solid};
             var estimate=EstimateBrush;var edge=BrushOf(palette().Input);
+            dc.PushOpacity(.26);
             for(int i=0;i<cols.Length;i++){
                 var c=cols[i];double x=plot.Left+(i+.5)*plot.Width/count;
                 if(c.Measured){
-                    double top=Y(c.Max),bottom=Y(c.Min);
-                    if(bottom-top<1)dc.DrawEllipse(stroke,null,new System.Windows.Point(x,top),1.5,1.5);
-                    else dc.DrawLine(pen,new System.Windows.Point(x,top),new System.Windows.Point(x,bottom));
+                    dc.DrawEllipse(stroke,null,new System.Windows.Point(x,Y(c.Max)),.9,.9);
+                    if(Math.Abs(Y(c.Min)-Y(c.Max))>1)dc.DrawEllipse(stroke,null,new System.Windows.Point(x,Y(c.Min)),.9,.9);
                 }
-                if(c.Estimated)Diamond(dc,estimate,edge,x,Y(c.Estimate));
             }
+            dc.Pop();
+            for(int i=0;i<cols.Length;i++)if(cols[i].Estimated)
+                Diamond(dc,estimate,edge,plot.Left+(i+.5)*plot.Width/count,Y(cols[i].Estimate));
+        }
+        void DrawPreviewLinks(DrawingContext dc,PlotData.Series series,Brush stroke,int budget){
+            var points=PlotData.ConnectedPreview(series,from,to,selectedFrequency.HasValue,budget);
+            var measured=new StreamGeometry();var forecast=new StreamGeometry();
+            using(var real=measured.Open())
+            using(var approximate=forecast.Open()){
+                foreach(var point in points){
+                    var ctx=point.Estimated?approximate:real;
+                    var p=new System.Windows.Point(X(point.X),Y(point.Y));
+                    if(point.Start)ctx.BeginFigure(p,false,false);else ctx.LineTo(p,true,false);
+                }
+            }
+            measured.Freeze();forecast.Freeze();
+            dc.DrawGeometry(null,new Pen(stroke,1.25){DashStyle=series.Request.Dashed?DashStyles.Dash:DashStyles.Solid},measured);
+            if(!forecast.IsEmpty())dc.DrawGeometry(null,new Pen(EstimateBrush,1.15){DashStyle=DashStyles.Dot},forecast);
         }
         void DrawCrosshair(string readout,System.Windows.Point pointer){
             using(var dc=crosshair.RenderOpen()){
@@ -750,6 +767,7 @@ namespace PCManager {
         }
         void DrawSeries(DrawingContext dc,PlotData.Series s,Brush brush){
             if(s.Sweep!=null){DrawOverlaySeries(dc,s,brush);return;}
+            if(s.Repeated)DrawPreviewLinks(dc,s,brush,Math.Max(32,14000/series.Count));
             var geometry=new StreamGeometry();
             var markers=new StreamGeometry{FillRule=FillRule.Nonzero};
             using(var ctx=geometry.Open())

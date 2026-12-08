@@ -878,6 +878,8 @@ internal static class Program {
             "dense PA view with a frozen screen image");
         var saved=raster.GetValue(chart);
         var savedVector=drawing.GetValue(chart);
+        Expect(HasConnectedGeometry((Drawing)savedVector),"Dense native PA must contain a connected curve, not only dots.");
+
         Rect area=(Rect)plot.GetValue(chart);
         var y=area.Top+area.Height/2;
         for(int i=0;i<600;i++){
@@ -916,6 +918,13 @@ internal static class Program {
         }
         Console.WriteLine("PASS dense graph: {0} rows, coalesced pointer, unchanged cached plot, PNG and exact narrow band.",
             denseRepeats*frequencies);
+    }
+
+    static bool HasConnectedGeometry(Drawing drawing){
+        var group=drawing as DrawingGroup;
+        if(group!=null)return group.Children.Any(HasConnectedGeometry);
+        var item=drawing as GeometryDrawing;
+        return item!=null&&item.Pen!=null&&item.Geometry is StreamGeometry&&!item.Geometry.IsEmpty();
     }
 
     static T PlotControl<T>(FrameworkElement page,string name) where T:FrameworkElement {

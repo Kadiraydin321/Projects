@@ -1,4 +1,6 @@
-# PC Manager v0.7.55
+# PC Manager v0.7.56
+
+Yoğun ölçüm grafiğinde gerçek PA tekrarlarından seçilen çizgiler ölçümden ölçüme bağlanır. Pulse Width ve PRI tekrarları aynı sıradaki okumalarla bağlanır; boş ölçümlerde çizgi kesilir. Yakınlaştırmada ayrıntı geri gelir.
 
 Grafik işleri sıraya alındı: Excel, Touchstone ve Kablo Kaybı okumaları, Excel çizim hazırlığı ve PNG kaydı aynı anda ağır iş başlatmaz. Filtre art arda değişirse eski bekleyen çizim iptal olur. Yeniden kullanılabilir PA izleri sayı ve tahmini bellek bütçesiyle sınırlandırılır.
 
@@ -6,7 +8,7 @@ Touchstone ve Kablo Kaybı grafiklerinde + / − / Sığdır ve Ctrl + fare teke
 
 Grafikte + / − ve Sığdır düğmeleri ya da Ctrl + fare tekerleğiyle frekans veya ölçüm sırası ekseni yakınlaştırılabilir. Dar görünümde PA tekrar çizgileri yeniden görünür.
 
-Ölçüm grafiğinde fare bilgisi yalnız ayrı bir katmanda güncellenir. Çok yoğun çizimlerde geçici min–maks ekran özeti gösterilir; MHz aralığını daraltınca tek tek PA tekrar çizgilerine dönülür. Excel ölçümleri korunur.
+Ölçüm grafiğinde fare bilgisi yalnız ayrı bir katmanda güncellenir. Çok yoğun çizimlerde bağlantılı ekran özeti gösterilir; MHz aralığını daraltınca tek tek PA tekrar çizgilerine dönülür. Excel ölçümleri korunur.
 
 Büyük Excel dosyaları: x64 sürümde dosya ve tek açılmış çalışma sayfası için 512 MiB, x86’da 256 MiB sınırı var. Ölçüm satırı sınırı x64’te 250.000, x86’da 100.000. Yalnız gerekli hücreler okunur; uzun aktarım iptal edilebilir.
 
@@ -66,7 +68,7 @@ Arka plan yenilemeleri, cihaz izleme, USB listesi, Keysight mesajları ve ağ ak
 ## Kurulum
 
 - **Çevrimdışı .NET:** Eksikse çalışma zamanı kurucusunu interneti olan bilgisayardan [Microsoft’tan](https://dotnet.microsoft.com/download/dotnet-framework) indirip taşı. “Runtime” paketini seç; uygulamanın ZIP’ine .NET dahil değildir. Sadece denetlemek için komut satırından `PCManager.exe --runtime-check`: 0 uyumlu, 3 uyumsuz, 4 denetim yapılamadı.
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.55-Setup-x86-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.56-Setup-x86-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - 32 bit (x86) veya 64 bit (x64) Windows ve .NET Framework 4.7.2+ gereklidir. 4.8/4.8.1 zaten varsa bir şey kurma. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 

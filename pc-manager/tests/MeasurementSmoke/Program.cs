@@ -115,7 +115,30 @@ static class Program {
         }
         Console.WriteLine("PASS bounded sweep cache, eviction and canceled trace preparation.");
     }
+    static void CheckConnectedPreview(){
+        var data=new MeasurementWorkbook.Group{Name="Dalga"};
+        for(int k=0;k<60;k++)for(int j=0;j<20;j++)
+            data.Points.Add(new MeasurementWorkbook.Point{Frequency=1000+k*25,PA1=-18+(k%3)*2.5+j*.025,PRI=10+k%4+j,Row=data.Points.Count+2});
+        var frame=MeasurementPlotData.Prepare(new[]{new MeasurementPlotData.Request(data,0,MeasurementPlotData.Channel.PA1)},true,null,default);
+        var graph=MeasurementPlotData.ConnectedPreview(frame.Series.Single(),frame.From,frame.To,false,900);
+        var source=frame.Series.Single().Sweep.Tracks.SelectMany(t=>t).ToArray();
+        Check(graph.Count<=900&&graph.Any(p=>!p.Start)&&graph.Select(p=>p.Y).Distinct().Count()>3&&
+            graph.All(p=>source.Any(e=>(e.LeftFrequency==p.X&&e.StartValue==p.Y)||(e.RightFrequency==p.X&&e.EndValue==p.Y))),
+            "dense connected PA overview follows actual changes within the drawing budget");
+        var pulse=MeasurementPlotData.Prepare(new[]{new MeasurementPlotData.Request(data,0,MeasurementPlotData.Channel.PRI)},false,null,default);
+        var runs=MeasurementPlotData.ConnectedPreview(pulse.Series.Single(),pulse.From,pulse.To,false,1200);
+        Check(runs.Count<=1200&&runs.Zip(runs.Skip(1),(a,b)=>b.Start||b.X>a.X).All(ok=>ok)&&runs.Any(p=>!p.Start),
+            "repeated pulse connects corresponding lanes without vertical joins");
+        var single=new MeasurementWorkbook.Group{Name="Boşluk"};
+        for(int i=0;i<640;i++)single.Points.Add(new MeasurementWorkbook.Point{Frequency=1000,PA1=i>=280&&i<360?double.NaN:Math.Sin(i/7.0),Row=i+2});
+        var f=MeasurementPlotData.Prepare(new[]{new MeasurementPlotData.Request(single,0,MeasurementPlotData.Channel.PA1)},true,1000,default);
+        var selected=MeasurementPlotData.ConnectedPreview(f.Series.Single(),f.From,f.To,true,150);
+        Check(selected.Count<=150&&selected.Any(p=>p.X>=361&&p.Start)&&selected.All(p=>p.X<=280||p.X>=361),
+            "the overview never joins across a missing measurement run");
+        Console.WriteLine("PASS connected preview keeps real variations, bounded geometry and gaps.");
+    }
     static void Main(){
+        CheckConnectedPreview();
         VerifySweepCache();
         LargeWorkbook();
         var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".xlsx");

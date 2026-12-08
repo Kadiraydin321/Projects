@@ -214,6 +214,111 @@ namespace PCManager {
             }
             return result;
         }
+        internal struct PreviewPoint {
+            internal double X,Y;
+            internal bool Start,Estimated;
+            internal PreviewPoint(double x,double y,bool start=false,bool estimated=false){
+                X=x;Y=y;Start=start;Estimated=estimated;
+            }
+        }
+        // Dense previews still show genuine connected traces. Keep each selected
+        // repeat independent; do not join across missing rows or estimate modes.
+        internal static List<PreviewPoint> ConnectedPreview(Series series,double from,double to,bool oneFrequency,int budget){
+            var vertices=new List<PreviewPoint>();
+            if(budget<4)return vertices;
+            if(series.Sweep!=null){
+                var tracks=series.Sweep.Tracks;
+                if(tracks.Length==0)return vertices;
+                int lanes=Math.Min(tracks.Length,Math.Max(1,Math.Min(24,budget/48)));
+                int perLane=budget/lanes;
+                for(int lane=0;lane<lanes;lane++){
+                    int index=lanes==1?0:(int)((long)lane*(tracks.Length-1)/(lanes-1));
+                    var track=tracks[index];
+                    AddReduced(TrackPoints(track,from,to),track.Length+1,perLane,vertices);
+                }
+                return vertices;
+            }
+
+            ViewRows(series,from,to,oneFrequency,out int first,out int end);
+            var rows=series.Request.Group.Points;
+            if(series.Repeated&&!oneFrequency){
+                // Pulse/PRI repeats at one MHz share the horizontal coordinate.
+                // Draw corresponding ordinal lanes rather than a vertical zigzag.
+                int lanes=Math.Max(1,Math.Min(12,budget/48));
+                for(int lane=0;lane<lanes;lane++)
+                    AddReduced(PulseLane(series,first,end,lane),Math.Max(1,(end-first)/(lane+1)),budget/lanes,vertices);
+            }else{
+                IEnumerable<PreviewPoint> Points(){
+                    bool gap=true;
+                    for(int i=first;i<end;i++){
+                        double y=series.Request.Read(rows[i]),x=oneFrequency?i-series.First+1:rows[i].Frequency;
+                        if(double.IsNaN(y)){gap=true;continue;}
+                        if(x<from||x>to)continue;
+                        yield return new PreviewPoint(x,y,gap);gap=false;
+                    }
+                }
+                AddReduced(Points(),end-first,budget,vertices);
+            }
+            return vertices;
+        }
+        static IEnumerable<PreviewPoint> TrackPoints(MeasurementWorkbook.FrequencyTrace.Step[] track,double from,double to){
+            double previous=double.NaN;
+            bool wasEstimated=false;
+            foreach(var edge in track){
+                if(edge.RightFrequency<from)continue;
+                if(edge.LeftFrequency>to)break;
+                bool estimated=edge.StartEstimated||edge.EndEstimated;
+                if(previous!=edge.LeftFrequency||estimated!=wasEstimated)
+                    yield return new PreviewPoint(edge.LeftFrequency,edge.StartValue,true,estimated);
+                yield return new PreviewPoint(edge.RightFrequency,edge.EndValue,false,estimated);
+                previous=edge.RightFrequency;wasEstimated=estimated;
+            }
+        }
+        static IEnumerable<PreviewPoint> PulseLane(Series series,int first,int end,int ordinal){
+            var rows=series.Request.Group.Points;
+            double previous=double.NaN;
+            for(int i=first;i<end;){
+                var f=rows[i].Frequency;
+                int j=i+1;while(j<end&&rows[j].Frequency==f)j++;
+                double y=i+ordinal<j?series.Request.Read(rows[i+ordinal]):double.NaN;
+                if(!double.IsNaN(y)){
+                    yield return new PreviewPoint(f,y,f-previous!=25);previous=f;
+                }else previous=double.NaN;
+                i=j;
+            }
+        }
+        static void AddReduced(IEnumerable<PreviewPoint> input,int expected,int limit,List<PreviewPoint> output){
+            if(limit<4)return;
+            int cap=output.Count+limit;
+            int stride=Math.Max(1,(int)Math.Ceiling(expected/(double)Math.Max(1,limit/4)));
+            int n=0,minOrder=0,maxOrder=0;
+            PreviewPoint head=default(PreviewPoint),min=head,max=head,tail=head;
+            void Emit(PreviewPoint p){if(output.Count<cap)output.Add(p);}
+            void Flush(){
+                if(n==0)return;
+                Emit(head);
+                if(minOrder>maxOrder){
+                    if(maxOrder>0&&maxOrder<n-1){max.Start=false;Emit(max);}
+                    if(minOrder>0&&minOrder<n-1){min.Start=false;Emit(min);}
+                }else{
+                    if(minOrder>0&&minOrder<n-1){min.Start=false;Emit(min);}
+                    if(maxOrder!=minOrder&&maxOrder>0&&maxOrder<n-1){max.Start=false;Emit(max);}
+                }
+                if(n>1){tail.Start=false;Emit(tail);}
+                n=0;
+            }
+            foreach(var point in input){
+                if(point.Start||n==stride)Flush();
+                if(output.Count>=cap)break;
+                if(n==0){head=min=max=point;minOrder=maxOrder=0;}
+                else {
+                    if(point.Y<min.Y){min=point;minOrder=n;}
+                    if(point.Y>max.Y){max=point;maxOrder=n;}
+                }
+                tail=point;n++;
+            }
+            Flush();
+        }
         internal static Frame Prepare(IEnumerable<Request> requests,bool amplitude,double? frequency,CancellationToken ct,
             double? start=null,double? end=null,SweepCache cache=null){
             var frame=new Frame{RangeActive=start.HasValue||end.HasValue};
