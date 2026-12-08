@@ -75,6 +75,14 @@ static class Program {
             var sweep=Enumerable.Range(0,50000).Select(i=>new CableLossReader.Point(i,800+i/10d,i==3000?-90:i==2000?6:-3)).ToArray();
             var envelope=CableLossReader.Envelope(sweep,100).ToArray();
             Check(envelope.Length<=400&&envelope.First()==0&&envelope.Last()==49999&&envelope.Contains(3000)&&envelope.Contains(2000),"large graphs retain dips and peaks in bounded geometry");
+            int lower=CableLossReader.Bound(sweep,950),upper=CableLossReader.Bound(sweep,1150,true);
+            var zoomed=CableLossReader.Envelope(sweep,24,lower,upper).ToArray();
+            Check(zoomed.Length<=96&&zoomed[0]==lower&&zoomed.Last()==upper-1&&zoomed.Contains(2000)&&zoomed.Contains(3000),
+                "visible interval uses original indices and preserves extrema at a bounded cost");
+            Check(CableLossReader.Nearest(sweep,850,lower,upper)==lower&&CableLossReader.Nearest(sweep,1500,lower,upper)==upper-1&&
+                CableLossReader.Nearest(sweep,850,upper,upper)==-1,"zoom hover and picks cannot select outside the visible region");
+            Check(CableLossReader.Bound(repeated,800)==1&&CableLossReader.Bound(repeated,800,true)==4,
+                "inclusive viewport limits retain all repeated frequency samples");
         }finally{File.Delete(path);}
     }
 }

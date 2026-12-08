@@ -62,8 +62,9 @@ namespace PCManager {
             VirtualizingPanel.SetIsVirtualizing(grid,true);
             VirtualizingPanel.SetVirtualizationMode(grid,VirtualizationMode.Recycling);
             var chart=new TouchstoneChart{Margin=new Thickness(0,0,0,8)};
+            toolbar.Children.Add(new PlotZoomBar(chart.Viewport));
             var body=new Grid();
-            body.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+            body.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1.35,GridUnitType.Star)});
             body.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
             body.Children.Add(chart);Grid.SetRow(grid,1);body.Children.Add(grid);
             root.Children.Add(body);

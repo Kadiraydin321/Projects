@@ -79,13 +79,21 @@ namespace PCManager {
         internal static bool TryNumber(string s,out double value)=>
             (double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out value)||
              double.TryParse(s,NumberStyles.Float,Turkish,out value))&&!double.IsNaN(value)&&!double.IsInfinity(value);
-        internal static int Nearest(Point[] data,double f){
-            if(data.Length==0)return -1;
+        internal static int Bound(Point[] data,double f,bool after=false){
             int lo=0,hi=data.Length;
-            while(lo<hi){int mid=lo+(hi-lo)/2;if(data[mid].Frequency<f)lo=mid+1;else hi=mid;}
-            if(lo==0)return 0;
-            if(lo==data.Length)return lo-1;
-            return f-data[lo-1].Frequency<=data[lo].Frequency-f?lo-1:lo;
+            while(lo<hi){
+                int mid=lo+(hi-lo)/2;double x=data[mid].Frequency;
+                if(x<f||after&&x==f)lo=mid+1;else hi=mid;
+            }
+            return lo;
+        }
+        internal static int Nearest(Point[] data,double f)=>Nearest(data,f,0,data.Length);
+        internal static int Nearest(Point[] data,double f,int first,int end){
+            if(first>=end)return -1;
+            int at=Bound(data,f);
+            if(at<=first)return first;
+            if(at>=end)return end-1;
+            return f-data[at-1].Frequency<=data[at].Frequency-f?at-1:at;
         }
         internal static string FrequencyLabel(double value,double tickSpacing){
             if(value==0)return "0";
@@ -118,13 +126,14 @@ namespace PCManager {
         // Keep the first, last and both local finite extrema per screen column.
         // The chart uses a raw-data gap index to avoid connecting across omitted
         // non-finite samples. Letting -∞ compete here would hide a real dip.
-        internal static IEnumerable<int> Envelope(Point[] points,int columns){
-            if(points.Length==0)yield break;
+        internal static IEnumerable<int> Envelope(Point[] points,int columns)=>Envelope(points,columns,0,points.Length);
+        internal static IEnumerable<int> Envelope(Point[] points,int columns,int firstIndex,int endIndex){
+            if(firstIndex>=endIndex)yield break;
             columns=Math.Max(1,Math.Min(10000,columns));
-            if(points.Length<=columns*4){for(int i=0;i<points.Length;i++)yield return i;yield break;}
-            double start=points[0].Frequency,span=points[points.Length-1].Frequency-start;
-            int at=0;
-            while(at<points.Length){
+            if(endIndex-firstIndex<=columns*4){for(int i=firstIndex;i<endIndex;i++)yield return i;yield break;}
+            double start=points[firstIndex].Frequency,span=points[endIndex-1].Frequency-start;
+            int at=firstIndex;
+            while(at<endIndex){
                 int first=-1,last=-1,min=-1,max=-1;
                 int Pixel(int index)=>span==0?0:Math.Min(columns-1,(int)((points[index].Frequency-start)/span*columns));
                 int pixel=Pixel(at);
@@ -135,7 +144,7 @@ namespace PCManager {
                     last=index;
                     if(points[index].Loss<points[min].Loss)min=index;
                     if(points[index].Loss>points[max].Loss)max=index;
-                }while(at<points.Length&&Pixel(at)==pixel);
+                }while(at<endIndex&&Pixel(at)==pixel);
                 if(first<0)continue;
                 int low=Math.Min(min,max),high=Math.Max(min,max);
                 yield return first;

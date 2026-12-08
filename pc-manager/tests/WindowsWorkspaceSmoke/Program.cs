@@ -181,6 +181,7 @@ internal static class Program {
                 };
                 // The PNG tests require a usable chart canvas even without a screenshot.
                 screen.Width=1250;screen.Height=850;Pump(screen.Dispatcher);
+                VerifyDashboardZoom(screen,screenType,tabs,open);
                 VerifyMeasurement(screen,screenType,tabs,open,capture,Path.GetDirectoryName(exe));
                 VerifyTouchstone(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
                 VerifyPrnConversion(screen,tabs,Path.GetDirectoryName(exe));
@@ -475,7 +476,55 @@ internal static class Program {
         Expect(table.Items.Count==0,"Cable range without samples must be empty.");
         ClearPlotRange(page,screen.Dispatcher);
         Expect(table.Items.Count==3,"Clearing cable range must restore the original file.");
+        VerifyRfZoom(page,chart,table,screen.Dispatcher);
 
+
+    }
+
+    static void VerifyDashboardZoom(Window screen,Type screenType,TabControl tabs,MethodInfo open){
+        open.Invoke(screen,new object[]{"dashboard"});Pump(screen.Dispatcher);
+        var page=(FrameworkElement)tabs.SelectedContent;
+        var cpu=RequiredField(screenType,"dashCpuTrend").GetValue(screen);
+        var ram=RequiredField(screenType,"dashRamTrend").GetValue(screen);
+        var slots=cpu.GetType().GetProperty("Slots",Instance);
+        PlotControl<Button>(page,"Kaynak grafiğini yakınlaştır").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(screen.Dispatcher);
+        Expect(Equals(slots.GetValue(cpu,null),12)&&Equals(slots.GetValue(ram,null),12),
+            "Dashboard zoom should narrow both live histories in sync.");
+        PlotControl<Button>(page,"Kaynak grafiğini sığdır").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(screen.Dispatcher);
+        Expect(Equals(slots.GetValue(cpu,null),24)&&Equals(slots.GetValue(ram,null),24),
+            "Dashboard fit restores the full histories.");
+        Console.WriteLine("PASS dashboard CPU/RAM zoom synchronization and fit.");
+    }
+    static void VerifyRfZoom(FrameworkElement page,FrameworkElement graph,DataGrid grid,Dispatcher dispatcher){
+        var viewport=RequiredField(graph.GetType(),"Viewport").GetValue(graph);
+        var type=viewport.GetType();
+        var min=type.GetProperty("Min",Instance);var max=type.GetProperty("Max",Instance);
+        var zoom=type.GetProperty("IsZoomed",Instance);
+        var plus=PlotControl<Button>(page,"Grafiği yakınlaştır");
+        var fit=PlotControl<Button>(page,"Yakınlaştırmayı sıfırla");
+        double span=(double)max.GetValue(viewport,null)-(double)min.GetValue(viewport,null);
+        int rows=grid.Items.Count,selected=grid.SelectedIndex;
+        Expect(span>0&&plus.IsEnabled&&!fit.IsEnabled,"RF chart starts fitted with zoom available.");
+        plus.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(dispatcher);
+        Expect((bool)zoom.GetValue(viewport,null)&&fit.IsEnabled&&
+            (double)max.GetValue(viewport,null)-(double)min.GetValue(viewport,null)<span&&
+            grid.Items.Count==rows&&grid.SelectedIndex==selected,"RF zoom must change only the viewport.");
+        fit.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(dispatcher);
+        Expect(!(bool)zoom.GetValue(viewport,null)&&!fit.IsEnabled&&grid.Items.Count==rows,"RF fit action restores the view.");
+        var rect=(Rect)RequiredField(graph.GetType(),"plot").GetValue(graph);
+        Expect(!rect.IsEmpty,"RF plot must have a visible hit area.");
+        bool cable=graph.GetType().Name=="CableLossChart";
+        var layer=RequiredField(graph.GetType(),cable?"layer":"cachedDrawing");
+        var previous=layer.GetValue(graph);
+        var hover=graph.GetType().GetMethod(cable?"UpdateHover":"RenderHover",Instance);
+        var index=RequiredField(graph.GetType(),cable?"hoverIndex":"hovered");
+        for(int i=1;i<20;i++)
+            hover.Invoke(graph,new object[]{new Point(rect.Left+rect.Width*i/20,rect.Top+rect.Height/2)});
+        Expect((int)index.GetValue(graph)>=0&&previous!=null&&ReferenceEquals(previous,layer.GetValue(graph))&&
+            grid.SelectedIndex==selected,"RF hover must leave cached base graphics and table selection unchanged.");
+        Console.WriteLine("PASS "+graph.GetType().Name+" zoom, fit, stable hover layer and intact table.");
 
     }
 
@@ -555,6 +604,7 @@ internal static class Program {
         Expect(grid.Items.Count==1,"An invalid Touchstone range must preserve the current selection.");
         ClearPlotRange(page,screen.Dispatcher);
         Expect(grid.Items.Count==2,"Clearing Touchstone range must restore the source series.");
+        VerifyRfZoom(page,view,grid,screen.Dispatcher);
 
     }
 

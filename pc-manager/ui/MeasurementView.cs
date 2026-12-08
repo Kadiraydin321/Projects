@@ -465,7 +465,7 @@ namespace PCManager {
         bool Compact=>Zoomed?ViewCost()>65000:data.CompactDisplay;
         internal void ZoomWindow(double? left,double? right){
             if(viewMin==left&&viewMax==right)return;
-            viewMin=left;viewMax=right;ClearHover();ForgetSweep();frameDrawing=null;InvalidateVisual();
+            viewMin=left;viewMax=right;ClearHover();screenSource=null;screenBitmap=null;frameDrawing=null;InvalidateVisual();
         }
         internal void ZoomAt(int direction,double? anchor){
             if(!CanZoom)return;
@@ -531,7 +531,6 @@ namespace PCManager {
         internal void RefreshAppearance(){ClearHover();ForgetSweep();frameDrawing=null;InvalidateVisual();}
         internal void Set(string title,string axisTitle,PlotData.Frame frame,double? frequency,string hint){
             ClearHover();
-            if(Zoomed)ForgetSweep();
             data=frame;viewMin=viewMax=null;
             selectedFrequency=frequency;
             this.title=frequency.HasValue?title+" · "+frequency.Value.ToString("0",Tr)+" MHz":title;
@@ -577,7 +576,7 @@ namespace PCManager {
             if(frameDrawing==null||frameSize!=RenderSize||frameDpi!=dpi){
                 ClearHover();
                 SweepDrawing saved=null;
-                if(overlay&&ReferenceEquals(sweepData,data)){
+                if(overlay&&!Zoomed&&ReferenceEquals(sweepData,data)){
                     if(sweepDrawing!=null&&sweepDrawing.Fits(RenderSize,dpi))saved=sweepDrawing;
                     else if(previousSweepDrawing!=null&&previousSweepDrawing.Fits(RenderSize,dpi)){
                         saved=previousSweepDrawing;previousSweepDrawing=sweepDrawing;sweepDrawing=saved;
@@ -591,7 +590,7 @@ namespace PCManager {
                     using(var drawing=updated.Open())DrawFrame(drawing);
                     updated.Freeze();
                     frameDrawing=updated;
-                    if(overlay&&!plot.IsEmpty){
+                    if(overlay&&!Zoomed&&!plot.IsEmpty){
                         previousSweepDrawing=ReferenceEquals(sweepData,data)?sweepDrawing:null;
                         sweepDrawing=new SweepDrawing{Drawing=updated,Plot=plot,Size=RenderSize,Dpi=dpi};
                         sweepData=data;

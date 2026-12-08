@@ -1,14 +1,21 @@
 using System;
 using System.Globalization;
+using System.Collections;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace PCManager {
     internal sealed class TouchstoneChart : FrameworkElement {
         static readonly CultureInfo Turkish=CultureInfo.GetCultureInfo("tr-TR");
         static readonly Typeface Font=new Typeface("Segoe UI");
-        readonly DrawingVisual selection=new DrawingVisual();
+        readonly DrawingVisual selection=new DrawingVisual(),pointer=new DrawingVisual();
+        internal readonly PlotViewport Viewport=new PlotViewport();
+        int hovered=-1,firstVisible,afterVisible;
+        readonly DispatcherTimer hoverTimer;
+        Point? pendingHover;
         TouchstoneReader.Sweep sweep;
         TouchstoneReader.Parameter parameter;
         bool phase,hasFiniteScale,noMatches;
@@ -21,13 +28,25 @@ namespace PCManager {
         internal event Action<int> PointPicked;
         internal TouchstoneChart(){
             AddVisualChild(selection);
+            AddVisualChild(pointer);
+            Viewport.Changed+=Restyle;
+            hoverTimer=new DispatcherTimer(DispatcherPriority.Background,Dispatcher){Interval=TimeSpan.FromMilliseconds(24)};
+            hoverTimer.Tick+=(s,e)=>{
+                hoverTimer.Stop();
+                var point=pendingHover;pendingHover=null;
+                if(point.HasValue)RenderHover(point.Value);
+            };
+            Unloaded+=(s,e)=>ClearHover();
             ClipToBounds=true;Focusable=false;
             System.Windows.Automation.AutomationProperties.SetName(this,"S11 frekans grafiği");
         }
-        protected override int VisualChildrenCount=>1;
-        protected override Visual GetVisualChild(int index)=>index==0?selection:throw new ArgumentOutOfRangeException(nameof(index));
+        protected override int VisualChildrenCount=>2;
+        protected override Visual GetVisualChild(int index)=>index==0?selection:index==1?pointer:throw new ArgumentOutOfRangeException(nameof(index));
         internal void SetSweep(TouchstoneReader.Sweep value,bool emptyRange=false){
-            sweep=value;noMatches=emptyRange;selected=-1;plot=Rect.Empty;DrawSelection();Restyle();
+            sweep=value;noMatches=emptyRange;selected=-1;
+            Viewport.Reset();
+            Viewport.SetDomain(value==null?0:value.Points[0].Hz,value==null?0:value.Points[value.Points.Count-1].Hz);
+            Restyle();
         }
         internal void SetMetric(TouchstoneReader.Parameter value,bool drawPhase){
             if(parameter==value&&phase==drawPhase)return;
@@ -36,12 +55,37 @@ namespace PCManager {
         }
         double YValue(TouchstoneReader.Point point){var value=point.At(parameter);return phase?value.Phase:value.Db;}
         internal void SetSelected(int index){if(index==selected)return;selected=index;DrawSelection();}
-        internal void Restyle(){cachedDrawing=null;InvalidateVisual();}
+        internal void Restyle(){cachedDrawing=null;plot=Rect.Empty;ClearHover();DrawSelection();InvalidateVisual();}
+        sealed class PointSlice : IReadOnlyList<TouchstoneReader.Point> {
+            readonly IReadOnlyList<TouchstoneReader.Point> source;
+            readonly int first;
+            public int Count{get;}
+            internal PointSlice(IReadOnlyList<TouchstoneReader.Point> source,int first,int end){
+                this.source=source;this.first=first;Count=end-first;
+            }
+            public TouchstoneReader.Point this[int index]=>source[first+index];
+            public IEnumerator<TouchstoneReader.Point> GetEnumerator(){
+                for(int i=0;i<Count;i++)yield return this[i];
+            }
+            IEnumerator IEnumerable.GetEnumerator()=>GetEnumerator();
+        }
+        int Boundary(double hz,bool after){
+            int low=0,high=sweep.Points.Count;
+            while(low<high){
+                int mid=low+(high-low)/2;
+                double mhz=sweep.Points[mid].Hz;
+                if(mhz<hz||(after&&mhz==hz))low=mid+1;else high=mid;
+            }
+            return low;
+        }
+        int NearestVisible(double hz)=>
+            firstVisible<afterVisible?Math.Max(firstVisible,Math.Min(afterVisible-1,sweep.Nearest(hz))):-1;
         protected override void OnRender(DrawingContext context){
             base.OnRender(context);
             if(ActualWidth<=0||ActualHeight<=0)return;
             double dpi=VisualTreeHelper.GetDpi(this).PixelsPerDip;
             if(cachedDrawing==null||RenderSize!=cachedSize||dpi!=cachedDpi){
+                ClearHover();
                 var graph=new DrawingGroup();
                 using(var dc=graph.Open())DrawGraph(dc,dpi);
                 graph.Freeze();cachedDrawing=graph;cachedSize=RenderSize;cachedDpi=dpi;
@@ -51,7 +95,7 @@ namespace PCManager {
         }
         Brush Ink(string resource,Brush fallback)=>TryFindResource(resource) as Brush??fallback;
         double X(double hz){
-            double first=sweep.Points[0].Hz,last=sweep.Points[sweep.Points.Count-1].Hz;
+            double first=Viewport.Min,last=Viewport.Max;
             return first==last?plot.Left+plot.Width/2:plot.Left+plot.Width*((hz-first)/(last-first));
         }
         double Y(double db)=>double.IsNegativeInfinity(db)?plot.Bottom+5:
@@ -68,7 +112,7 @@ namespace PCManager {
             dc.DrawRoundedRectangle(bg,new Pen(grid,1),bounds,8,8);
             plot=Rect.Empty;
             if(ActualWidth<210||ActualHeight<95)return;
-            dc.DrawText(Label(parameter+(phase?" faz (°)":" (dB)")+" · Frekans (MHz)",ink,dpi,13),new Point(12,9));
+            dc.DrawText(Label(parameter+(phase?" faz (°)":" (dB)")+" · MHz"+(Viewport.IsZoomed?" · Yakın görünüm":""),ink,dpi,13),new Point(12,9));
             if(sweep==null){
                 var hint=Label(noMatches?"Seçili aralıkta ölçüm yok. Aralığı değiştir veya temizle.":
                     "Grafiği görmek için .s1p veya .s2p dosyası aç.",muted,dpi);
@@ -76,13 +120,20 @@ namespace PCManager {
                 dc.DrawText(hint,new Point(12,33));return;
             }
             plot=new Rect(68,33,ActualWidth-90,ActualHeight-61);
-            var points=sweep.Points;
-            bool infinity=!phase&&double.IsNegativeInfinity(sweep.Lowest(parameter).At(parameter).Db);
+            firstVisible=Boundary(Viewport.Min,false);afterVisible=Boundary(Viewport.Max,true);
+            if(firstVisible==afterVisible){
+                plot=Rect.Empty;
+                dc.DrawText(Label("Bu yakın görünümde ölçüm yok. Sığdır ile tam aralığa dön.",muted,dpi),new Point(12,33));
+                return;
+            }
+            IReadOnlyList<TouchstoneReader.Point> points=firstVisible==0&&afterVisible==sweep.Points.Count
+                ?sweep.Points:new PointSlice(sweep.Points,firstVisible,afterVisible);
+            bool infinity=false;
             hasFiniteScale=false;scale=1;
             lo=double.PositiveInfinity;hi=double.NegativeInfinity;
             foreach(var point in points){
                 double y=YValue(point);
-                if(double.IsNaN(y)||double.IsInfinity(y))continue;
+                if(double.IsNaN(y)||double.IsInfinity(y)){infinity|=!phase&&double.IsNegativeInfinity(y);continue;}
                 hasFiniteScale=true;lo=Math.Min(lo,y);hi=Math.Max(hi,y);
             }
             if(!hasFiniteScale){lo=-1;hi=0;}
@@ -119,7 +170,7 @@ namespace PCManager {
                     dc.DrawText(label,new Point(Math.Max(2,plot.Left-6-label.Width),y-label.Height/2));
                 }
             }
-            double start=points[0].Hz,end=points[points.Count-1].Hz;
+            double start=Viewport.Min,end=Viewport.Max;
             int ticks=start==end?0:Math.Max(1,Math.Min(6,(int)plot.Width/110));
             string[] xLabels;
             while(true){
@@ -170,7 +221,7 @@ namespace PCManager {
         }
         void DrawSelection(){
             using(var dc=selection.RenderOpen()){
-                if(sweep==null||plot.IsEmpty||selected<0||selected>=sweep.Points.Count)return;
+                if(sweep==null||plot.IsEmpty||selected<firstVisible||selected>=afterVisible)return;
                 var p=sweep.Points[selected];
                 var brush=Ink("PingAccent",SystemColors.HighlightBrush);double x=X(p.Hz);
                 dc.DrawLine(new Pen(brush,1){DashStyle=DashStyles.Dash},new Point(x,plot.Top),new Point(x,plot.Bottom));
@@ -179,14 +230,65 @@ namespace PCManager {
                     dc.DrawEllipse(Ink("PingSoft",SystemColors.WindowBrush),new Pen(brush,2),new Point(x,Y(value)),4,4);
             }
         }
+        double PointerHz(Point p){
+            double f=(p.X-plot.Left)/plot.Width;
+            return Viewport.Min*(1-f)+Viewport.Max*f;
+        }
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e){
             base.OnMouseLeftButtonDown(e);
             var p=e.GetPosition(this);
             if(sweep==null||plot.IsEmpty||p.X<plot.Left||p.X>plot.Right||p.Y<plot.Top||p.Y>plot.Bottom+6)return;
-            double f=(p.X-plot.Left)/plot.Width;
-            double hz=sweep.Points[0].Hz*(1-f)+sweep.Points[sweep.Points.Count-1].Hz*f;
-            PointPicked?.Invoke(sweep.Nearest(hz));
+            int index=NearestVisible(PointerHz(p));
+            if(index<0)return;
+            PointPicked?.Invoke(index);
             e.Handled=true;
+        }
+        protected override void OnMouseWheel(MouseWheelEventArgs e){
+            base.OnMouseWheel(e);
+            var p=e.GetPosition(this);
+            if(e.Delta==0||!Viewport.CanZoom||plot.IsEmpty||!plot.Contains(p)||(Keyboard.Modifiers&ModifierKeys.Control)==0)return;
+            e.Handled=true;Viewport.Zoom(Math.Sign(e.Delta),PointerHz(p));
+        }
+        protected override void OnMouseMove(MouseEventArgs e){
+            base.OnMouseMove(e);
+            Point p=e.GetPosition(this);
+            if(plot.IsEmpty||!plot.Contains(p)){ClearHover();return;}
+            pendingHover=p;
+            if(!hoverTimer.IsEnabled)hoverTimer.Start();
+        }
+        void RenderHover(Point p){
+            int index=plot.IsEmpty||!plot.Contains(p)?-1:NearestVisible(PointerHz(p));
+            if(index<0){ClearHover();return;}
+            if(index==hovered)return;
+            hovered=index;
+            var point=sweep.Points[index];double value=YValue(point),x=X(point.Hz);
+            var ink=Ink("PingInk",SystemColors.ControlTextBrush);
+            var accent=Ink("PingAccent",SystemColors.HighlightBrush);
+            var bg=Ink("PingSoft",SystemColors.WindowBrush);
+            var border=Ink("PingEdge",SystemColors.ActiveBorderBrush);
+            using(var dc=pointer.RenderOpen()){
+                var pen=new Pen(accent,1){DashStyle=DashStyles.Dot};
+                dc.DrawLine(pen,new Point(x,plot.Top),new Point(x,plot.Bottom));
+                if(!double.IsNaN(value)&&!double.IsInfinity(value))
+                    dc.DrawEllipse(bg,new Pen(accent,1.5),new Point(x,Y(value)),3,3);
+                string number=double.IsNaN(value)?"—":double.IsNegativeInfinity(value)?"−∞":value.ToString("G8",Turkish);
+                string caption=(point.Hz/1e6).ToString("G9",Turkish)+" MHz · "+number+(phase?"°":" dB");
+                var label=Label(caption,ink,cachedDpi>0?cachedDpi:VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                label.MaxTextWidth=Math.Max(20,Math.Min(270,ActualWidth-24));
+                label.MaxLineCount=1;label.Trimming=TextTrimming.CharacterEllipsis;
+                double width=label.Width+12;
+                double left=Math.Max(6,Math.Min(x+9,ActualWidth-width-6));
+                if(x+9+width>ActualWidth-6)left=Math.Max(6,x-width-9);
+                var box=new Rect(left,plot.Top+4,width,label.Height+8);
+                dc.DrawRoundedRectangle(bg,new Pen(border,1),box,4,4);
+                dc.DrawText(label,new Point(left+6,box.Y+4));
+            }
+        }
+        protected override void OnMouseLeave(MouseEventArgs e){base.OnMouseLeave(e);ClearHover();}
+        void ClearHover(){
+            hoverTimer.Stop();pendingHover=null;
+            if(hovered<0)return;hovered=-1;
+            using(pointer.RenderOpen()){}
         }
     }
 }

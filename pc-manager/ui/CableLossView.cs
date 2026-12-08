@@ -18,15 +18,20 @@ namespace PCManager {
             var status=new InlineNotice();header.Children.Add(status);
             var range=new RfFrequencyRange();header.Children.Add(range);
             var targetStatus=new InlineNotice();header.Children.Add(targetStatus);
-            var selected=new TextBlock{Margin=new Thickness(0,0,0,6)};header.Children.Add(selected);
             var chart=new CableLossChart{Margin=new Thickness(0,0,0,8)};
+            var navigation=new DockPanel{LastChildFill=true};header.Children.Add(navigation);
+            var zoom=new PlotZoomBar(chart.Viewport);
+            DockPanel.SetDock(zoom,Dock.Left);navigation.Children.Add(zoom);
+            var selected=new TextBlock{Margin=new Thickness(9,0,0,6),VerticalAlignment=VerticalAlignment.Center,
+                TextTrimming=TextTrimming.CharacterEllipsis};
+            navigation.Children.Add(selected);
             var table=Table(new[]{"Ölçüm|Measurement","Frekans (MHz)|Mhz","Kayıp (dB)|Db"});
             table.CanUserSortColumns=false;
             AutomationProperties.SetName(table,"Kablo kaybı ölçüm tablosu");
             VirtualizingPanel.SetIsVirtualizing(table,true);
             VirtualizingPanel.SetVirtualizationMode(table,VirtualizationMode.Recycling);
             var body=new Grid();
-            body.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1.28,GridUnitType.Star)});
+            body.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1.55,GridUnitType.Star)});
             body.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
             body.Children.Add(chart);Grid.SetRow(table,1);body.Children.Add(table);root.Children.Add(body);
             theme.SelectionChanged+=(s,e)=>Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render,new Action(chart.Restyle));
