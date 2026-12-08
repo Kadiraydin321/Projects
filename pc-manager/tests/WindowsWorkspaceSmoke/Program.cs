@@ -496,8 +496,45 @@ internal static class Program {
         Pump(screen.Dispatcher);
         Expect(Equals(slots.GetValue(cpu,null),24)&&Equals(slots.GetValue(ram,null),24),
             "Dashboard fit restores the full histories.");
-        Console.WriteLine("PASS dashboard CPU/RAM zoom synchronization and fit.");
+        var cpuPlot=(FrameworkElement)cpu;
+        var ramPlot=(FrameworkElement)ram;
+        var cpuParent=cpuPlot.Parent;
+        var ramParent=ramPlot.Parent;
+        var child=EnterPlotFullscreen(page,cpuPlot,ramPlot);
+        PlotControl<Button>(child,"Kaynak grafiğini yakınlaştır").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Expect(Equals(slots.GetValue(cpu,null),12)&&Equals(slots.GetValue(ram,null),12),
+            "Dashboard full screen zoom must keep both histories synchronized.");
+        ExitPlotFullscreen(child,false);
+        Expect(cpuPlot.Parent==cpuParent&&ramPlot.Parent==ramParent&&Equals(slots.GetValue(cpu,null),12),
+            "Closing dashboard full screen must restore the same items and retain zoom.");
+        Console.WriteLine("PASS dashboard CPU/RAM zoom, fit and live full-screen plots.");
     }
+    static Window EnterPlotFullscreen(FrameworkElement page,params FrameworkElement[] charts){
+        var entry=PlotControl<Button>(page,"Grafiği tam ekran aç");
+        var owner=Window.GetWindow(page);
+        entry.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(owner.Dispatcher,()=>Window.GetWindow(charts[0])!=null&&Window.GetWindow(charts[0])!=owner&&charts[0].ActualWidth>100,
+            "full-screen plot layout");
+        var child=Window.GetWindow(charts[0]);
+        Expect(child.Owner==owner&&child.WindowState==WindowState.Maximized&&child.WindowStyle==WindowStyle.None&&
+            charts.All(c=>Window.GetWindow(c)==child&&c.IsVisible),"Full screen should host the same live plot(s) in a maximized window.");
+        return child;
+    }
+
+    static void ExitPlotFullscreen(Window full,bool escape){
+        var owner=full.Owner;
+        var exit=PlotControl<Button>(full,"Tam ekrandan çık");
+        if(escape){
+            var key=new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(exit),Environment.TickCount,System.Windows.Input.Key.Escape);
+            key.RoutedEvent=System.Windows.Input.Keyboard.PreviewKeyDownEvent;
+            exit.RaiseEvent(key);
+            Expect(key.Handled,"Escape must be handled by the full-screen window.");
+        }else exit.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(owner.Dispatcher);
+        Expect(!full.IsVisible,"The full-screen window did not close.");
+    }
+
     static void VerifyRfZoom(FrameworkElement page,FrameworkElement graph,DataGrid grid,Dispatcher dispatcher){
         var viewport=RequiredField(graph.GetType(),"Viewport").GetValue(graph);
         var type=viewport.GetType();
@@ -526,7 +563,15 @@ internal static class Program {
             hover.Invoke(graph,new object[]{new Point(rect.Left+rect.Width*i/20,rect.Top+rect.Height/2)});
         Expect((int)index.GetValue(graph)>=0&&previous!=null&&ReferenceEquals(previous,layer.GetValue(graph))&&
             grid.SelectedIndex==selected,"RF hover must leave cached base graphics and table selection unchanged.");
-        Console.WriteLine("PASS "+graph.GetType().Name+" zoom, fit, stable hover layer and intact table.");
+        var parent=graph.Parent;
+        var child=EnterPlotFullscreen(page,graph);
+        PlotControl<Button>(child,"Grafiği yakınlaştır").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(dispatcher);
+        Expect((bool)zoom.GetValue(viewport,null),"Full-screen RF zoom updates the original viewport.");
+        ExitPlotFullscreen(child,graph.GetType().Name=="TouchstoneChart");
+        Expect(graph.Parent==parent&&(bool)zoom.GetValue(viewport,null)&&grid.SelectedIndex==selected&&grid.Items.Count==rows,
+            "Leaving full-screen RF restores the live chart without resetting the view or table.");
+        fit.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(dispatcher);
+        Console.WriteLine("PASS "+graph.GetType().Name+" zoom, fit, stable hover layer and full-screen return.");
 
     }
 
@@ -761,6 +806,21 @@ internal static class Program {
         if(capture!=null)capture("PA-Farki");
         chart.GetType().GetMethod("SnapshotDrawing",Instance).Invoke(chart,null);
         VerifyMeasurementPng(export,Path.Combine(folder,"Sentetik-PA-Farki.png"),screen.Dispatcher);
+        var container=chart.Parent;
+        var child=EnterPlotFullscreen(page,chart);
+        var actual=(FrameworkElement)child.Content;
+        Expect(chart.ActualWidth>actual.ActualWidth*.85,"Full-screen PA chart must use the available width.");
+        PlotControl<Button>(child,"Grafiği yakınlaştır").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(screen.Dispatcher);
+        var zoomed=chart.GetType().GetProperty("Zoomed",Instance);
+        Expect((bool)zoomed.GetValue(chart,null),"The existing PA zoom control works in full screen.");
+        chart.GetType().GetMethod("SnapshotDrawing",Instance).Invoke(chart,null);
+        VerifyMeasurementPng(export,Path.Combine(folder,"Sentetik-PA-TamEkran.png"),screen.Dispatcher);
+        ExitPlotFullscreen(child,true);
+        Expect(chart.Parent==container&&Window.GetWindow(chart)==screen&&(bool)zoomed.GetValue(chart,null)&&
+            ReferenceEquals(frame,Data(chart)),"Returning from PA full screen keeps the active data and zoom.");
+        Console.WriteLine("PASS PA full-screen sizing, zoom, PNG and Escape.");
+
         var compare=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"PA karşılaştırması"));
         compare.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         WaitFor(screen.Dispatcher,()=>Series(charts[0]).Count==2&&Equals(compare.Tag,"primary"),"return to PA comparison");

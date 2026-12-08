@@ -95,6 +95,8 @@ namespace PCManager {
                 dashCpuTrend.SetSlots(count);dashRamTrend.SetSlots(count);UpdateTrendButtons();
             }
             dashCpuTrend.ZoomRequested+=SetTrendZoom;dashRamTrend.ZoomRequested+=SetTrendZoom;
+            trendActions.Children.Add(PlotFullscreen.Entry(this,"Kaynak kullanımı",new[]{dashCpuTrend,dashRamTrend},
+                new[]{near,far,full},new[]{"İşlemci","Bellek"}));
             UpdateTrendButtons();panel.Children.Add(trendActions);
             var storage=new StackPanel();storage.Children.Add(DashHeader("\uEDA2","Yerel depolama"));
             dashDisks.Children.Add(DashText("Disk bilgisi okunuyor…",13));storage.Children.Add(dashDisks);

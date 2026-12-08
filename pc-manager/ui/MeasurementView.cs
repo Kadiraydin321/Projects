@@ -148,6 +148,8 @@ namespace PCManager {
             Grid.SetColumn(pri,2);pulse.Children.Add(width);pulse.Children.Add(pri);plots.Children.Add(pulse);
             var charts=new[]{pa,width,pri};
             long revision=0;
+            zoomBar.Children.Add(PlotFullscreen.Entry(this,"Ölçüm grafiği",new[]{plots},
+                new[]{zoomIn,zoomOut,zoomReset,export},changed:()=>revision++));
             void ZoomButtons(){
                 bool zoomed=charts.Any(c=>c.Zoomed);
                 zoomIn.IsEnabled=charts.Any(c=>c.IsVisible&&c.CanZoom);
@@ -249,7 +251,7 @@ namespace PCManager {
                 var picker=new Microsoft.Win32.SaveFileDialog{Title="Ölçüm grafiğini kaydet",
                     Filter="PNG görüntüsü (*.png)|*.png",DefaultExt=".png",AddExtension=true,OverwritePrompt=true,
                     FileName=showPulse?"PC-Manager-Darbe-Olcumleri.png":showDelta?"PC-Manager-PA-Farki.png":"PC-Manager-PA-Grafigi.png"};
-                try{if(picker.ShowDialog(this)!=true)return;}
+                try{if(picker.ShowDialog(Window.GetWindow(plots)??this)!=true)return;}
                 catch(SystemException){
                     exportNotice.Error("Dosya kaydetme penceresi açılamadı.");
                     return;

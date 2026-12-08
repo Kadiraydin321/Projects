@@ -5,6 +5,7 @@ using System.Windows.Controls;
 
 namespace PCManager {
     internal sealed class PlotZoomBar : WrapPanel {
+        internal readonly Button[] Actions;
         internal PlotZoomBar(PlotViewport viewport){
             if(viewport==null)throw new ArgumentNullException(nameof(viewport));
             Margin=new Thickness(0,0,0,4);
@@ -13,6 +14,7 @@ namespace PCManager {
             var more=Button("+","Grafiği yakınlaştır","Ctrl + fare tekerleğiyle de yakınlaştırabilirsin.");
             var less=Button("−","Grafiği uzaklaştır","Grafiği uzaklaştır");
             var reset=Button("Sığdır","Yakınlaştırmayı sıfırla","Seçili ölçüm aralığının tamamını göster");
+            Actions=new[]{more,less,reset};
             Children.Add(label);Children.Add(more);Children.Add(less);Children.Add(reset);
             more.Click+=(s,e)=>viewport.Zoom(1);less.Click+=(s,e)=>viewport.Zoom(-1);
             reset.Click+=(s,e)=>viewport.Reset();

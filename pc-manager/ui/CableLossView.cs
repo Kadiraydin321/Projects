@@ -22,6 +22,8 @@ namespace PCManager {
             var navigation=new DockPanel{LastChildFill=true};header.Children.Add(navigation);
             var zoom=new PlotZoomBar(chart.Viewport);
             DockPanel.SetDock(zoom,Dock.Left);navigation.Children.Add(zoom);
+            var expand=PlotFullscreen.Entry(this,"Kablo kaybı grafiği",new[]{chart},zoom.Actions);
+            DockPanel.SetDock(expand,Dock.Left);navigation.Children.Add(expand);
             var selected=new TextBlock{Margin=new Thickness(9,0,0,6),VerticalAlignment=VerticalAlignment.Center,
                 TextTrimming=TextTrimming.CharacterEllipsis};
             navigation.Children.Add(selected);
