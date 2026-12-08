@@ -13,6 +13,8 @@ namespace PCManager {
         internal sealed class Point {
             public double Frequency, PA1, PA2, PulseWidth=double.NaN, PRI=double.NaN;
             public int Row;
+            internal bool HasMeasurement=>!double.IsNaN(PA1)||!double.IsNaN(PA2)||
+                !double.IsNaN(PulseWidth)||!double.IsNaN(PRI);
         }
         internal enum Setting { Frequency, Amplitude, PulseWidth, PRI }
         internal struct SettingValue {
@@ -146,7 +148,6 @@ namespace PCManager {
                         var applied=new[]{Measurement(data[6]),Measurement(data[7]),Measurement(data[8]),Measurement(data[9])};
                         var hasApplied=applied.Any(x=>!double.IsNaN(x));
                         if(!plotted)result.Skipped++;
-                        if(!plotted&&!hasApplied)continue;
                         if(++count>MaxPoints)throw new InvalidDataException("Çalışma sayfası 100.000 ölçüm sınırını aşıyor.");
                         if(!groups.TryGetValue(data[3],out var group)){
                             group=new Group{Name=data[3]};groups.Add(group.Name,group);result.Groups.Add(group);
@@ -156,13 +157,29 @@ namespace PCManager {
                             if(!group.Applied.TryGetValue(nominal,out var set))group.Applied.Add(nominal,set=new TestSettings());
                             for(int i=0;i<applied.Length;i++)set.Add((Setting)i,applied[i]);
                         }
-                        if(plotted)group.Points.Add(new Point{Frequency=nominal,PA1=a,PA2=b,PulseWidth=width,PRI=pri,Row=index});
+                        // With a valid frequency and area the row belongs to the repeat sequence,
+                        // even if every channel is missing. Never shift the following observations.
+                        group.Points.Add(new Point{Frequency=nominal,PA1=a,PA2=b,PulseWidth=width,PRI=pri,Row=index});
                     }
                 }
             }
-            result.Groups.RemoveAll(g=>g.Points.Count==0);
+            result.Groups.RemoveAll(g=>!g.Points.Any(p=>p.HasMeasurement));
             foreach(var g in result.Groups)g.Points.Sort((a,b)=>a.Frequency==b.Frequency?a.Row.CompareTo(b.Row):a.Frequency.CompareTo(b.Frequency));
             return result;
+        }
+        // On import only the first area is checked. Start from its first frequency
+        // with real repeated PA readings, not from a frequency in an unchecked area.
+        internal static int? InitialFrequency(Group group,CancellationToken cancellation){
+            if(group==null)return null;
+            double prior=double.NaN;
+            int measured=0;
+            for(int i=0;i<group.Points.Count;i++){
+                if((i&1023)==0)cancellation.ThrowIfCancellationRequested();
+                var p=group.Points[i];
+                if(p.Frequency!=prior){prior=p.Frequency;measured=0;}
+                if((!double.IsNaN(p.PA1)||!double.IsNaN(p.PA2))&&++measured>=2)return (int)prior;
+            }
+            return null;
         }
         internal static TestSettings AppliedAt(IEnumerable<Group> selected,double frequency){
             var combined=new TestSettings();

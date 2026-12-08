@@ -141,16 +141,16 @@ namespace PCManager {
                     }
                 }
                 var value=ActiveParameter();foreach(var row in rows)row.Select(value);
-                grid.ItemsSource=rows;chart.SetSweep(sweep);
-                chart.Visibility=length==0?Visibility.Hidden:Visibility.Visible;
+                grid.ItemsSource=rows;chart.SetSweep(sweep,length==0);
                 go.IsEnabled=frequency.IsEnabled=length>0;
                 frequency.Text=length==0?"":rows[0].Frequency;
                 targetStatus.Text="";
                 RefreshParameter();
                 range.ReportCount(length,allRows.Length);
-                if(previous!=null){
+                if(previous!=null&&sweep!=null){
                     int index=Array.IndexOf(rows,previous);
-                    if(index<0&&sweep!=null)index=sweep.Nearest(previous.Point.Hz);
+                    // Don't silently turn a tracked point into a different
+                    // measurement when the filter excludes it.
                     if(index>=0){frequency.Text=rows[index].Frequency;SelectMeasure(index);}
                 }
             }

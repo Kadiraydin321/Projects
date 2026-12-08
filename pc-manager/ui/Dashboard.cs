@@ -26,7 +26,8 @@ namespace PCManager {
         DashboardSessionReading dashSession;
         DashboardReading dashLast;
         bool dashChanging,dashReading,dashReadingSession,dashGrantBusy,dashGrantApplied;
-        DateTime dashLastSample,dashNextSession;
+        DateTime dashNextSession;
+        long? dashLastSample;
         string dashDisksKey;
         readonly CultureInfo dashboardCulture=CultureInfo.GetCultureInfo("tr-TR");
 
@@ -180,38 +181,44 @@ namespace PCManager {
                 new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
             internal static readonly DependencyProperty TrackProperty=DependencyProperty.Register("Track",typeof(Brush),typeof(DashTrend),
                 new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
-            readonly Queue<double> points=new Queue<double>();
+            readonly DashboardTrendHistory history=new DashboardTrendHistory();
             internal void Add(double? percent,bool reset){
-                if(reset)points.Clear();
-                if(percent.HasValue){
-                    points.Enqueue(Math.Max(0,Math.Min(100,percent.Value)));
-                    if(points.Count>24)points.Dequeue();
-                }
+                history.Add(percent,reset);
                 InvalidateVisual();
             }
             protected override void OnRender(DrawingContext drawing){
                 base.OnRender(drawing);
                 double w=Math.Max(0,ActualWidth-2),h=Math.Max(0,ActualHeight-3);
-                if(w<2||h<2)return;
+                if(w<5||h<2)return;
                 var track=(Brush)GetValue(TrackProperty);
                 if(track!=null)for(int i=0;i<3;i++){
                     var y=1+h*i/2;
                     drawing.DrawLine(new Pen(track,1),new Point(1,y),new Point(w+1,y));
                 }
                 var stroke=(Brush)GetValue(StrokeProperty);
-                var values=points.ToArray();
+                var values=history.Snapshot();
                 if(stroke==null||values.Length==0)return;
                 var geometry=new StreamGeometry();
-                var prev=new Point(1,1+h*(1-values[0]/100));
+                var dots=new List<Point>();
+                Point? last=null,previous=null;
+                bool single=false;
                 using(var shape=geometry.Open()){
-                    shape.BeginFigure(prev,false,false);
-                    for(int i=1;i<values.Length;i++){
-                        prev=new Point(1+w*i/(values.Length-1),1+h*(1-values[i]/100));
-                        shape.LineTo(prev,true,true);
+                    for(int i=0;i<values.Length;i++){
+                        if(!values[i].HasValue){
+                            if(single&&previous.HasValue)dots.Add(previous.Value);
+                            previous=null;single=false;continue;
+                        }
+                        var point=new Point(3+(w-4)*DashboardTrendHistory.X(values.Length,i),1+h*(1-values[i].Value/100));
+                        if(!previous.HasValue){shape.BeginFigure(point,false,false);single=true;}
+                        else{shape.LineTo(point,true,true);single=false;}
+                        previous=point;
+                        if(i==values.Length-1)last=point;
                     }
+                    if(single&&previous.HasValue&&!last.HasValue)dots.Add(previous.Value);
                 }
                 drawing.DrawGeometry(null,new Pen(stroke,1.7),geometry);
-                drawing.DrawEllipse(stroke,null,prev,2.3,2.3);
+                foreach(var point in dots)drawing.DrawEllipse(stroke,null,point,1.7,1.7);
+                if(last.HasValue)drawing.DrawEllipse(stroke,null,last.Value,2.3,2.3);
             }
         }
         string DashboardSize(ulong bytes)=>((double)bytes/(1024*1024*1024)).ToString("0.0",dashboardCulture)+" GB";
@@ -297,16 +304,17 @@ namespace PCManager {
             if(dashReading)return;
             dashReading=true;
             try{
-                var d=await Task.Run(dashboardPlatform.Read);
+                long now=Stopwatch.GetTimestamp();
+                bool reset=DashboardTrendHistory.IsStale(dashLastSample,now,Stopwatch.Frequency);
+                var d=await Task.Run(()=>dashboardPlatform.Read(reset));
                 if(closing)return;
                 dashLast=d;
                 dashRdp.Text=d.Remote;
                 if(dashIp.Text!=d.Ip){dashIp.Text=d.Ip;dashIpFeedback.Text="";}
                 dashIpCopy.IsEnabled=d.HasIp;
                 dashCpuValue.Text=DashboardPercent(d.Cpu);dashRamValue.Text=DashboardPercent(d.Ram);
-                dashCpuDetails.Text=d.Cpu.HasValue?"Canlı kullanım · Son 24 ölçüm":"Ölçüm bekleniyor";
+                dashCpuDetails.Text=d.Cpu.HasValue?"Canlı kullanım · Son 24 örnek":"Ölçüm bekleniyor";
                 dashRamDetails.Text=d.Ram.HasValue?DashboardSize(d.RamUsed)+" / "+DashboardSize(d.RamTotal)+" kullanılıyor":"Ölçüm bekleniyor";
-                var now=DateTime.UtcNow;bool reset=now-dashLastSample>TimeSpan.FromSeconds(12);
                 dashCpuTrend.Add(d.Cpu,reset);dashRamTrend.Add(d.Ram,reset);dashLastSample=now;
                 string diskKey=string.Join("|",d.Disks.Select(x=>x.Name+":"+DashboardSize((ulong)x.Used)+":"+
                     DashboardSize((ulong)x.Total)+":"+((double)x.Used/x.Total).ToString("0.000",dashboardCulture)));

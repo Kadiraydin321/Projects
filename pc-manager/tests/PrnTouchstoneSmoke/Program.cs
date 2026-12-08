@@ -58,6 +58,13 @@ internal static class Program {
             h=PrnTouchstone.Inspect(prn,',');
             data=PrnTouchstone.Read(prn,h.Columns,h.FrequencyUnit,',',h.SkipLines);
             Check(data[0].Mhz==1000&&data[0].Db(2)==-60,"comma table with quotes, trailing separator and kHz");
+            File.WriteAllText(prn,"Frequency (MHz),S11,S21,S12,S22\n\"1000,25\",\"-12,5\",3,-60,-25\n");
+            h=PrnTouchstone.Inspect(prn,',');
+            data=PrnTouchstone.Read(prn,h.Columns,h.FrequencyUnit,',',h.SkipLines);
+            Check(data[0].Mhz==1000.25&&data[0].Db(0)==-12.5,"quoted Turkish decimals in comma-delimited PRN");
+            File.WriteAllText(prn,"\"1000,25\",\"-12,5\",3,-60,-25\n");
+            h=PrnTouchstone.Inspect(prn,',');
+            Check(!h.HasHeader&&h.SkipLines==0,"quoted decimal row is not mistaken for a header");
             File.WriteAllText(prn,"1000000000  -12\t3  -60  -25\n");
             h=PrnTouchstone.Inspect(prn,' ');
             Check(!h.HasHeader&&h.SkipLines==0&&h.FrequencyUnit==null&&h.Columns.All(x=>x==-1),"headerless files require explicit inputs");

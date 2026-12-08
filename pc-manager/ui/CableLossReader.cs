@@ -87,7 +87,37 @@ namespace PCManager {
             if(lo==data.Length)return lo-1;
             return f-data[lo-1].Frequency<=data[lo].Frequency-f?lo-1:lo;
         }
-        // Keep first, last and both local extrema per screen column.
+        internal static string FrequencyLabel(double value,double tickSpacing){
+            if(value==0)return "0";
+            double magnitude=Math.Floor(Math.Log10(Math.Abs(value)));
+            // Keep one significant place beyond the spacing, up to round-trip
+            // precision, without lengthening labels on an ordinary GHz sweep.
+            double needed=tickSpacing>0?magnitude-Math.Floor(Math.Log10(tickSpacing))+2:6;
+            int digits=(int)Math.Max(6,Math.Min(17,needed));
+            return value.ToString("G"+digits.ToString(CultureInfo.InvariantCulture),Turkish);
+        }
+
+        // A graph click can distinguish stacked XML readings by their dB position.
+        // Search only the nearest frequency group; a keyboard MHz search keeps
+        // its existing frequency-only semantics.
+        internal static int Nearest(Point[] data,double f,double loss){
+            int best=Nearest(data,f);
+            if(best<0||!Finite(loss))return best;
+            double frequency=data[best].Frequency;
+            int first=Nearest(data,frequency);
+            double distance=double.PositiveInfinity;
+            for(int i=first;i<data.Length&&data[i].Frequency==frequency;i++){
+                if(!Finite(data[i].Loss))continue;
+                double next=Math.Abs(data[i].Loss-loss);
+                if(next<distance){best=i;distance=next;}
+            }
+            return best;
+        }
+        static bool Finite(double value)=>!double.IsNaN(value)&&!double.IsInfinity(value);
+
+        // Keep the first, last and both local finite extrema per screen column.
+        // The chart uses a raw-data gap index to avoid connecting across omitted
+        // non-finite samples. Letting -∞ compete here would hide a real dip.
         internal static IEnumerable<int> Envelope(Point[] points,int columns){
             if(points.Length==0)yield break;
             columns=Math.Max(1,Math.Min(10000,columns));
@@ -95,15 +125,19 @@ namespace PCManager {
             double start=points[0].Frequency,span=points[points.Length-1].Frequency-start;
             int at=0;
             while(at<points.Length){
-                int first=at,min=at,max=at;
+                int first=-1,last=-1,min=-1,max=-1;
                 int Pixel(int index)=>span==0?0:Math.Min(columns-1,(int)((points[index].Frequency-start)/span*columns));
-                int pixel=Pixel(at++);
-                while(at<points.Length&&Pixel(at)==pixel){
-                    if(points[at].Loss<points[min].Loss)min=at;
-                    if(points[at].Loss>points[max].Loss)max=at;
-                    at++;
-                }
-                int low=Math.Min(min,max),high=Math.Max(min,max),last=at-1;
+                int pixel=Pixel(at);
+                do{
+                    int index=at++;
+                    if(!Finite(points[index].Loss))continue;
+                    if(first<0)first=min=max=index;
+                    last=index;
+                    if(points[index].Loss<points[min].Loss)min=index;
+                    if(points[index].Loss>points[max].Loss)max=index;
+                }while(at<points.Length&&Pixel(at)==pixel);
+                if(first<0)continue;
+                int low=Math.Min(min,max),high=Math.Max(min,max);
                 yield return first;
                 if(low>first&&low<last)yield return low;
                 if(high>low&&high<last)yield return high;

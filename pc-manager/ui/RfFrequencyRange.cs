@@ -53,6 +53,8 @@ namespace PCManager {
         static bool ReadBound(string text,out double? frequency){
             frequency=null;
             if(string.IsNullOrWhiteSpace(text))return true;
+            text=text.Trim();
+            if(text.EndsWith("MHz",StringComparison.OrdinalIgnoreCase))text=text.Substring(0,text.Length-3).TrimEnd();
             if(!(double.TryParse(text,NumberStyles.Float,Turkish,out double value)||
                 double.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out value))||
                 double.IsNaN(value)||double.IsInfinity(value)||value<0)return false;

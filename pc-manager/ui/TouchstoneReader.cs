@@ -17,8 +17,14 @@ namespace PCManager {
             internal double Vswr {
                 get {
                     if(Db>0)return double.NaN;
-                    double magnitude=Math.Pow(10,Db/20);
-                    return magnitude==1?double.PositiveInfinity:(1+magnitude)/(1-magnitude);
+                    if(Db==0)return double.PositiveInfinity;
+                    // Near 0 dB, converting to a linear reflection rounds to 1
+                    // before the actual VSWR becomes infinite. Expand 1-exp(-x)
+                    // directly to avoid cancellation in that range.
+                    double x=-Db*(Math.Log(10)/20);
+                    if(x==0)return double.PositiveInfinity; // finite result no longer representable
+                    double gap=x<1e-4?x*(1+x*(-.5+x*(1.0/6-x/24))):1-Math.Exp(-x);
+                    return 2/gap-1;
                 }
             }
             internal Value(double db,double phase){Db=db;Phase=phase;}
@@ -98,6 +104,44 @@ namespace PCManager {
             }
             Flush(n-1);
             return kept;
+        }
+        internal struct PlotSample {
+            internal readonly int Index;
+            internal readonly bool Connect;
+            internal PlotSample(int index,bool connect){Index=index;Connect=connect;}
+        }
+        // An extrema envelope can omit an undefined sample between two selected
+        // finite samples in the same pixel. Never invent a line through that gap.
+        internal static IReadOnlyList<PlotSample> PlotSamples(IReadOnlyList<Point> points,int columns,
+            Parameter parameter,bool phase){
+            var indices=Envelope(points,columns,parameter,phase);
+            var output=new List<PlotSample>(indices.Count);
+            int last=-1;
+            bool Connected(int i){
+                var value=points[i].At(parameter);
+                return Finite(phase?value.Phase:value.Db);
+            }
+            foreach(int index in indices){
+                bool continuous=last>=0&&Connected(last)&&Connected(index);
+                for(int i=last+1;continuous&&i<index;i++)continuous=Connected(i);
+                output.Add(new PlotSample(index,continuous));
+                last=index;
+            }
+            return output;
+        }
+        // A fixed precision would label every tick identically on narrow sweeps.
+        internal static string[] AxisLabels(double[] values,IFormatProvider culture){
+            var labels=new string[values.Length];
+            for(int precision=5;precision<=17;precision++){
+                string format="G"+precision.ToString(CultureInfo.InvariantCulture);
+                bool distinct=true;
+                for(int i=0;i<values.Length;i++){
+                    labels[i]=(values[i]==0?0:values[i]).ToString(format,culture);
+                    if(i>0&&values[i]!=values[i-1]&&labels[i]==labels[i-1])distinct=false;
+                }
+                if(distinct)return labels;
+            }
+            return labels;
         }
         internal static Sweep Read(string path,CancellationToken cancel){
             string extension=Path.GetExtension(path);

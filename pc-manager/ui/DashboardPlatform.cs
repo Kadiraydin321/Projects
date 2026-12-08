@@ -55,7 +55,8 @@ namespace PCManager {
             if(total==0||idle-oldIdle>total)return null;
             return 100*(1-(idle-oldIdle)/total);
         }
-        internal DashboardReading Read(){
+        internal DashboardReading Read(bool resetCpuBaseline=false){
+            if(resetCpuBaseline)haveCpu=false;
             var d=new DashboardReading {Cpu=Cpu()};
             var mem=new MemoryStatus {Size=(uint)Marshal.SizeOf(typeof(MemoryStatus))};
             if(GlobalMemoryStatusEx(ref mem)&&mem.TotalPhysical>0&&mem.FreePhysical<=mem.TotalPhysical){

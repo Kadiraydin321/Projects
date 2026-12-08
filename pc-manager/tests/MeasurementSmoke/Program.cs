@@ -65,7 +65,7 @@ static class Program {
             var result=MeasurementWorkbook.Read(path);
             Check(result.Sheet=="Ölçümler"&&result.Groups.Count==2&&result.Skipped==1,"sheet selection and skipped count");
             var a=result.Groups[0];var b=result.Groups[1];
-            Check(a.Name=="Alan A"&&a.Points.Count==247&&b.Points.Count==1,"variable lengths and independent dynamic fields");
+            Check(a.Name=="Alan A"&&a.Points.Count==247&&b.Points.Count==2,"variable lengths and independent dynamic fields");
             Check(a.Points.Select(p=>p.Frequency).Distinct().Take(3).SequenceEqual(new double[]{1000,1025,1050}),"25 MHz rounded and sorted");
             Check(a.Points.First(p=>p.Frequency==1050).PA1==-4.5&&b.Points[0].PA1==-35&&b.Points[0].PA2==-40,"preserve PA and separate overlapping frequencies");
             Check(a.Points[0].PulseWidth==0.125&&a.Points[0].PRI==7.5&&double.IsNaN(b.Points[0].PRI)&&result.PulseWidthLabel=="Pulse Width (us)"&&result.PRILabel=="PRI (ms)","G and I readings, header units, missing values");
@@ -79,8 +79,16 @@ static class Program {
             Check(pwLow>0&&pwLow<0.00012&&pwHigh>0.000125&&pwHigh<0.0002,"small pulse-width values retain meaningful scale");
             var same=MeasurementWorkbook.AtFrequency(a.Points,1000);
             Check(same.Count==121&&same[0].Row==3&&same[1].Row==200&&same[120].Row==319&&
-                same[120].PA1==-139&&MeasurementWorkbook.AtFrequency(b.Points,1000).Count==1,
+                same[120].PA1==-139&&MeasurementWorkbook.AtFrequency(b.Points,1000).Count==2,
                 "preserve all repeated frequencies in each group and original order");
+            Check(b.Points[1].Row==5&&!b.Points[1].HasMeasurement&&double.IsNaN(b.Points[1].PA2),
+                "an entirely blank/invalid measurement row still reserves its original repeat slot");
+            Check(MeasurementWorkbook.InitialFrequency(b,default)==null&&MeasurementWorkbook.InitialFrequency(a,default)==1000,
+                "initial frequency must have two actual readings in the checked area");
+            var trailingBlank=MeasurementPlotData.Prepare(
+                new[]{new MeasurementPlotData.Request(b,0,MeasurementPlotData.Channel.PA1)},true,1000,default);
+            Check(trailingBlank.Series.Count==1&&trailingBlank.From==1&&trailingBlank.To==2&&trailingBlank.Series[0].End==2,
+                "a leading/trailing blank still occupies its original repeat axis position");
             Check(MeasurementWorkbook.AtFrequency(a.Points,1030).Count==0,"no nearest replacement for missing nominal frequency");
             var at1=MeasurementWorkbook.AppliedAt(new[]{a},1000);
             Check(at1[MeasurementWorkbook.Setting.Frequency].Value==1000&&at1[MeasurementWorkbook.Setting.Amplitude].Value==-12&&
@@ -145,6 +153,16 @@ static class Program {
             var crowded=freq.Steps().Where(t=>t.LeftFrequency==1025&&t.RightFrequency==1050).ToArray();
             Check(crowded.Length==120&&crowded.Last().StartEstimated&&crowded.All(t=>t.Repeat<=120)&&
                 freq.Blocks[1050].Raw.Count==121,"unmatched extra remains a real point, not falsely paired");
+            var hole=new MeasurementWorkbook.Group{Name="Yalnızca tahmini frekans"};
+            hole.Points.AddRange(new[]{
+                new MeasurementWorkbook.Point{Frequency=1000,PA1=-12,PA2=-13,Row=2},
+                new MeasurementWorkbook.Point{Frequency=1050,PA1=-16,PA2=-17,Row=3}
+            });
+            var estimates=MeasurementPlotData.Prepare(new[]{new MeasurementPlotData.Request(hole,0,MeasurementPlotData.Channel.PA1)},
+                true,null,default,1025,1025);
+            Check(estimates.Series.Count==1&&estimates.HasEstimates&&estimates.Series[0].Sweep.Estimates[0].Estimate== -14&&
+                estimates.Series[0].Sweep.Blocks[1025].Raw.Count==0,
+                "a range with just one estimable hole renders as estimated, never as a real observation");
             var wide=new MeasurementWorkbook.Group{Name="1000–4000 MHz"};
             for(int hz=1000;hz<=4000;hz+=25){
                 for(int r=0;r<2;r++)wide.Points.Add(new MeasurementWorkbook.Point{
@@ -188,7 +206,7 @@ static class Program {
             Check(FrequencyLookup.Suggest(picks,101,7).Length==0&&!FrequencyLookup.Contains(picks,1010)&&FrequencyLookup.Contains(picks,1000),"do not guess missing frequencies");
             var many=Enumerable.Range(0,100000).Select(i=>i*25).ToArray();
             Check(FrequencyLookup.Suggest(many,1,7).Length==7&&FrequencyLookup.Suggest(many,24999,7).Length>0,"large frequency table remains searchable");
-            Console.WriteLine("Excel measurements: 41 checks passed.");
+            Console.WriteLine("Excel measurements: 45 checks passed.");
             LargeSweep();
 
         }finally{if(File.Exists(path))File.Delete(path);}

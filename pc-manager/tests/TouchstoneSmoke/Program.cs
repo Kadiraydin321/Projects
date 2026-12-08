@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -52,6 +53,25 @@ static class Program {
         two=TouchstoneReader.Parse(new StringReader("# Hz S DB\n0 -20 0 0 0 -1 0 -20 0\n1 -99 0 40 -80 -1 0 -20 0\n2 -20 0 -5 80 -1 0 -20 0\n3 -20 0 0 0 -1 0 -20 0"),ports:2);
         Check(TouchstoneReader.Envelope(two.Points,1,TouchstoneReader.Parameter.S21).SequenceEqual(new[]{0,1,2,3})&&
             TouchstoneReader.Envelope(two.Points,1,TouchstoneReader.Parameter.S21,true).SequenceEqual(new[]{0,1,2,3}),"envelope retains selected magnitude and phase extrema");
+        var reflection=Read("# Hz S DB\n0 -1e-17 0\n1 0 0\n2 1e-17 0");
+        var expectedVswr=40/(Math.Log(10)*1e-17);
+        Check(Math.Abs(reflection.Points[0].Vswr/expectedVswr-1)<1e-12&&
+            double.IsPositiveInfinity(reflection.Points[1].Vswr)&&double.IsNaN(reflection.Points[2].Vswr),
+            "near-zero negative dB retains finite VSWR; unity and active reflection remain distinct");
+        var gap=Read("# Hz S RI\n0 1 0\n1 0 0\n2 1 1\n3 1 2\n4 1 1");
+        var samples=TouchstoneReader.PlotSamples(gap.Points,1,TouchstoneReader.Parameter.S11,true);
+        Check(samples.Select(x=>x.Index).SequenceEqual(new[]{0,3,4})&&
+            samples.Select(x=>x.Connect).SequenceEqual(new[]{false,false,true}),
+            "pixel envelope must not connect phase line across omitted undefined RI samples");
+        gap=Read("# Hz S MA\n0 .1 0\n1 0 0\n2 .1 0\n3 .4 0\n4 0 0\n5 .1 0");
+        samples=TouchstoneReader.PlotSamples(gap.Points,1,TouchstoneReader.Parameter.S11,false);
+        Check(samples.Select(x=>x.Index).SequenceEqual(new[]{0,1,3,5})&&!samples[3].Connect,
+            "a second zero-magnitude point must break the line even if only one is retained as a pixel extremum");
+        var axis=TouchstoneReader.AxisLabels(new[]{1000.00001,1000.00002,1000.00003},CultureInfo.GetCultureInfo("tr-TR"));
+        Check(axis.Distinct().Count()==3&&axis.All(x=>x.Contains(",")),
+            "narrow frequency axis retains distinct localized labels");
+        axis=TouchstoneReader.AxisLabels(new[]{-20.000001,-20.000002,-20.000003},CultureInfo.InvariantCulture);
+        Check(axis.Distinct().Count()==3,"narrow magnitude axis retains distinct labels");
         string path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".S2P");
         try{
             File.WriteAllText(path,"# Hz S DB\n1 -10 0 12 0 -30 0 -15 0");

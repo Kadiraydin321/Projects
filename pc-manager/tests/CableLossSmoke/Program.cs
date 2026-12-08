@@ -52,6 +52,26 @@ static class Program {
                 Check(cancelled,"honors cancellation");
             }
             TouchstoneCases(path);
+            var repeated=new[]{
+                new CableLossReader.Point(0,799,-5),
+                new CableLossReader.Point(1,800,double.NegativeInfinity),
+                new CableLossReader.Point(2,800,-12),
+                new CableLossReader.Point(3,800,-27),
+                new CableLossReader.Point(4,801,-5)};
+            Check(CableLossReader.Nearest(repeated,799.9,-20)==3&&
+                  CableLossReader.Nearest(repeated,800.1,-9)==2&&
+                  CableLossReader.Nearest(repeated,801,-12)==4,
+                  "click picks the closest drawable dB among repeated frequencies only");
+            Check(CableLossReader.FrequencyLabel(1000.0001,.0001)=="1000,0001"&&
+                  CableLossReader.FrequencyLabel(1000.0002,.0001)=="1000,0002",
+                  "narrow sub-kHz sweeps keep distinct MHz labels");
+            var gapped=Enumerable.Range(0,240).Select(i=>new CableLossReader.Point(i,1000+i,
+                i<10||i==97||i>=230?double.NegativeInfinity:i==71?-90:i==161?4:-3)).ToArray();
+            Check(CableLossReader.Envelope(gapped,1).SequenceEqual(new[]{10,71,161,229}),
+                  "finite edge samples and real peaks survive infinite gaps in one pixel");
+            var noFinite=Enumerable.Range(0,240).Select(i=>new CableLossReader.Point(i,1000+i,double.NegativeInfinity)).ToArray();
+            Check(!CableLossReader.Envelope(noFinite,2).Any(),
+                  "a downsampled all-gap sweep adds no fake drawable values");
             var sweep=Enumerable.Range(0,50000).Select(i=>new CableLossReader.Point(i,800+i/10d,i==3000?-90:i==2000?6:-3)).ToArray();
             var envelope=CableLossReader.Envelope(sweep,100).ToArray();
             Check(envelope.Length<=400&&envelope.First()==0&&envelope.Last()==49999&&envelope.Contains(3000)&&envelope.Contains(2000),"large graphs retain dips and peaks in bounded geometry");

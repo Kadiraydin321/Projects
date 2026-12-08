@@ -72,7 +72,8 @@ namespace PCManager {
             }
             plot=new Rect(70,36,ActualWidth-90,ActualHeight-81);
             start=data[0].Frequency;end=data[data.Length-1].Frequency;
-            if(start==end){start-=1;end+=1;}
+            bool single=start==end;
+            if(single){start-=1;end+=1;}
             double pad=min==max?.5:Math.Max(.02,(max-min)*.08);
             low=min-pad;high=max+pad;
             for(int i=0;i<=4;i++){
@@ -82,12 +83,16 @@ namespace PCManager {
                 dc.DrawText(label,new System.Windows.Point(Math.Max(3,plot.Left-label.Width-6),y-label.Height/2));
             }
             int ticks=Math.Max(1,Math.Min(7,(int)(plot.Width/85)));
+            double labelRight=-10;
             for(int i=0;i<=ticks;i++){
                 double value=start+(end-start)*i/ticks,x=X(value);
-                if(data.Length==1){if(i!=0)continue;value=data[0].Frequency;x=X(value);}
+                if(single){if(i!=0)continue;value=data[0].Frequency;x=X(value);}
                 dc.DrawLine(edge,new System.Windows.Point(x,plot.Top),new System.Windows.Point(x,plot.Bottom));
-                var label=Text(value.ToString("G6",CableLossReader.Turkish),subdued,scale,11);
-                dc.DrawText(label,new System.Windows.Point(Math.Max(3,Math.Min(x-label.Width/2,ActualWidth-3-label.Width)),plot.Bottom+5));
+                var label=Text(single?data[0].Mhz:CableLossReader.FrequencyLabel(value,(end-start)/ticks),subdued,scale,11);
+                double labelX=Math.Max(3,Math.Min(x-label.Width/2,ActualWidth-3-label.Width));
+                if(labelX<labelRight+4)continue;
+                dc.DrawText(label,new System.Windows.Point(labelX,plot.Bottom+5));
+                labelRight=labelX+label.Width;
             }
             var xlabel=Text("Frekans (MHz)",subdued,scale,11);
             dc.DrawText(xlabel,new System.Windows.Point(plot.Left+(plot.Width-xlabel.Width)/2,plot.Bottom+23));
@@ -119,7 +124,8 @@ namespace PCManager {
             var p=e.GetPosition(this);
             if(!plot.Contains(p))return;
             double f=start+(p.X-plot.Left)/plot.Width*(end-start);
-            int index=CableLossReader.Nearest(data,f);
+            double loss=low+(plot.Bottom-p.Y)/plot.Height*(high-low);
+            int index=CableLossReader.Nearest(data,f,loss);
             if(index>=0)Picked?.Invoke(index);
         }
     }

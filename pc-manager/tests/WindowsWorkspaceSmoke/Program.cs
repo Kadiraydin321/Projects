@@ -468,7 +468,7 @@ internal static class Program {
             System.Windows.Automation.AutomationProperties.GetName(chart).Contains("Yansıma"),
             "Single-port S11 must not be labelled cable transmission loss; its zero magnitude must remain visible in the table.");
         Console.WriteLine("PASS cable screen S21/S12 transmission, MHz selection, S11 reflection and infinite-value gap");
-        SetPlotRange(page,"1025","1025",screen.Dispatcher);
+        SetPlotRange(page,"1025,000 MHz","1025.000 mhz",screen.Dispatcher);
         Expect(table.Items.Count==1&&CableCell(table.Items[0],"Mhz")=="1025"&&CableCell(table.Items[0],"Db")=="−∞",
             "Cable range must include the exact boundary without fabricating a dB number.");
         SetPlotRange(page,"1100","1200",screen.Dispatcher);
@@ -548,7 +548,7 @@ internal static class Program {
         Expect(picker.Items.Count==1&&picker.SelectedItem.ToString()=="S11"&&grid.Items.Count==2,
             "The single-port S11 reader must still work.");
         Console.WriteLine("PASS Touchstone import and native S11, S21, S12, S22 magnitude/phase plots; .s1p remains compatible");
-        SetPlotRange(page,"1000,1","1025",screen.Dispatcher);
+        SetPlotRange(page,"1000,1 MHz","1025 MHz",screen.Dispatcher);
         Expect(grid.Items.Count==1&&CableCell(grid.Items[0],"Frequency")=="1025",
             "Touchstone range must support decimal comma and include the upper endpoint.");
         SetPlotRange(page,"1200","1000",screen.Dispatcher);

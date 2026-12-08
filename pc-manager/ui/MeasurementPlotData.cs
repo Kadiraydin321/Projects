@@ -136,17 +136,25 @@ namespace PCManager {
                     double at=frequency.HasValue?i-first+1:point.Frequency;
                     fmin=Math.Min(fmin,at);fmax=Math.Max(fmax,at);
                 }
-                if(!any)continue;
+                if(!any&&(!amplitude||frequency.HasValue||!frame.RangeActive))continue;
                 Overlay sweep=null;
                 if(amplitude&&!frequency.HasValue){
+                    // An otherwise empty bounded view can still contain a marked
+                    // estimate (e.g. a 1025 MHz hole between 1000 and 1050 MHz).
                     var pair=Cache.GetValue(req.Group,g=>new Pair(g));
                     sweep=(req.Kind==Channel.PA1?pair.PA1:pair.PA2).Value.Restrict(start,end,ct);
                     foreach(var block in sweep.Estimates){
+                        any=true;
                         double estimate=block.Estimate.Value;
                         min=Math.Min(min,estimate);max=Math.Max(max,estimate);
                         fmin=Math.Min(fmin,block.Frequency);fmax=Math.Max(fmax,block.Frequency);
                     }
                     frame.HasEstimates|=sweep.Estimates.Length>0;
+                }
+                if(!any)continue;
+                if(frequency.HasValue){
+                    // Keep the whole repeat span, including leading/trailing blanks.
+                    fmin=1;fmax=Math.Max(fmax,afterLast-first);
                 }
                 frame.HasPA1|=req.Kind==Channel.PA1;frame.HasPA2|=req.Kind==Channel.PA2;
                 frame.Series.Add(new Series(req,first,afterLast,sweep,repeated));

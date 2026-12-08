@@ -11,7 +11,7 @@ namespace PCManager {
         readonly DrawingVisual selection=new DrawingVisual();
         TouchstoneReader.Sweep sweep;
         TouchstoneReader.Parameter parameter;
-        bool phase,hasFiniteScale;
+        bool phase,hasFiniteScale,noMatches;
         double scale=1;
         DrawingGroup cachedDrawing;
         Rect plot;
@@ -26,7 +26,9 @@ namespace PCManager {
         }
         protected override int VisualChildrenCount=>1;
         protected override Visual GetVisualChild(int index)=>index==0?selection:throw new ArgumentOutOfRangeException(nameof(index));
-        internal void SetSweep(TouchstoneReader.Sweep value){sweep=value;selected=-1;plot=Rect.Empty;DrawSelection();Restyle();}
+        internal void SetSweep(TouchstoneReader.Sweep value,bool emptyRange=false){
+            sweep=value;noMatches=emptyRange;selected=-1;plot=Rect.Empty;DrawSelection();Restyle();
+        }
         internal void SetMetric(TouchstoneReader.Parameter value,bool drawPhase){
             if(parameter==value&&phase==drawPhase)return;
             parameter=value;phase=drawPhase;plot=Rect.Empty;DrawSelection();Restyle();
@@ -54,7 +56,6 @@ namespace PCManager {
         }
         double Y(double db)=>double.IsNegativeInfinity(db)?plot.Bottom+5:
             plot.Bottom-plot.Height*((db/scale-lo)/(hi-lo));
-        static string F(double n)=>n.ToString("G5",Turkish);
         static FormattedText Label(string text,Brush ink,double dpi,double size=11)=>
             new FormattedText(text,Turkish,FlowDirection.LeftToRight,Font,size,ink,dpi);
         void DrawGraph(DrawingContext dc,double dpi){
@@ -68,7 +69,12 @@ namespace PCManager {
             plot=Rect.Empty;
             if(ActualWidth<210||ActualHeight<95)return;
             dc.DrawText(Label(parameter+(phase?" faz (°)":" (dB)")+" · Frekans (MHz)",ink,dpi,13),new Point(12,9));
-            if(sweep==null){dc.DrawText(Label("Grafiği görmek için .s1p veya .s2p dosyası aç.",muted,dpi),new Point(12,33));return;}
+            if(sweep==null){
+                var hint=Label(noMatches?"Seçili aralıkta ölçüm yok. Aralığı değiştir veya temizle.":
+                    "Grafiği görmek için .s1p veya .s2p dosyası aç.",muted,dpi);
+                hint.MaxTextWidth=Math.Max(1,ActualWidth-24);
+                dc.DrawText(hint,new Point(12,33));return;
+            }
             plot=new Rect(68,33,ActualWidth-90,ActualHeight-61);
             var points=sweep.Points;
             bool infinity=!phase&&double.IsNegativeInfinity(sweep.Lowest(parameter).At(parameter).Db);
@@ -86,50 +92,76 @@ namespace PCManager {
                     lo=Math.Max(-double.MaxValue,lo-padding);hi=Math.Min(double.MaxValue,hi+padding);
                 }
                 // Normalize only very large values. The raw span could overflow.
-                scale=Math.Max(Math.Abs(lo),Math.Abs(hi))>1e150?Math.Max(Math.Abs(lo),Math.Abs(hi)):1;
+                if(double.IsInfinity(hi-lo))scale=Math.Max(Math.Abs(lo),Math.Abs(hi));
                 lo/=scale;hi/=scale;
             }
+            if(phase&&!hasFiniteScale){
+                dc.DrawText(Label("Bu ölçümlerde faz tanımsız.",muted,dpi),new Point(12,33));
+                plot=Rect.Empty;return;
+            }
             var gridPen=new Pen(grid,1);
-            for(int i=0;i<=3;i++){
-                double f=i/3.0,y=plot.Bottom-f*plot.Height;
+            const int yTicks=3;
+            var yValues=new double[yTicks+1];
+            for(int i=0;i<=yTicks;i++){
+                double f=(double)i/yTicks;
+                yValues[i]=(lo*(1-f)+hi*f)*scale;
+            }
+            var yLabels=TouchstoneReader.AxisLabels(yValues,Turkish);
+            double gutter=68;
+            foreach(string yLabel in yLabels)gutter=Math.Max(gutter,Label(yLabel,muted,dpi).Width+9);
+            gutter=Math.Min(gutter,ActualWidth*.48);
+            plot=new Rect(gutter,plot.Y,ActualWidth-gutter-22,plot.Height);
+            for(int i=0;i<=yTicks;i++){
+                double f=(double)i/yTicks,y=plot.Bottom-f*plot.Height;
                 dc.DrawLine(gridPen,new Point(plot.Left,y),new Point(plot.Right,y));
                 if(hasFiniteScale){
-                    var label=Label(F((lo*(1-f)+hi*f)*scale),muted,dpi);
+                    var label=Label(yLabels[i],muted,dpi);
                     dc.DrawText(label,new Point(Math.Max(2,plot.Left-6-label.Width),y-label.Height/2));
                 }
             }
             double start=points[0].Hz,end=points[points.Count-1].Hz;
-            int ticks=start==end?0:Math.Max(2,Math.Min(6,(int)plot.Width/110));
+            int ticks=start==end?0:Math.Max(1,Math.Min(6,(int)plot.Width/110));
+            string[] xLabels;
+            while(true){
+                var xValues=new double[ticks+1];
+                double widestLabel=0;
+                for(int i=0;i<=ticks;i++){
+                    double f=ticks==0?.5:(double)i/ticks;
+                    xValues[i]=(start*(1-f)+end*f)/1e6;
+                }
+                xLabels=TouchstoneReader.AxisLabels(xValues,Turkish);
+                foreach(string xLabel in xLabels)widestLabel=Math.Max(widestLabel,Label(xLabel,muted,dpi).Width);
+                if(ticks<=1||widestLabel+10<=plot.Width/ticks)break;
+                ticks--;
+            }
             for(int i=0;i<=ticks;i++){
                 double f=ticks==0?.5:(double)i/ticks;
                 double x=plot.Left+plot.Width*f;
                 dc.DrawLine(gridPen,new Point(x,plot.Top),new Point(x,plot.Bottom));
-                var label=Label(F((start*(1-f)+end*f)/1e6),muted,dpi);
+                var label=Label(xLabels[i],muted,dpi);
                 dc.DrawText(label,new Point(Math.Max(3,Math.Min(x-label.Width/2,ActualWidth-3-label.Width)),plot.Bottom+9));
             }
-            var indices=TouchstoneReader.Envelope(points,(int)Math.Ceiling(plot.Width),parameter,phase);
+            var samples=TouchstoneReader.PlotSamples(points,(int)Math.Ceiling(plot.Width),parameter,phase);
             var line=new StreamGeometry();
             using(var path=line.Open()){
-                bool active=false;
-                foreach(int i in indices){
-                    var p=points[i];
+                foreach(var sample in samples){
+                    var p=points[sample.Index];
                     var value=YValue(p);
-                    if(double.IsNaN(value)||double.IsNegativeInfinity(value)){active=false;continue;}
+                    if(double.IsNaN(value)||double.IsInfinity(value))continue;
                     var physical=new Point(X(p.Hz),Y(value));
-                    if(active)path.LineTo(physical,true,false);
-                    else{path.BeginFigure(physical,false,false);active=true;}
+                    if(sample.Connect)path.LineTo(physical,true,false);
+                    else path.BeginFigure(physical,false,false);
                 }
             }
             line.Freeze();
             dc.DrawGeometry(null,new Pen(accent,1.4),line);
-            if(indices.Count<=120||infinity){
-                foreach(int i in indices){
-                    var p=points[i];double value=YValue(p);
-                    if(double.IsNaN(value))continue;
-                    bool negativeInfinity=double.IsNegativeInfinity(value);
-                    if(negativeInfinity||indices.Count<=120)dc.DrawEllipse(accent,null,
-                        new Point(X(p.Hz),Y(value)),negativeInfinity?1.6:2,negativeInfinity?1.6:2);
-                }
+            for(int i=0;i<samples.Count;i++){
+                var sample=samples[i];var p=points[sample.Index];double value=YValue(p);
+                if(double.IsNaN(value)||double.IsPositiveInfinity(value))continue;
+                bool negativeInfinity=double.IsNegativeInfinity(value);
+                bool isolated=!sample.Connect&&(i+1==samples.Count||!samples[i+1].Connect);
+                if(negativeInfinity||samples.Count<=120||isolated)dc.DrawEllipse(accent,null,
+                    new Point(X(p.Hz),Y(value)),negativeInfinity?1.6:2,negativeInfinity?1.6:2);
             }
             if(infinity){
                 var note=Label("−∞: eksenin altında",muted,dpi);

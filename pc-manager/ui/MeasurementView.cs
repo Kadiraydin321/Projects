@@ -223,7 +223,7 @@ namespace PCManager {
                 string count=chosen.Count==0?"":chosen.Count+" dinamik alan · "+chosen.Sum(x=>{
                     PlotData.PointRange(x.x.Item2.Points,f,start,end,out int firstRow,out int afterLastRow);
                     return afterLastRow-firstRow;
-                })+" ölçüm satırı";
+                })+" kayıt";
                 string xMode=f.HasValue?f.Value.ToString("0",CultureInfo.GetCultureInfo("tr-TR"))+" MHz · Ölçüm sırası":
                     hasRange?"Aralık: "+rangeText:"Tüm frekanslar · MHz";
                 meta.Text=xMode+(count.Length==0?"":"  |  "+count);meta.ToolTip=meta.Text;
@@ -256,8 +256,18 @@ namespace PCManager {
                     graphStatus.Text="";
                 }catch(OperationCanceledException){
                     // Superseded by a newer selection or window close.
-                }catch(Exception){
-                    if(!closing&&preparing==work)graphStatus.Error("Grafik hazırlanamadı. Filtreyi değiştirip yeniden dene.");
+                }catch(Exception ex){
+                    if(!closing&&preparing==work){
+                        // The footer already reflects the new filter. Do not present a
+                        // stale frame under the new selection's metadata after failure.
+                        var failed=new PlotData.Frame();
+                        if(pulseMode){
+                            width.Set("Pulse Width",workbook?.PulseWidthLabel??"Pulse Width",failed,f,"Grafik hazırlanamadı.");
+                            pri.Set("PRI",workbook?.PRILabel??"PRI",failed,f,"Grafik hazırlanamadı.");
+                        }else pa.Set("PA karşılaştırması","Genlik",failed,f,"Grafik hazırlanamadı.");
+                        StartupReport.Record("measurement-frame",ex);
+                        graphStatus.Error("Grafik hazırlanamadı. Filtreyi değiştirip yeniden dene.");
+                    }
                 }finally{
                     if(preparing==work)preparing=null;
                     work.Dispose();
@@ -331,14 +341,12 @@ namespace PCManager {
                     var imported=await Task.Run(()=>{
                         var data=MeasurementWorkbook.Read(path,import.Token);
                         var values=new SortedSet<int>();
-                        int? repeated=null;
                         foreach(var g in data.Groups)for(int i=0;i<g.Points.Count;i++){
                             if((i&1023)==0)import.Token.ThrowIfCancellationRequested();
-                            var frequency=(int)g.Points[i].Frequency;
-                            values.Add(frequency);
-                            if(!repeated.HasValue&&i>0&&frequency==g.Points[i-1].Frequency)repeated=frequency;
+                            var point=g.Points[i];
+                            if(point.HasMeasurement)values.Add((int)point.Frequency);
                         }
-                        return Tuple.Create(data,values.ToArray(),repeated);
+                        return Tuple.Create(data,values.ToArray(),MeasurementWorkbook.InitialFrequency(data.Groups.FirstOrDefault(),import.Token));
                     },import.Token);
                     var result=imported.Item1;
                     if(closing)return;
@@ -358,7 +366,7 @@ namespace PCManager {
                     var label=Path.GetFileName(path)+" · "+result.Sheet;
                     fileLabel.Text=label;fileLabel.ToolTip=path;
                     ShowFilters(false);ShowSettings(false);
-                    if(result.Skipped>0)notice.Warn("Geçerli frekans, dinamik alan veya ölçüm içermeyen "+result.Skipped+" satır çizilmedi.");
+                    if(result.Skipped>0)notice.Warn(result.Skipped+" satırda frekans, dinamik alan veya ölçüm değeri eksik ya da geçersiz.");
                     else notice.Text="";
                     loadingControls=false;Refresh();
                 }catch(Exception ex){
@@ -591,8 +599,9 @@ namespace PCManager {
                     var at=points[i];
                     double val=s.Request.Read(at);if(double.IsNaN(val)){start=true;continue;}
                     var pt=new System.Windows.Point(X(selectedFrequency.HasValue?i-s.First+1:at.Frequency),Y(val));
+                    bool isolated=!s.Repeated&&start&&(i+1==s.End||double.IsNaN(s.Request.Read(points[i+1])));
                     if(!s.Repeated){if(start){ctx.BeginFigure(pt,false,false);start=false;}else ctx.LineTo(pt,true,false);}
-                    if(s.Repeated||s.End-s.First<=300)Circle(dots,pt,s.Repeated?1.8:2.5);
+                    if(s.Repeated||s.End-s.First<=300||isolated)Circle(dots,pt,s.Repeated?1.8:2.5);
                 }
             }
             markers.Freeze();geometry.Freeze();

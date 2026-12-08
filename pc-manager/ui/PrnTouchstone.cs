@@ -78,7 +78,7 @@ namespace PCManager {
                     string unit=null;
                     bool numeric=false,known=false;
                     for(int i=0;i<names.Length;i++){
-                        numeric|=TryNumber(names[i],delimiter,out _);
+                        numeric|=TryNumber(names[i],out _);
                         int use=Role(names[i],out var namedUnit);
                         if(use<0)continue;
                         known=true;
@@ -107,17 +107,17 @@ namespace PCManager {
                     if(lineNumber<=skipLines||Ignored(line,delimiter,lineNumber))continue;
                     if(result.Count>=MaxRows)throw new InvalidDataException("PRN en fazla 100.000 ölçüm satırı içerebilir.");
                     var fields=Fields(line,delimiter,lineNumber);
-                    var mhz=Cell(fields,mapping[0],delimiter,lineNumber,"Frekans")*scale;
+                    var mhz=Cell(fields,mapping[0],lineNumber,"Frekans")*scale;
                     if(!Finite(mhz)||mhz<=0||!Finite(mhz*1e6))throw LineError(lineNumber,"Frekans pozitif ve sonlu olmalı.");
                     result.Add(new Row(mhz,
-                        Cell(fields,mapping[1],delimiter,lineNumber,"S11 (dB)"),
-                        Cell(fields,mapping[2],delimiter,lineNumber,"S21 (dB)"),
-                        Cell(fields,mapping[3],delimiter,lineNumber,"S12 (dB)"),
-                        Cell(fields,mapping[4],delimiter,lineNumber,"S22 (dB)"),
-                        PhaseCell(fields,mapping[5],delimiter,lineNumber,"S11"),
-                        PhaseCell(fields,mapping[6],delimiter,lineNumber,"S21"),
-                        PhaseCell(fields,mapping[7],delimiter,lineNumber,"S12"),
-                        PhaseCell(fields,mapping[8],delimiter,lineNumber,"S22")));
+                        Cell(fields,mapping[1],lineNumber,"S11 (dB)"),
+                        Cell(fields,mapping[2],lineNumber,"S21 (dB)"),
+                        Cell(fields,mapping[3],lineNumber,"S12 (dB)"),
+                        Cell(fields,mapping[4],lineNumber,"S22 (dB)"),
+                        PhaseCell(fields,mapping[5],lineNumber,"S11"),
+                        PhaseCell(fields,mapping[6],lineNumber,"S21"),
+                        PhaseCell(fields,mapping[7],lineNumber,"S12"),
+                        PhaseCell(fields,mapping[8],lineNumber,"S22")));
                 }
             }
             if(result.Count==0)throw new InvalidDataException("PRN dosyasında ölçüm satırı bulunamadı.");
@@ -263,15 +263,17 @@ namespace PCManager {
                 default:throw new ArgumentException("Frekans birimi seçilmeli (Hz, kHz, MHz veya GHz).");
             }
         }
-        static double PhaseCell(string[] fields,int index,char delimiter,int line,string parameter)=>
-            index==-1?0:Cell(fields,index,delimiter,line,parameter+" fazı (°)");
-        static double Cell(string[] fields,int index,char delimiter,int line,string label){
-            if(index>=fields.Length||!TryNumber(fields[index],delimiter,out var value))
+        static double PhaseCell(string[] fields,int index,int line,string parameter)=>
+            index==-1?0:Cell(fields,index,line,parameter+" fazı (°)");
+        static double Cell(string[] fields,int index,int line,string label){
+            if(index>=fields.Length||!TryNumber(fields[index],out var value))
                 throw LineError(line,label+" değeri eksik veya geçersiz.");
             return value;
         }
-        static bool TryNumber(string input,char delimiter,out double result){
-            if(delimiter!=','&&input.IndexOf(',')>=0&&input.IndexOf('.')<0)input=input.Replace(',','.');
+        static bool TryNumber(string input,out double result){
+            // With a comma delimiter a comma can survive Fields only inside
+            // a quoted cell. Accept those decimal commas as well.
+            if(input.IndexOf(',')>=0&&input.IndexOf('.')<0)input=input.Replace(',','.');
             return double.TryParse(input,NumberStyles.Float,CultureInfo.InvariantCulture,out result)&&Finite(result);
         }
         static bool Finite(double x)=>!double.IsNaN(x)&&!double.IsInfinity(x);
