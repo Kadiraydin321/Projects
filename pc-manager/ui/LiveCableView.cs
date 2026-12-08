@@ -140,7 +140,9 @@ namespace PCManager {
             CableLossInput.Data result=null;
             CancellationTokenSource active=null;
             Button run=null,plot=null,xml=null,reset=null,stop=null,test=null,disconnect=null;
-            bool automatic=!cfg.LiveCableAutoPaused,monitoring=false;
+            bool automatic=!cfg.LiveCableAutoPaused,monitoring=false,htraArmed=false,htraTried=false;
+            string htraFailure=null;
+            void ArmHtra(){htraArmed=true;htraTried=false;htraFailure=null;}
             System.Windows.Forms.NotifyIcon tray=null;
             var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(12)};
             var dots=new Ellipse[2];var labels=new TextBlock[2];var connected=new bool[2];
@@ -150,7 +152,7 @@ namespace PCManager {
                 connected[i]=ok;dots[i].SetResourceReference(Shape.FillProperty,ok?"PingGood":"PingBad");
                 labels[i].Text=message;labels[i].ToolTip=message;
             }
-            void Forget(int i,string message){revisions[i]++;identities[i]=null;Led(i,false,message);}
+            void Forget(int i,string message){scan?.Cancel();revisions[i]++;identities[i]=null;Led(i,false,message);}
             void NotifyConnected(string message){
                 try{
                     if(tray==null)tray=new System.Windows.Forms.NotifyIcon{Icon=System.Drawing.SystemIcons.Information,Text="PC Manager · Kablo kaybı",Visible=true};
@@ -186,14 +188,21 @@ namespace PCManager {
                 Add(btns,"Bağlantı ayarları…",(s,e)=>{
                     var updated=EditCableEndpoint(win,label,(string)brand.SelectedItem,(string)model.SelectedItem,settings[index]);
                     if(updated==null)return;
-                    settings[index]=updated;Forget(index,"Ayarlar değişti.");Clear();no.Text=label+" bağlantı ayarları kaydedildi.";if(automatic) _=CheckLinks(false);
+                    settings[index]=updated;
+                    if(!source&&Equals(brand.SelectedItem,"Harogic"))ArmHtra();
+                    Forget(index,"Ayarlar değişti.");Clear();no.Text=label+" bağlantı ayarları kaydedildi.";if(automatic) _=CheckLinks(false);
                 });
                 brand.SelectionChanged+=(s,e)=>{
                     var name=(string)brand.SelectedItem;
                     model.ItemsSource=CableModels(source,name);model.SelectedIndex=0;
-                    settings[index]=new CableEndpoint();Forget(index,"Marka değişti.");Clear();if(automatic) _=CheckLinks(false);
+                    settings[index]=new CableEndpoint();
+                    if(!source){if(name=="Harogic")ArmHtra();else{htraArmed=false;htraFailure=null;}}
+                    Forget(index,"Marka değişti.");Clear();if(automatic) _=CheckLinks(false);
                 };
-                model.SelectionChanged+=(s,e)=>{Forget(index,"Model değişti.");Clear();};
+                model.SelectionChanged+=(s,e)=>{
+                    if(!source&&Equals(brand.SelectedItem,"Harogic")&&model.SelectedItem!=null)ArmHtra();
+                    Forget(index,"Model değişti.");Clear();
+                };
             }
             Device(true,sb,sm);Device(false,ab,am);
             configuration.Children.Add(SectionTitle("Tarama",false));
@@ -214,33 +223,67 @@ namespace PCManager {
                         string brand=(string)(i==0?sb:ab).SelectedItem,model=(string)(i==0?sm:am).SelectedItem;
                         if(string.IsNullOrEmpty(model))continue;
                         var end=settings[i].Copy();bool discover=brand!="Vaunix"&&end.Host=="";
+                        bool allowHtra=index==1&&HtraServer.ShouldStart(htraArmed&&!htraTried,brand,end.Host,end.Port);
+                        string rememberedFailure=index==1&&brand=="Harogic"?htraFailure:null;
+                        bool triedHtra=false,usedLocal=false;
                         try{
                             string identified=await Task.Run(()=>{
                                 string Probe(CableEndpoint pick,int ms){
                                     using(var link=(IDisposable)CableConnect(index==0,brand,model,pick,false,token,ms))
                                         return index==0?((LiveCableSweep.Source)link).Identity:((LiveCableSweep.Analyzer)link).Identity;
                                 }
-                                if(!discover)return Probe(end,2200);
-                                string match=null;
+                                string StartHtra(CableEndpoint local){
+                                    token.ThrowIfCancellationRequested();
+                                    triedHtra=true;
+                                    string error=HtraServer.EnsureStarted(token);
+                                    if(error!=null)throw new InvalidDataException(error);
+                                    for(int t=0;t<10;t++){
+                                        if(token.WaitHandle.WaitOne(450))token.ThrowIfCancellationRequested();
+                                        try{return Probe(local,650);}
+                                        catch(SocketException ex) when(ex.SocketErrorCode==SocketError.ConnectionRefused){}
+                                        catch(IOException){}
+                                    }
+                                    throw new IOException("HTRA_SCPI çalışıyor fakat 5025 yanıt vermiyor. HAROGIC cihaz bağlantısını ve sunucu ayarını kontrol et.");
+                                }
+                                if(!discover){
+                                    try{
+                                        string direct=Probe(end,2200);
+                                        usedLocal=allowHtra;
+                                        return direct;
+                                    }catch(SocketException ex) when(ex.SocketErrorCode==SocketError.ConnectionRefused&&allowHtra){
+                                        usedLocal=true;
+                                        return StartHtra(end);
+                                    }
+                                }
+                                string match=null;bool localClosed=false;
                                 foreach(string host in LiveCableDiscovery.Candidates(brand=="Harogic")){
                                     token.ThrowIfCancellationRequested();
                                     var candidate=end.Copy();candidate.Host=host;string found;
                                     try{found=Probe(candidate,400);}
+                                    catch(SocketException ex) when(host=="127.0.0.1"&&ex.SocketErrorCode==SocketError.ConnectionRefused){localClosed=true;continue;}
                                     catch(Exception ex) when(ex is IOException||ex is SocketException||ex is InvalidDataException){continue;}
                                     if(match!=null)throw new InvalidDataException("Birden çok uygun cihaz bulundu. Bağlantı ayarlarından adresi seç.");
                                     match=found;end.Host=host;
-                                    if(brand=="Harogic"&&host=="127.0.0.1")break;
+                                    if(brand=="Harogic"&&host=="127.0.0.1"){usedLocal=allowHtra;break;}
                                 }
-                                if(match==null)throw new InvalidDataException("Yerel ağda uygun cihaz bulunamadı. Bağlantı ayarlarından IPv4 ve portu gir.");
+                                if(match==null&&allowHtra&&localClosed){
+                                    end.Host="127.0.0.1";usedLocal=true;return StartHtra(end);
+                                }
+                                if(match==null)throw new InvalidDataException(rememberedFailure??"Yerel ağda uygun cihaz bulunamadı. Bağlantı ayarlarından IPv4 ve portu gir.");
                                 return match;
                             },token);
                             if(token.IsCancellationRequested||revisions[i]!=revision)continue;
                             if(discover){end.Discovered=true;settings[i]=end;}
+                            if(allowHtra&&usedLocal){
+                                htraTried=true;htraFailure=null;
+                                if(!triedHtra)_=Task.Run(()=>HtraServer.RememberLocation());
+                            }
                             bool newly=!connected[i]||identities[i]!=identified;identities[i]=identified;
                             Led(i,true,"Bağlandı · "+(brand=="Vaunix"?identified:end.Host+":"+end.Port));
                             if(newly)NotifyConnected(brand+" "+model+(brand=="Vaunix"?" · USB":" · "+end.Host));
                         }catch(Exception ex) when(ex is IOException||ex is SocketException||ex is InvalidDataException||ex is UnauthorizedAccessException){
                             if(token.IsCancellationRequested||revisions[i]!=revision)continue;
+                            if(triedHtra){htraTried=true;htraFailure=ex.Message;}
                             if(end.Discovered)settings[i]=new CableEndpoint();
                             Led(i,false,"Bağlı değil · "+ex.Message);
                         }
@@ -277,9 +320,9 @@ namespace PCManager {
                     no.Error(ex.Message);
                 }finally{active=null;tokenSource.Dispose();Refresh();}
             }
-            test=Add(bar,"Bağlan",async(s,e)=>{automatic=true;cfg.LiveCableAutoPaused=false;SaveConfig(no);timer.Start();await CheckLinks(true);});
+            test=Add(bar,"Bağlan",async(s,e)=>{if(Equals(ab.SelectedItem,"Harogic"))ArmHtra();automatic=true;cfg.LiveCableAutoPaused=false;SaveConfig(no);timer.Start();await CheckLinks(true);});
             disconnect=Add(bar,"Bağlantıyı kes",(s,e)=>{
-                automatic=false;timer.Stop();scan?.Cancel();active?.Cancel();
+                automatic=false;htraArmed=false;timer.Stop();scan?.Cancel();active?.Cancel();
                 Forget(0,"Bağlantı kesildi");Forget(1,"Bağlantı kesildi");
                 Clear();no.Text="Otomatik bağlantı kapalı. Yeniden başlatmak için Bağlan’a bas.";cfg.LiveCableAutoPaused=true;SaveConfig(no);Refresh();
             });

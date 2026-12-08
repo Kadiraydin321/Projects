@@ -478,8 +478,6 @@ namespace PCManager {
             _=broadBeyondSearch.ContinueWith(t=>{var observed=t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
         }
         async Task<BeyondCompare.Candidate> FindBeyond(){
-            if(broadBeyondSearch!=null&&broadBeyondSearch.Status==TaskStatus.RanToCompletion&&broadBeyondSearch.Result!=null)
-                return broadBeyondSearch.Result;
             var cancel=new CancellationTokenSource();
             compareCancel=cancel;CompareButtons();
             var token=cancel.Token;
@@ -487,8 +485,12 @@ namespace PCManager {
                 var operation=Task.Run(()=>BeyondCompare.Find(token),token);
                 if(await Task.WhenAny(operation,Task.Delay(3500,token))==operation){
                     var discovered=await operation;
-                    if(discovered==null)StartBroadBeyondSearch();
-                    return discovered;
+                    if(discovered!=null)return discovered;
+                    if(broadBeyondSearch!=null&&broadBeyondSearch.Status==TaskStatus.RanToCompletion){
+                        var broad=broadBeyondSearch.Result;
+                        if(broad!=null&&BeyondCompare.StillValid(broad))return broad;
+                    }
+                    StartBroadBeyondSearch();return null;
                 }
                 bool canceled=token.IsCancellationRequested;
                 cancel.Cancel();

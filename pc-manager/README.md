@@ -1,5 +1,6 @@
-# PC Manager v0.7.62
+# PC Manager v0.7.63
 
+HTRA: Harogic için yerel 5025 bağlantısı gerektiğinde kurulu HTRA_SCPI hizmeti başlatılır. Yol önbelleğe alınır. SAStudio4 açıkken eski hizmet başlatılmaz; güncel SAStudio4 içinde SCPI etkinleştirilir. Beyond Compare 3/4 başarıyla açıldıktan sonra dosya yolu saklanır ve sonraki açılışta yeniden doğrulanır.
 ## VNA olmadan kablo kaybını ölç
 
 **RF ve Ölçüm → Kablo kaybı → Cihazla ölç…** Jeneratör ve analizör için önce marka ve modeli seç. Bağlantı ayrıntıları her cihazın yanındaki **Bağlantı ayarları…** penceresinde. Yeşil LED cihazın kimliğinin doğrulandığını gösterir; kırmızı LED’in yanında neden ve sonraki adım görünür. Yerel IPv4 komşu önbelleğindeki en fazla 12 adres ve HAROGIC için yerel HTRA Server kontrol edilir; tüm alt ağ taranmaz. Windows bildirimi, kabuk bildirimlere izin verdiğinde görünür. **Bağlantıyı kes**, otomatik bağlantıyı sonraki açılışlarda da durdurur; **Bağlan** tekrar açar. Cihaz oturumları test ve ölçüm süresince açılır, iş bitince kapanır.
@@ -90,7 +91,7 @@ Arka plan yenilemeleri, cihaz izleme, USB listesi, Keysight mesajları ve ağ ak
 ## Kurulum
 
 - **Çevrimdışı .NET:** Eksikse çalışma zamanı kurucusunu interneti olan bilgisayardan [Microsoft’tan](https://dotnet.microsoft.com/download/dotnet-framework) indirip taşı. “Runtime” paketini seç; uygulamanın ZIP’ine .NET dahil değildir. Sadece denetlemek için komut satırından `PCManager.exe --runtime-check`: 0 uyumlu, 3 uyumsuz, 4 denetim yapılamadı.
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.62-Setup-x86-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.63-Setup-x86-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - 32 bit (x86) veya 64 bit (x64) Windows ve .NET Framework 4.7.2+ gereklidir. 4.8/4.8.1 zaten varsa bir şey kurma. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 

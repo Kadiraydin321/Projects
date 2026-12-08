@@ -187,6 +187,7 @@ internal static class Program {
                 VerifyTouchstone(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
                 VerifyPrnConversion(screen,tabs,Path.GetDirectoryName(exe));
                 VerifyCableLoss(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
+                VerifyToolPaths(screenType.Assembly,Path.GetDirectoryName(exe));
                 VerifyDeviceMac(screen,tabs,open,capture);
                 open.Invoke(screen,new object[]{"compare"});Pump(screen.Dispatcher);
                 if(capture!=null)capture("Karsilastirma");
@@ -412,6 +413,34 @@ internal static class Program {
         }finally{grid.ItemsSource=previous;}
     }
 
+    static void VerifyToolPaths(Assembly assembly,string folder){
+        const BindingFlags Static=BindingFlags.NonPublic|BindingFlags.Static;
+        var server=assembly.GetType("PCManager.HtraServer",true);
+        var gate=server.GetMethod("ShouldStart",Static);
+        Expect(Equals(gate.Invoke(null,new object[]{true,"Harogic","","5025"}),true),"HTRA should start only on an armed local default.");
+        Expect(Equals(gate.Invoke(null,new object[]{true,"Harogic","127.0.0.1","5025"}),true),"Explicit local HTRA endpoint should be eligible.");
+        Expect(Equals(gate.Invoke(null,new object[]{false,"Harogic","","5025"}),false),"Default unarmed Harogic should not start HTRA.");
+        Expect(Equals(gate.Invoke(null,new object[]{true,"Keysight","","5025"}),false),"Other vendors should not start HTRA.");
+        Expect(Equals(gate.Invoke(null,new object[]{true,"Harogic","192.168.1.10","5025"}),false),"Remote endpoint should not start local HTRA.");
+        Expect(Equals(gate.Invoke(null,new object[]{true,"Harogic","127.0.0.1","5030"}),false),"Custom port should not start default HTRA.");
+        var exe=server.GetMethod("ImageExecutable",Static);
+        Expect(Equals(exe.Invoke(null,new object[]{"\"C:\\Program Files\\HTRA Server\\vendor.exe\" -service"}),@"C:\Program Files\HTRA Server\vendor.exe"),"Quoted Windows service path.");
+        Expect(Equals(exe.Invoke(null,new object[]{@"C:\HTRA_Server\bin\vendor.exe /service"}),@"C:\HTRA_Server\bin\vendor.exe"),"Bare Windows service path.");
+        Expect(exe.Invoke(null,new object[]{@"\\server\share\vendor.exe"})==null,"Remote service path must not be cached.");
+        var cache=assembly.GetType("PCManager.ToolPathCache",true);
+        var read=cache.GetMethod("Read",Static);var save=cache.GetMethod("Save",Static);
+        var root=Path.Combine(folder,Guid.NewGuid().ToString("N"));
+        try{
+            Expect(read.Invoke(null,new object[]{"one",root})==null,"Fresh path cache must be empty.");
+            save.Invoke(null,new object[]{"one",@"C:\HTRA_Server",root});
+            save.Invoke(null,new object[]{"two",@"C:\Beyond Compare 4\BCompare.exe",root});
+            Expect(Equals(read.Invoke(null,new object[]{"one",root}),@"C:\HTRA_Server"),"HTRA directory must persist independently.");
+            Expect(Equals(read.Invoke(null,new object[]{"two",root}),@"C:\Beyond Compare 4\BCompare.exe"),"Beyond compare file must persist independently.");
+            save.Invoke(null,new object[]{"one",@"D:\HTRA_Server",root});
+            Expect(Equals(read.Invoke(null,new object[]{"one",root}),@"D:\HTRA_Server"),"Stale cache directory must be replaceable.");
+        }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
+        Console.WriteLine("PASS HTRA service scope and path cache, including Beyond Compare paths");
+    }
     static void VerifyCableLoss(Window screen,Type screenType,TabControl tabs,MethodInfo open,string folder,Action<string> capture){
         open.Invoke(screen,new object[]{"cable-loss"});Pump(screen.Dispatcher);
         var page=(FrameworkElement)tabs.SelectedContent;

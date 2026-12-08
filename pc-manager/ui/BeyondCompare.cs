@@ -100,6 +100,9 @@ namespace PCManager {
             }
         }
         internal static Candidate Find(CancellationToken token,bool full=false){
+            token.ThrowIfCancellationRequested();
+            var cached=Validate(ToolPathCache.Read(ToolPathCache.Beyond),true);
+            if(cached!=null)return cached;
             var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Candidate prompt=null;
             var places=Roots.Where(p=>!string.IsNullOrEmpty(p))
@@ -143,6 +146,7 @@ namespace PCManager {
             if(left.IndexOf('"')>=0||right.IndexOf('"')>=0)throw new ArgumentException("Geçersiz dosya yolu.");
             return "\""+left+"\" \""+right+"\""+(hex?" /fv=\"Hex Compare\" /ro":"");
         }
+        internal static bool StillValid(Candidate candidate)=>candidate!=null&&Validate(candidate.Path,candidate.Confirm)!=null;
         internal static void Launch(Candidate candidate,string left,string right,bool hex=false){
             if(Validate(candidate.Path,candidate.Confirm)==null)
                 throw new IOException("Beyond Compare dosyası değişti; yeniden ara.");
@@ -150,6 +154,7 @@ namespace PCManager {
             using(var worker=Process.Start(new ProcessStartInfo(candidate.Path,args){
                 UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(candidate.Path)
             })) { if(worker==null)throw new IOException("Beyond Compare başlatılamadı."); }
+            ToolPathCache.Save(ToolPathCache.Beyond,candidate.Path);
         }
     }
 }
