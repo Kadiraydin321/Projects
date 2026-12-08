@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><TreatWarningsAsErrors>true</TreatWarningsAsErrors><EnableNETAnalyzers>false</EnableNETAnalyzers></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../ui/LiveCableSweep.cs" Link="LiveCableSweep.cs" />
+    <Compile Include="../../ui/LiveCableScpi.cs" Link="LiveCableScpi.cs" />
+    <Compile Include="../../ui/LiveCableDiscovery.cs" Link="LiveCableDiscovery.cs" />
+  </ItemGroup>
+</Project>

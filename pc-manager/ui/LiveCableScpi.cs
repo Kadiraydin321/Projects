@@ -1,0 +1,174 @@
+using System;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+
+namespace PCManager {
+    internal sealed class LiveCableScpi:IDisposable {
+        readonly TcpClient client=new TcpClient(AddressFamily.InterNetwork);
+        NetworkStream stream;
+        internal LiveCableScpi(string host,int port,CancellationToken t,int timeout=4000){
+            IPAddress address;
+            if(!IPAddress.TryParse(host,out address)||address.AddressFamily!=AddressFamily.InterNetwork||address.Equals(IPAddress.Any)||
+                address.Equals(IPAddress.Broadcast)||address.GetAddressBytes()[0]>=224||port<1||port>65535)
+                throw new InvalidDataException("Cihazın geçerli IPv4 adresini ve TCP portunu gir.");
+            try {
+                var pending=client.BeginConnect(address,port,null,null);
+                using(var ready=pending.AsyncWaitHandle){
+                    int answer=WaitHandle.WaitAny(new[]{ready,t.WaitHandle},timeout);
+                    t.ThrowIfCancellationRequested();
+                    if(answer!=0)throw new IOException("Cihaz bağlantısı zaman aşımına uğradı.");
+                    client.EndConnect(pending);
+                }
+                client.NoDelay=true;stream=client.GetStream();stream.ReadTimeout=400;stream.WriteTimeout=2000;
+            }catch{client.Close();throw;}
+        }
+        internal void Set(string command,CancellationToken t){
+            t.ThrowIfCancellationRequested();
+            byte[] bytes=Encoding.ASCII.GetBytes(command+"\n");stream.Write(bytes,0,bytes.Length);
+        }
+        internal string Ask(string command,CancellationToken t,int timeout=4500){
+            Set(command,t);
+            var sb=new StringBuilder();var sw=Stopwatch.StartNew();
+            while(sw.ElapsedMilliseconds<timeout){
+                t.ThrowIfCancellationRequested();
+                int b;
+                try{b=stream.ReadByte();}
+                catch(IOException e) when(e.InnerException is SocketException se&&(se.SocketErrorCode==SocketError.TimedOut||se.SocketErrorCode==SocketError.WouldBlock)){continue;}
+                if(b<0)throw new IOException("Cihaz bağlantıyı kapattı.");
+                if(b==10)return sb.ToString().Trim();
+                if(b!=13){
+                    if(b<32||b>126||sb.Length>=1024)throw new InvalidDataException("Cihaz, desteklenen SCPI metin yanıtı vermedi.");
+                    sb.Append((char)b);
+                }
+            }
+            throw new IOException("Cihaz yanıt vermedi: "+command);
+        }
+        internal void Check(CancellationToken t){
+            string s=Ask("SYST:ERR?",t);int comma=s.IndexOf(',');
+            if(comma<0||LiveCableSweep.Parse(s.Substring(0,comma))!=0)
+                throw new InvalidDataException("Cihaz komutu kabul etmedi: "+s);
+        }
+        internal static string N(double number)=>number.ToString("0.########",CultureInfo.InvariantCulture);
+        internal static string Label(string id){var fields=id.Trim('"').Split(',');if(fields.Length<3||string.IsNullOrWhiteSpace(fields[2]))throw new InvalidDataException("Cihazın model/seri bilgisi okunamadı.");return fields[0].Trim()+" "+fields[1].Trim();}
+        internal static string Normal(string s)=>s.Replace("-","").Replace(" ","").Replace("&","").ToUpperInvariant();
+        internal static void Verify(string id,string brand,string model){
+            var fields=id.Trim('"').Split(',');
+            Label(id);
+            if(id.IndexOf("PCMANAGER-",StringComparison.OrdinalIgnoreCase)>=0)throw new InvalidDataException("Bu bağlantı simülatöre ait; kablo ölçümü için fiziksel cihaz seç.");
+            if(brand=="Harogic"){
+                if(!Normal(fields[0]).Contains("HTRA")&&!Normal(fields[0]).Contains("HAROGIC"))
+                    throw new InvalidDataException("Bu adres HAROGIC SCPI sunucusu değil: "+Label(id));
+                // HTRA can report an internal board ID instead of the commercial label.
+                if(Normal(fields[1]).StartsWith("NXN",StringComparison.Ordinal)&&!Normal(fields[1]).StartsWith(Normal(model),StringComparison.Ordinal))
+                    throw new InvalidDataException("Bağlanan HAROGIC modeli seçilen modelle eşleşmiyor: "+Label(id));
+                return;
+            }
+            string vendor=Normal(fields[0]);string actual=Normal(fields[1]);bool ok=brand=="Keysight"?(vendor.Contains("KEYSIGHT")||vendor.Contains("AGILENT")):vendor.Contains("ROHDESCHWARZ");
+            if(!ok||!(actual==Normal(model)||actual.StartsWith(Normal(model)+".",StringComparison.Ordinal)||brand=="Rohde & Schwarz"&&fields[1].Trim().StartsWith(model+"-",StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("Seçilen cihaz ile bağlanan cihaz eşleşmiyor: "+Label(id));
+        }
+        public void Dispose()=>client.Close();
+    }
+
+    internal sealed class LiveScpiSource:LiveCableSweep.Source {
+        readonly LiveCableScpi scpi;
+        readonly string host,deviceId;readonly int port;readonly bool keysight;
+        internal LiveScpiSource(LiveCableScpi connection,string identity,string host,int port,string deviceId,bool keysight){
+            scpi=connection;Identity=identity;this.host=host;this.port=port;this.deviceId=deviceId;this.keysight=keysight;
+        }
+        public string Identity{get;}
+        public void Configure(LiveCableSweep.Plan p,CancellationToken t){
+            scpi.Set(":FREQ:MODE CW",t);if(keysight)scpi.Set(":OUTP:MOD OFF",t);scpi.Set(":POW "+LiveCableScpi.N(LiveCableSweep.PowerDbm),t);
+            scpi.Check(t);
+            if(Math.Abs(LiveCableSweep.Parse(scpi.Ask(":POW?",t))-LiveCableSweep.PowerDbm)>0.25)
+                throw new InvalidDataException("Jeneratör -20 dBm çıkışı ayarlayamadı.");
+            Tune(p.Hz[0],t);Tune(p.Hz[p.Hz.Length-1],t);
+        }
+        public void Tune(long hz,CancellationToken t){
+            scpi.Set(":FREQ "+LiveCableScpi.N(hz)+" Hz",t);
+            if(Math.Abs(LiveCableSweep.Parse(scpi.Ask(":FREQ?",t))-hz)>1)
+                throw new InvalidDataException("Jeneratör bu frekansı ayarlayamadı: "+LiveCableScpi.N(hz)+" Hz.");
+            scpi.Check(t);
+        }
+        public void Output(bool on,CancellationToken t){
+            if(on)t.ThrowIfCancellationRequested();
+            try{Switch(scpi,on);}
+            catch(Exception e) when(!on&&(e is IOException||e is SocketException||e is InvalidDataException)){
+                using(var retry=new LiveCableScpi(host,port,CancellationToken.None,1800)){
+                    if(retry.Ask("*IDN?",CancellationToken.None,1800)!=deviceId)throw new IOException("RF çıkışı doğrulanamadı: cihaz kimliği değişti.",e);
+                    Switch(retry,false);
+                }
+            }
+        }
+        static void Switch(LiveCableScpi link,bool on){
+            link.Set(on?":OUTP ON":":OUTP OFF",CancellationToken.None);
+            string reply=link.Ask(":OUTP?",CancellationToken.None,2200);
+            if(on?(reply!="1"&&reply!="ON"):(reply!="0"&&reply!="OFF"))
+                throw new IOException("Jeneratör RF çıkış durumunu doğrulamadı.");
+        }
+        public void Dispose()=>scpi.Dispose();
+    }
+    internal sealed class LiveScpiAnalyzer:LiveCableSweep.Analyzer {
+        readonly LiveCableScpi scpi;readonly bool harogic,rohde;
+        int pause;
+        internal LiveScpiAnalyzer(LiveCableScpi connection,string identity,bool h,bool r=false){scpi=connection;Identity=identity;harogic=h;rohde=r;}
+        public string Identity{get;}
+        public void Configure(LiveCableSweep.Plan p,CancellationToken t){
+            if(harogic){
+                scpi.Set("INST:SEL SWP",t);scpi.Set("DISP:GRAP:UNIT DBM",t);scpi.Set("INIT:MODE CONT",t);
+                scpi.Set("TRIG:SOUR FREE",t);scpi.Set("TRAC 1,ON",t);scpi.Set("TRAC:FREE 1,OFF",t);
+                scpi.Set("TRAC:AVER 1,OFF",t);scpi.Set("TRAC:TYPE WRIT",t);scpi.Set("BAND:AUTO MANU",t);
+            }else{
+                scpi.Set(":INIT:CONT OFF",t);scpi.Set(":TRIG:SOUR IMM",t);
+                if(rohde){
+                    scpi.Set(":DISP:WIND:TRAC1:MODE WRIT",t);scpi.Set(":CALC:MARK1:STAT ON",t);
+                }else{
+                    scpi.Set(":TRAC1:TYPE WRIT",t);scpi.Set(":CALC:MARK1:STAT ON",t);scpi.Set(":CALC:MARK1:TRAC 1",t);
+                }
+                scpi.Set(":UNIT:POW DBM",t);scpi.Set(":BAND:AUTO OFF",t);
+            }
+            var unit=scpi.Ask(harogic?"DISP:GRAP:UNIT?":":UNIT:POW?",t).Trim('"');
+            if(!unit.Equals("DBM",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Analizör dBm birimini doğrulamadı.");
+            scpi.Check(t);
+        }
+        public void Tune(long hz,int rbw,CancellationToken t){
+            double span=Math.Min(12.0*rbw,2.0*(hz-1));
+            if(span<2.0*rbw)throw new InvalidDataException("Bu frekans için RBW çok geniş.");
+            scpi.Set("FREQ:CENT "+LiveCableScpi.N(hz)+" Hz",t);
+            scpi.Set("FREQ:SPAN "+LiveCableScpi.N(span)+" Hz",t);
+            scpi.Set("BAND:RES "+LiveCableScpi.N(rbw)+" Hz",t);
+            scpi.Check(t);
+            double actual=LiveCableSweep.Parse(scpi.Ask("BAND:RES?",t));
+            if(Math.Abs(actual-rbw)>Math.Max(1,rbw*.02))
+                throw new InvalidDataException("Cihaz seçilen RBW’yi desteklemiyor. Cihazın bildirdiği değer: "+LiveCableScpi.N(actual)+" Hz.");
+            var center=LiveCableSweep.Parse(scpi.Ask("FREQ:CENT?",t));
+            if(Math.Abs(center-hz)>Math.Max(1,rbw*.05))throw new InvalidDataException("Analizör istenen merkez frekansına ayarlanamadı.");
+            if(harogic){
+                double seconds=LiveCableSweep.Parse(scpi.Ask("SWE:TIME?",t));
+                if(seconds<=0||seconds>8)throw new InvalidDataException("HAROGIC tarama süresi doğrulanamadı. BW’yi artır veya cihazda tarama süresini kontrol et.");
+                pause=(int)Math.Ceiling(2*seconds*1000)+160;
+            }
+        }
+        public LiveCableSweep.Reading Read(CancellationToken t){
+            if(harogic){
+                if(t.WaitHandle.WaitOne(pause))t.ThrowIfCancellationRequested();
+                var pair=scpi.Ask("CALC:MARK:MAX?",t).Trim('"').Split(',');
+                if(pair.Length!=2)throw new InvalidDataException("HAROGIC tepe frekansını ve gücü bildirmedi.");
+                scpi.Check(t);
+                return new LiveCableSweep.Reading(LiveCableSweep.Parse(pair[0]),LiveCableSweep.Parse(pair[1]));
+            }
+            if(scpi.Ask(":INIT:IMM;*OPC?",t,12000)!="1")throw new InvalidDataException("Analizör yeni taramanın tamamlandığını doğrulamadı.");
+            scpi.Set(":CALC:MARK1:MAX",t);
+            var hz=LiveCableSweep.Parse(scpi.Ask(":CALC:MARK1:X?",t));
+            var db=LiveCableSweep.Parse(scpi.Ask(":CALC:MARK1:Y?",t));
+            scpi.Check(t);
+            return new LiveCableSweep.Reading(hz,db);
+        }
+        public void Dispose()=>scpi.Dispose();
+    }
+}

@@ -121,6 +121,14 @@ namespace PCManager {
                 if(!settingDirection&&loadedFile?.Reverse!=null)
                     Show(Current(),table.SelectedItem as CableLossReader.Point);
             };
+            Add(toolbar,"Cihazla ölç…",(s,e)=>{
+                if(reading!=null)return;
+                var live=OpenLiveCable();
+                if(live==null)return;
+                loadedFile=live;loadedName="Canlı kablo ölçümü";range.Reset();
+                settingDirection=true;direction.SelectedIndex=0;direction.Visibility=Visibility.Collapsed;settingDirection=false;
+                range.IsEnabled=true;Show(loadedFile.First);
+            });
             cableLossImport=async path=>{
                 if(closing||reading!=null)return;
                 var active=reading=new CancellationTokenSource();

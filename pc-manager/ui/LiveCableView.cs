@@ -1,0 +1,304 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using System.Linq;
+using System.Xml;
+
+namespace PCManager {
+    sealed partial class Screen {
+        sealed class CableEndpoint {
+            internal string Host="",Port="5025",Dll="",Serial="";
+            internal bool Discovered;
+            internal CableEndpoint Copy()=>new CableEndpoint{Host=Host,Port=Port,Dll=Dll,Serial=Serial,Discovered=Discovered};
+        }
+        static string[] CableModels(bool generator,string brand){
+            if(generator){
+                if(brand=="Vaunix")return new[]{"LMS-123","LMS-163","LMS-203","LMS-232D","LMS-271D","LMS-402D","LMS-602D","LMS-802","LMS-802DX","LSG-121","LSG-152","LSG-222","LSG-251","LSG-402","LSG-602"};
+                if(brand=="Keysight")return new[]{"N5171B","N5172B","N5181B","N5182B","E8257D"};
+                return new[]{"SMB100A","SMB100B","SMC100A","SGS100A"};
+            }
+            if(brand=="Harogic")return new[]{"NXN-400","NXN-45","NXN-60","NXM-60","NXM-80","SAN-400","SAM-80"};
+            if(brand=="Keysight")return new[]{"N9000B","N9010B","N9020B","N9030B","N9040B"};
+            return new[]{"FSV","FSVA","FSVA3000","FSV3000","FSW","FPL1000","FPC"};
+        }
+        static ComboBox CableChoice(params string[] values)=>new ComboBox{ItemsSource=values,SelectedIndex=0,MinWidth=118};
+        static TextBox CableEntry(string value="",int max=20)=>new TextBox{Text=value,MaxLength=max,MinWidth=105};
+        static StackPanel CableForm()=>new StackPanel{Margin=new Thickness(18)};
+        Window CableDialog(Window owner,string title,StackPanel body,double width){
+            var win=new Window{Owner=owner,Title=title,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+                Width=width,MinWidth=360,MaxHeight=SystemParameters.WorkArea.Height*.92,SizeToContent=SizeToContent.Height,
+                ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,
+                Content=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}};
+            win.Background=SystemParameters.HighContrast?SystemColors.WindowBrush:Surface;
+            win.Foreground=SystemParameters.HighContrast?SystemColors.WindowTextBrush:Ink;
+            win.Resources.MergedDictionaries.Add(Resources);
+            return win;
+        }
+        CableEndpoint EditCableEndpoint(Window owner,string heading,string brand,string model,CableEndpoint saved){
+            var edit=saved.Copy();edit.Discovered=false;var body=CableForm();
+            var win=CableDialog(owner,"Bağlantı ayarları",body,445);
+            body.Children.Add(SectionTitle(heading+" · "+brand+" "+model,true));
+            TextBox top;
+            var notice=new InlineNotice();
+            if(brand=="Vaunix"){
+                body.Children.Add(Note("Üreticinin resmi Vaunix SDK paketini aç ve bu programla aynı bit sürümündeki DLL’yi seç. Cihaz USB’ye bağlı olmalı."));
+                string dll=model.StartsWith("LSG",StringComparison.Ordinal)?"vnx_fsynth.dll":"vnx_fmsynth.dll";
+                var entry=CableEntry(edit.Dll,4096);entry.IsReadOnly=true;top=entry;
+                Field(body,dll,entry);
+                var browse=Buttons();body.Children.Add(browse);
+                Add(browse,"SDK DLL dosyasını seç…",(s,e)=>{
+                    var d=new Microsoft.Win32.OpenFileDialog{Filter=dll+"|"+dll,FileName=dll,CheckFileExists=true};
+                    if(d.ShowDialog(win)==true)entry.Text=d.FileName;
+                });
+                var serial=CableEntry(edit.Serial);Field(body,"Seri numarası (aynı modelden iki cihaz varsa)",serial);
+                edit.Dll=entry.Text;
+                entry.TextChanged+=(s,e)=>edit.Dll=entry.Text;
+                serial.TextChanged+=(s,e)=>edit.Serial=serial.Text.Trim();
+            }else{
+                body.Children.Add(Note(brand=="Harogic"?"HTRA Server’da analizörü aç. Buraya analizörün değil, HTRA Server çalışan bilgisayarın IPv4 adresini gir. Aynı bilgisayardaysa 127.0.0.1 kullan.":"Cihazda LAN / SCPI Socket açık olmalı. Cihazın IPv4 adresini ve SCPI TCP portunu gir."));
+                var host=CableEntry(edit.Host,15);var port=CableEntry(edit.Port,5);top=host;
+                Field(body,"IPv4 adresi",host);Field(body,"TCP portu",port);
+                host.TextChanged+=(s,e)=>edit.Host=host.Text.Trim();
+                port.TextChanged+=(s,e)=>edit.Port=port.Text.Trim();
+            }
+            body.Children.Add(notice);
+            var actions=Buttons();body.Children.Add(actions);
+            var set=Add(actions,"Kaydet",(s,e)=>{
+                try{ValidateCableEndpoint(brand,edit);win.DialogResult=true;}
+                catch(InvalidDataException error){notice.Error(error.Message);}
+            });set.Tag="primary";set.IsDefault=true;
+            Add(actions,"Vazgeç",(s,e)=>win.Close()).IsCancel=true;
+            win.Loaded+=(s,e)=>top.Focus();
+            return win.ShowDialog()==true?edit:null;
+        }
+        static void ValidateCableEndpoint(string brand,CableEndpoint e){
+            if(brand=="Vaunix"){
+                if(!File.Exists(e.Dll))throw new InvalidDataException("Üreticinin Vaunix SDK DLL dosyasını seç.");
+                if(e.Serial!=""&&(!int.TryParse(e.Serial,out int sn)||sn<=0))throw new InvalidDataException("Seri numarası pozitif bir tam sayı olmalı.");
+            }else if(e.Host.Split('.').Length!=4||!System.Net.IPAddress.TryParse(e.Host,out var address)||address.AddressFamily!=AddressFamily.InterNetwork||
+                     !int.TryParse(e.Port,out int port)||port<1||port>65535)
+                throw new InvalidDataException("Geçerli bir IPv4 adresi ve TCP portu gir.");
+        }
+        static object CableConnect(bool generator,string brand,string model,CableEndpoint end,bool open,CancellationToken token,int timeout=4000){
+            ValidateCableEndpoint(brand,end);
+            if(brand=="Vaunix")return new LiveCableVaunix(end.Dll,model,end.Serial==""?(int?)null:int.Parse(end.Serial),open,token);
+            var scpi=new LiveCableScpi(end.Host,int.Parse(end.Port),token,timeout);
+            try{
+                string id=scpi.Ask("*IDN?",token,timeout);
+                LiveCableScpi.Verify(id,brand,model);
+                string key=brand+" "+model+" · "+id+" · "+end.Host+":"+end.Port;
+                if(generator)return new LiveScpiSource(scpi,key,end.Host,int.Parse(end.Port),id,brand=="Keysight");
+                return new LiveScpiAnalyzer(scpi,key,brand=="Harogic",brand=="Rohde & Schwarz");
+            }catch{scpi.Dispose();throw;}
+        }
+        static decimal CableNumber(TextBox field,string label){
+            if(!decimal.TryParse(field.Text.Trim().Replace(',','.'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var n))
+                throw new InvalidDataException(label+" alanına sayı gir.");
+            return n;
+        }
+        static CableLossInput.Data CableLiveData(LiveCableSweep.Capture reference,LiveCableSweep.Capture cable){
+            int count=reference.Plan.Hz.Length;
+            var points=new CableLossReader.Point[count];
+            for(int i=0;i<count;i++)points[i]=new CableLossReader.Point(i+1,reference.Plan.Hz[i]/1e6,reference.Power[i]-cable.Power[i]);
+            return new CableLossInput.Data(new CableLossInput.Series(points,0,0,"Kablo kaybı (dB)","Kayıp (dB)","Referans − kablo · Pozitif değer kayıp"));
+        }
+        static void CableSaveXml(string path,CableLossInput.Data data){
+            string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try{
+                using(var writer=XmlWriter.Create(temp,new XmlWriterSettings{Indent=true})){
+                    writer.WriteStartElement("Kablo_Kaybı");
+                    for(int i=0;i<data.First.Points.Length;i++){
+                        string suffix=i.ToString(CultureInfo.InvariantCulture);
+                        var p=data.First.Points[i];
+                        writer.WriteElementString("Frekans"+suffix,p.Frequency.ToString("R",CultureInfo.InvariantCulture));
+                        writer.WriteElementString("Kayıp"+suffix,p.Loss.ToString("R",CultureInfo.InvariantCulture));
+                    }
+                    writer.WriteEndElement();
+                }
+                if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
+            }finally{if(File.Exists(temp))File.Delete(temp);}
+        }
+        CableLossInput.Data OpenLiveCable(){
+            var body=CableForm();var win=CableDialog(this,"Cihazla kablo kaybı ölç",body,690);
+            body.Children.Add(SectionTitle("Cihazla kablo kaybı ölç",true));
+            body.Children.Add(Note("Sinyal jeneratörü ve spektrum analizörüyle iki tarama yap: önce referans hattı, sonra aynı hatta test kablosu."));
+            var configuration=new StackPanel();body.Children.Add(configuration);
+            ComboBox sb=CableChoice("Vaunix","Keysight","Rohde & Schwarz"),ab=CableChoice("Harogic","Keysight","Rohde & Schwarz");
+            ComboBox sm=CableChoice(CableModels(true,"Vaunix")),am=CableChoice(CableModels(false,"Harogic"));
+            var settings=new[]{new CableEndpoint(),new CableEndpoint()};
+            var no=new InlineNotice();
+            LiveCableSweep.Capture reference=null;
+            LiveCableSweep.Plan plan=null;
+            CableLossInput.Data result=null;
+            CancellationTokenSource active=null;
+            Button run=null,plot=null,xml=null,reset=null,stop=null,test=null,disconnect=null;
+            bool automatic=!cfg.LiveCableAutoPaused,monitoring=false;
+            System.Windows.Forms.NotifyIcon tray=null;
+            var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(12)};
+            var dots=new Ellipse[2];var labels=new TextBlock[2];var connected=new bool[2];
+            var identities=new string[2];var revisions=new int[2];
+            CancellationTokenSource scan=null;
+            void Led(int i,bool ok,string message){
+                connected[i]=ok;dots[i].SetResourceReference(Shape.FillProperty,ok?"PingGood":"PingBad");
+                labels[i].Text=message;labels[i].ToolTip=message;
+            }
+            void Forget(int i,string message){revisions[i]++;identities[i]=null;Led(i,false,message);}
+            void NotifyConnected(string message){
+                try{
+                    if(tray==null)tray=new System.Windows.Forms.NotifyIcon{Icon=System.Drawing.SystemIcons.Information,Text="PC Manager · Kablo kaybı",Visible=true};
+                    tray.ShowBalloonTip(4500,"PC Manager · Bağlantı kuruldu",message,System.Windows.Forms.ToolTipIcon.Info);
+                }catch(System.ComponentModel.Win32Exception){}
+            }
+            var guide=Note("");var progress=new ProgressBar{Minimum=0,Maximum=1,Height=7,Margin=new Thickness(0,8,0,2)};
+            void Refresh(){
+                if(run==null)return;
+                bool busy=active!=null;
+                configuration.IsEnabled=!busy;run.IsEnabled=!busy&&automatic&&!monitoring&&connected[0]&&connected[1];
+                test.IsEnabled=!busy&&!monitoring;stop.IsEnabled=busy;
+                disconnect.IsEnabled=automatic||busy;
+                reset.IsEnabled=!busy&&(reference!=null||result!=null);plot.IsEnabled=xml.IsEnabled=!busy&&result!=null;
+                run.Content=reference==null?"1. Referans ölç":result==null?"2. Kabloyu ölç":"Kabloyu yeniden ölç";
+                guide.Text=reference==null?"1. Test kablosu olmadan referans bağlantısını hazırla.":
+                    "2. RF çıkışının kapalı olduğunu cihazdan kontrol et. Referans bağlantısını değiştirmeden test kablosunu araya tak.";
+            }
+            void Clear(){reference=null;plan=null;result=null;progress.Value=0;no.Text="";Refresh();}
+            void Device(bool source,ComboBox brand,ComboBox model){
+                int index=source?0:1;string label=source?"Sinyal jeneratörü":"Spektrum analizörü";
+                configuration.Children.Add(SectionTitle(label,false));
+                var line=new WrapPanel();configuration.Children.Add(line);
+                void Wrap(string title,Control field){var col=new StackPanel{Margin=new Thickness(0,0,9,0)};line.Children.Add(col);Field(col,title,field);}
+                Wrap("Marka",brand);Wrap("Model",model);
+                var btns=new WrapPanel{VerticalAlignment=VerticalAlignment.Bottom};line.Children.Add(btns);
+                var connection=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,1,0,6)};
+                configuration.Children.Add(connection);
+                dots[index]=new Ellipse{Width=9,Height=9,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center};
+                labels[index]=new TextBlock{TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=590};
+                connection.Children.Add(dots[index]);connection.Children.Add(labels[index]);
+                Led(index,false,"Bağlı değil");
+                Add(btns,"Bağlantı ayarları…",(s,e)=>{
+                    var updated=EditCableEndpoint(win,label,(string)brand.SelectedItem,(string)model.SelectedItem,settings[index]);
+                    if(updated==null)return;
+                    settings[index]=updated;Forget(index,"Ayarlar değişti.");Clear();no.Text=label+" bağlantı ayarları kaydedildi.";if(automatic) _=CheckLinks(false);
+                });
+                brand.SelectionChanged+=(s,e)=>{
+                    var name=(string)brand.SelectedItem;
+                    model.ItemsSource=CableModels(source,name);model.SelectedIndex=0;
+                    settings[index]=new CableEndpoint();Forget(index,"Marka değişti.");Clear();if(automatic) _=CheckLinks(false);
+                };
+                model.SelectionChanged+=(s,e)=>{Forget(index,"Model değişti.");Clear();};
+            }
+            Device(true,sb,sm);Device(false,ab,am);
+            configuration.Children.Add(SectionTitle("Tarama",false));
+            var freq=new WrapPanel();configuration.Children.Add(freq);
+            var first=CableEntry("1000");var last=CableEntry("1100");var step=CableEntry("25");var rbw=CableEntry("10000");
+            void Number(string label,TextBox box){var col=new StackPanel{Margin=new Thickness(0,0,9,0)};freq.Children.Add(col);Field(col,label,box);box.TextChanged+=(s,e)=>Clear();}
+            Number("Başlangıç (MHz)",first);Number("Bitiş (MHz)",last);Number("Adım (MHz)",step);Number("RBW (Hz)",rbw);
+            body.Children.Add(guide);
+            body.Children.Add(Note("Ölçüm gücü −20 dBm. Yalnızca 50 Ω pasif kablolu test düzeneğinde kullan. Analizörün giriş sınırını kontrol et; bağlantı değiştirirken RF’yi cihaz üzerinden kapalı doğrula."));
+            body.Children.Add(progress);body.Children.Add(no);
+            var bar=Buttons();body.Children.Add(bar);
+            async Task CheckLinks(bool explicitClick){
+                if(!automatic||monitoring||active!=null)return;
+                monitoring=true;var cts=new CancellationTokenSource();scan=cts;var token=cts.Token;Refresh();
+                try{
+                    for(int i=0;i<2;i++){
+                        int index=i,revision=revisions[i];
+                        string brand=(string)(i==0?sb:ab).SelectedItem,model=(string)(i==0?sm:am).SelectedItem;
+                        if(string.IsNullOrEmpty(model))continue;
+                        var end=settings[i].Copy();bool discover=brand!="Vaunix"&&end.Host=="";
+                        try{
+                            string identified=await Task.Run(()=>{
+                                string Probe(CableEndpoint pick,int ms){
+                                    using(var link=(IDisposable)CableConnect(index==0,brand,model,pick,false,token,ms))
+                                        return index==0?((LiveCableSweep.Source)link).Identity:((LiveCableSweep.Analyzer)link).Identity;
+                                }
+                                if(!discover)return Probe(end,2200);
+                                string match=null;
+                                foreach(string host in LiveCableDiscovery.Candidates(brand=="Harogic")){
+                                    token.ThrowIfCancellationRequested();
+                                    var candidate=end.Copy();candidate.Host=host;string found;
+                                    try{found=Probe(candidate,400);}
+                                    catch(Exception ex) when(ex is IOException||ex is SocketException||ex is InvalidDataException){continue;}
+                                    if(match!=null)throw new InvalidDataException("Birden çok uygun cihaz bulundu. Bağlantı ayarlarından adresi seç.");
+                                    match=found;end.Host=host;
+                                    if(brand=="Harogic"&&host=="127.0.0.1")break;
+                                }
+                                if(match==null)throw new InvalidDataException("Yerel ağda uygun cihaz bulunamadı. Bağlantı ayarlarından IPv4 ve portu gir.");
+                                return match;
+                            },token);
+                            if(token.IsCancellationRequested||revisions[i]!=revision)continue;
+                            if(discover){end.Discovered=true;settings[i]=end;}
+                            bool newly=!connected[i]||identities[i]!=identified;identities[i]=identified;
+                            Led(i,true,"Bağlandı · "+(brand=="Vaunix"?identified:end.Host+":"+end.Port));
+                            if(newly)NotifyConnected(brand+" "+model+(brand=="Vaunix"?" · USB":" · "+end.Host));
+                        }catch(Exception ex) when(ex is IOException||ex is SocketException||ex is InvalidDataException||ex is UnauthorizedAccessException){
+                            if(token.IsCancellationRequested||revisions[i]!=revision)continue;
+                            if(end.Discovered)settings[i]=new CableEndpoint();
+                            Led(i,false,"Bağlı değil · "+ex.Message);
+                        }
+                    }
+                    if(explicitClick&&automatic)no.Text=connected[0]&&connected[1]?"İki cihaz hazır. Referansı ölçebilirsin.":"Bağlanamayan cihazın yanında hata nedeni yazıyor.";
+                }catch(OperationCanceledException){}
+                finally{monitoring=false;scan=null;cts.Dispose();Refresh();}
+            }
+            async Task Act(){
+                var tokenSource=new CancellationTokenSource();active=tokenSource;var token=tokenSource.Token;
+                string sourceBrand=(string)sb.SelectedItem,sourceModel=(string)sm.SelectedItem,anaBrand=(string)ab.SelectedItem,anaModel=(string)am.SelectedItem;
+                var a=settings[0].Copy();var b=settings[1].Copy();
+                var old=reference;Refresh();
+                try{
+                    ValidateCableEndpoint(sourceBrand,a);ValidateCableEndpoint(anaBrand,b);
+                    if(sourceBrand!="Vaunix"&&a.Host==b.Host&&a.Port==b.Port)throw new InvalidDataException("Jeneratör ve analizör için farklı cihaz adresleri kullan.");
+                    if(old==null)plan=new LiveCableSweep.Plan(CableNumber(first,"Başlangıç"),CableNumber(last,"Bitiş"),CableNumber(step,"Adım"),CableNumber(rbw,"RBW"));
+                    result=null;
+                    var request=plan;
+                    no.Text=old==null?"Referans ölçülüyor…":"Kablo ölçülüyor…";
+                    progress.Maximum=request.Hz.Length;progress.Value=0;
+                    IProgress<int> tick=new Progress<int>(x=>{if(active==tokenSource)progress.Value=x;});
+                    var taken=await Task.Run(()=>{
+                        using(var analyzer=(LiveCableSweep.Analyzer)CableConnect(false,anaBrand,anaModel,b,true,token))
+                        using(var source=(LiveCableSweep.Source)CableConnect(true,sourceBrand,sourceModel,a,true,token))
+                            return LiveCableSweep.Run(request,source,analyzer,old,(x,n)=>tick.Report(x),token);
+                    },token);
+                    token.ThrowIfCancellationRequested();
+                    if(old==null){reference=taken;no.Text="Referans hazır. RF kapalı; bağlantıyı cihaz üzerinden de kontrol et.";}
+                    else{result=CableLiveData(old,taken);no.Text=taken.Power.Length+" nokta ölçüldü. Grafiği açabilir veya XML kaydedebilirsin.";}
+                }catch(OperationCanceledException){if(automatic)no.Text="İşlem durduruldu.";else no.Text="Bağlantı kesildi. Otomatik bağlantı kapalı.";}
+                catch(Exception ex) when(ex is IOException||ex is SocketException||ex is InvalidDataException||ex is UnauthorizedAccessException||ex is System.ComponentModel.Win32Exception){
+                    if(ex.Message.StartsWith("RF çıkışının kapandığı",StringComparison.Ordinal)){reference=null;plan=null;result=null;}
+                    no.Error(ex.Message);
+                }finally{active=null;tokenSource.Dispose();Refresh();}
+            }
+            test=Add(bar,"Bağlan",async(s,e)=>{automatic=true;cfg.LiveCableAutoPaused=false;SaveConfig(no);timer.Start();await CheckLinks(true);});
+            disconnect=Add(bar,"Bağlantıyı kes",(s,e)=>{
+                automatic=false;timer.Stop();scan?.Cancel();active?.Cancel();
+                Forget(0,"Bağlantı kesildi");Forget(1,"Bağlantı kesildi");
+                Clear();no.Text="Otomatik bağlantı kapalı. Yeniden başlatmak için Bağlan’a bas.";cfg.LiveCableAutoPaused=true;SaveConfig(no);Refresh();
+            });
+            run=Add(bar,"Referans ölç",async(s,e)=>{if(active==null&&!monitoring&&automatic&&connected[0]&&connected[1])await Act();});run.Tag="primary";
+            stop=Add(bar,"Durdur",(s,e)=>{active?.Cancel();no.Text="Durduruluyor…";});
+            reset=Add(bar,"Referansı sıfırla",(s,e)=>Clear());
+            plot=Add(bar,"Grafiği göster",(s,e)=>win.DialogResult=true);
+            xml=Add(bar,"XML kaydet…",(s,e)=>{
+                try{
+                    var d=new Microsoft.Win32.SaveFileDialog{Filter="Kablo kaybı XML (*.xml)|*.xml",FileName="Kablo-Kaybi.xml",OverwritePrompt=true};
+                    if(d.ShowDialog(win)==true){CableSaveXml(d.FileName,result);no.Text="Kablo kaybı XML olarak kaydedildi.";}
+                }catch(Exception ex) when(ex is IOException||ex is UnauthorizedAccessException){no.Error("XML kaydedilemedi: "+ex.Message);}
+            });
+            win.Closing+=(s,e)=>{if(active!=null){e.Cancel=true;active.Cancel();no.Text="RF kapatılıyor. Tamamlanınca pencereyi kapatabilirsin.";}};
+            timer.Tick+=async(s,e)=>await CheckLinks(false);
+            win.Loaded+=async(s,e)=>{if(automatic){timer.Start();await CheckLinks(false);}else no.Text="Otomatik bağlantı kapalı. Yeniden başlatmak için Bağlan’a bas.";};
+            win.Closed+=(s,e)=>{automatic=false;timer.Stop();scan?.Cancel();tray?.Dispose();};
+            Refresh();
+            return win.ShowDialog()==true?result:null;
+        }
+    }
+}

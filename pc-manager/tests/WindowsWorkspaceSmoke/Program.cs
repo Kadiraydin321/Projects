@@ -443,6 +443,32 @@ internal static class Program {
         pending.GetAwaiter().GetResult();
         Expect(table.Items.Count==2&&ReferenceEquals(table.Items[0],first),"Invalid XML must not clear the previous plot.");
         Console.WriteLine("PASS XML cable loss import, numbered matching, native graph and malformed-file recovery");
+        var config=RequiredField(screenType,"cfg").GetValue(screen);
+        var paused=config.GetType().GetProperty("LiveCableAutoPaused");
+        paused.SetValue(config,true,null); // UI test must never probe the runner's network.
+        Exception workflowError=null;
+        screen.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
+            var dialog=screen.OwnedWindows.Cast<Window>().SingleOrDefault(w=>w.Title=="Cihazla kablo kaybı ölç");
+            try{
+                Expect(dialog!=null,"Cable acquisition dialog missing.");
+                dialog.UpdateLayout();
+                Expect(Visuals(dialog).OfType<ComboBox>().Count()==4,"Separate brand/model fields missing.");
+                Expect(Visuals(dialog).OfType<System.Windows.Shapes.Ellipse>().Count()>=2,"Missing connection LEDs.");
+                var buttons=Visuals(dialog).OfType<Button>().ToArray();
+                var begin=buttons.Single(b=>Equals(b.Content,"1. Referans ölç"));
+                Expect(!begin.IsEnabled,"Measurement should not start without verified devices.");
+                Expect(buttons.Count(b=>Equals(b.Content,"Bağlantı ayarları…"))==2,"Missing per-instrument connection dialog.");
+                Expect(buttons.Any(b=>Equals(b.Content,"Bağlan")&&b.IsEnabled),"Disconnected mode cannot reconnect.");
+                Expect(buttons.Any(b=>Equals(b.Content,"Bağlantıyı kes")&&!b.IsEnabled),"Paused automatic connection state not respected.");
+                Expect(Visuals(dialog).OfType<TextBox>().Count()==4,"Expected only four sweep inputs.");
+            }catch(Exception e){workflowError=e;}
+            finally{if(dialog!=null)dialog.Close();}
+        }));
+        Visuals(page).OfType<Button>().Single(x=>Equals(x.Content,"Cihazla ölç…")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        paused.SetValue(config,false,null);
+        if(workflowError!=null)throw workflowError;
+        Console.WriteLine("PASS native cable acquisition dialog, brand/model, LEDs, paused reconnection and sweep controls");
+
         var direction=Visuals(page).OfType<ComboBox>().Single(c=>
             System.Windows.Automation.AutomationProperties.GetName(c)=="İletim yönü");
         Expect(direction.Visibility==Visibility.Collapsed,"XML should not show a port direction.");

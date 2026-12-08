@@ -1,0 +1,121 @@
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using PCManager;
+
+static class Program {
+    static int passed;
+    static void Check(bool value,string id){if(!value)throw new Exception(id);passed++;}
+    static void Fails<T>(Action work,string id) where T:Exception{
+        try{work();}catch(T){passed++;return;}throw new Exception(id);
+    }
+    sealed class Source:LiveCableSweep.Source {
+        internal long Frequency;
+        internal bool On,FailOff;
+        internal int TuneCount;
+        public string Identity{get;set;}="source_serial1";
+        public void Configure(LiveCableSweep.Plan p,CancellationToken t){t.ThrowIfCancellationRequested();}
+        public void Tune(long f,CancellationToken t){t.ThrowIfCancellationRequested();if(On)throw new Exception("tuned while on");Frequency=f;TuneCount++;}
+        public void Output(bool on,CancellationToken t){
+            if(!on&&FailOff)throw new IOException("offline");
+            t.ThrowIfCancellationRequested();On=on;
+        }
+        public void Dispose(){}
+    }
+    sealed class Analyzer:LiveCableSweep.Analyzer {
+        readonly Source source;
+        internal double Offset,Loss=0,Noise=-100;
+        internal bool CancelOnSignal;
+        internal CancellationTokenSource Cancel;
+        public string Identity=>"receiver_serial1";
+        internal Analyzer(Source s){source=s;}
+        public void Configure(LiveCableSweep.Plan p,CancellationToken t){}
+        public void Tune(long hz,int bw,CancellationToken t){if(hz!=source.Frequency||bw!=10000)throw new Exception("configure mismatch");}
+        public LiveCableSweep.Reading Read(CancellationToken t){
+            if(source.On&&CancelOnSignal){Cancel.Cancel();t.ThrowIfCancellationRequested();}
+            return new LiveCableSweep.Reading(source.Frequency+(source.On?Offset:0),source.On?-23-Loss:Noise);
+        }
+        public void Dispose(){}
+    }
+    static void Main(){
+        var p=new LiveCableSweep.Plan(1000,1050,25,10000);var t=CancellationToken.None;
+        Check(p.Hz.Length==3&&p.Hz[1]==1025000000&&p.Hz[2]==1050000000,"grid");
+        Check(new LiveCableSweep.Plan(1,1,25,1).Hz.Length==1,"single");
+        Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1,4,2,10000),"off grid");
+        Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1,4000,1,10000),"too long");
+        Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1,4,1,0),"bad rbw");
+        Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1,4,0,1000),"zero step");
+        Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1,4,1,10.2m),"fractional rbw");
+        Fails<InvalidDataException>(()=>LiveCableSweep.Parse("9.9E37"),"SCPI sentinel");
+        var s=new Source();var a=new Analyzer(s);int progress=0;
+        var r=LiveCableSweep.Run(p,s,a,null,(x,n)=>progress=x,t);
+        Check(!s.On&&progress==3&&s.TuneCount==3,"reference + stops");
+        a.Loss=7.25;
+        var c=LiveCableSweep.Run(p,s,a,r,null,t);
+        Check(!s.On&&r.Power[1]-c.Power[1]==7.25,"signed loss");
+        s.Identity="other";
+        Fails<InvalidDataException>(()=>LiveCableSweep.Run(p,s,a,r,null,t),"identity mismatch");
+        s.Identity=r.Source;
+        Fails<InvalidDataException>(()=>LiveCableSweep.Run(new LiveCableSweep.Plan(1,1,1,10000),s,a,r,null,t),"plan changed");
+        a.Noise=-35;
+        Fails<InvalidDataException>(()=>LiveCableSweep.Run(p,s,a,r,null,t),"noise floor");
+        Check(!s.On,"safe after bad signal");
+        a.Noise=-100;a.Offset=11000;
+        Fails<InvalidDataException>(()=>LiveCableSweep.Run(p,s,a,r,null,t),"off frequency");
+        using(var cts=new CancellationTokenSource()){
+            a.Cancel=cts;a.CancelOnSignal=true;
+            Fails<OperationCanceledException>(()=>LiveCableSweep.Run(p,s,a,r,null,cts.Token),"cancel while output on");
+            Check(!s.On,"safe after cancelled");
+        }
+        s.FailOff=true;
+        Fails<IOException>(()=>LiveCableSweep.Run(p,s,a,r,null,t),"cannot verify off");
+        var self=IPAddress.Parse("192.168.15.10").GetAddressBytes();var mask=IPAddress.Parse("255.255.255.0").GetAddressBytes();
+        bool Nearby(string x)=>LiveCableDiscovery.OnLink(self,mask,IPAddress.Parse(x).GetAddressBytes());
+        Check(Nearby("192.168.15.41"),"on link");
+        Check(!Nearby("192.168.16.41")&&!Nearby("192.168.15.255")&&!Nearby("192.168.15.0")&&!Nearby("192.168.15.10"),"filter");
+        LiveCableScpi.Verify("HTRA,NXN400,SN001,V1","Harogic","NXN-400");
+        Fails<InvalidDataException>(()=>LiveCableScpi.Verify("HTRA,NXN60,SN002,V1","Harogic","NXN-400"),"reject wrong Harogic");
+        Fails<InvalidDataException>(()=>LiveCableScpi.Verify("Keysight Technologies,N5222B,SN,V1","Keysight","N9020B"),"reject wrong Keysight");
+        Fails<InvalidDataException>(()=>LiveCableScpi.Verify("Keysight Technologies,N9020B,SIM0001,PCMANAGER-1.0","Keysight","N9020B"),"reject PC Manager simulator");
+        foreach(bool haro in new[]{true,false}){
+            var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
+            var task=Task.Run(()=>{
+                using(var client=listener.AcceptTcpClient())
+                using(var reader=new StreamReader(client.GetStream(),Encoding.ASCII))
+                using(var writer=new StreamWriter(client.GetStream(),Encoding.ASCII){NewLine="\n",AutoFlush=true}){
+                    string q;
+                    while((q=reader.ReadLine())!=null){
+                        switch(q){
+                            case "*IDN?":writer.WriteLine(haro?"HTRA,NXN400,123,A":"Keysight Technologies,N9020B,123,A");break;
+                            case "SYST:ERR?":writer.WriteLine("0,No error");break;
+                            case "DISP:GRAP:UNIT?":case ":UNIT:POW?":writer.WriteLine("DBM");break;
+                            case "BAND:RES?":writer.WriteLine("10000");break;
+                            case "FREQ:CENT?":writer.WriteLine("1000000000");break;
+                            case "SWE:TIME?":writer.WriteLine("0.003");break;
+                            case "CALC:MARK:MAX?":writer.WriteLine("1000000000,-22.35");break;
+                            case ":INIT:IMM;*OPC?":writer.WriteLine("1");break;
+                            case ":CALC:MARK1:X?":writer.WriteLine("1000000000");break;
+                            case ":CALC:MARK1:Y?":writer.WriteLine("-22.35");break;
+                            default:if(q.EndsWith("?"))throw new Exception("unexpected query "+q);break;
+                        }
+                    }
+                }
+            });
+            using(var link=new LiveCableScpi("127.0.0.1",((IPEndPoint)listener.LocalEndpoint).Port,t)){
+                var id=link.Ask("*IDN?",t);
+                LiveCableScpi.Verify(id,haro?"Harogic":"Keysight",haro?"NXN-400":"N9020B");
+                using(var inst=new LiveScpiAnalyzer(link,id,haro)){
+                    inst.Configure(p,t);inst.Tune(1000000000,10000,t);
+                    var reading=inst.Read(t);
+                    Check(reading.Hz==1000000000&&reading.Dbm==-22.35,"SCPI socket");
+                }
+            }
+            task.GetAwaiter().GetResult();listener.Stop();
+        }
+        Console.WriteLine(passed+" cable sweep/SCPI checks passed.");
+    }
+}
