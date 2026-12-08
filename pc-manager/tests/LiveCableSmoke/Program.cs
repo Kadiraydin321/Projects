@@ -85,6 +85,16 @@ static class Program {
         Check(aId!=null&&!aId.Source&&aId.Model=="Hardware","HTRA board label accepted without inventing instrument model");
         var sId=LiveCableIdentity.Classify("Keysight Technologies,N5182B,MY123,V1","192.168.20.1",5025);
         Check(sId!=null&&sId.Source&&sId.Model=="N5182B","Keysight source identified");
+        var rsSource=LiveCableIdentity.Classify("Rohde & Schwarz,SMB100B-6,RS123,2.0","192.168.20.4",5025);
+        Check(rsSource!=null&&rsSource.Source&&rsSource.Model=="SMB100B","R&S generator model variant");
+        var moved=LiveCableIdentity.Classify("KEYSIGHT,N5182B,MY123,V2","192.168.20.8",5025);
+        var other=LiveCableIdentity.Classify("Keysight,N5182B,MY124,V1",sId.Host,sId.Port);
+        string lastKey=LiveCableIdentity.LanGeneratorKey(sId);
+        var restored=LiveCableIdentity.ReconnectGenerators(new[]{other,rsSource,moved},lastKey);
+        Check(restored.Length==1&&restored[0]==moved,"reconnect by physical ID, even when moved or firmware changed");
+        Check(LiveCableIdentity.ReconnectGenerators(new[]{other,rsSource},lastKey).Length==0,"no implicit replacement");
+        Check(LiveCableIdentity.ReconnectGenerators(new[]{other,rsSource},null).Length==2,"fresh discovery considers both generator vendors");
+        Check(LiveCableIdentity.LanGeneratorKey(LiveCableIdentity.Classify("Keysight,N5182B,0000,V1",sId.Host,sId.Port))==null,"placeholder is not a persistent ID");
         var rId=LiveCableIdentity.Classify("Rohde & Schwarz,FSW-26,3456,2.0","192.168.20.2",5025);
         Check(rId!=null&&!rId.Source&&rId.Vendor=="Rohde & Schwarz","R&S analyzer identified");
         Check(LiveCableIdentity.Classify("Keysight,N5222B,123,3.0","192.168.20.3",5025)==null,"unsupported VNA not selected");

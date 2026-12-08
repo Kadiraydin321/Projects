@@ -82,6 +82,7 @@ namespace PCManager {
             scpi=connection;Identity=identity;this.host=host;this.port=port;this.deviceId=deviceId;this.keysight=keysight;
         }
         public string Identity{get;}
+        internal string DeviceId=>deviceId;
         public void Configure(LiveCableSweep.Plan p,CancellationToken t){
             scpi.Set(":FREQ:MODE CW",t);if(keysight)scpi.Set(":OUTP:MOD OFF",t);scpi.Set(":POW "+LiveCableScpi.N(LiveCableSweep.PowerDbm),t);
             scpi.Check(t);

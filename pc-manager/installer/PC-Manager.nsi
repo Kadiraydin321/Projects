@@ -5,7 +5,7 @@ Unicode true
 !include "WinVer.nsh"
 
 !ifndef VERSION
-  !define VERSION "0.7.64"
+  !define VERSION "0.7.65"
 !endif
 !ifndef PAYLOAD
   !define PAYLOAD "..\portable"

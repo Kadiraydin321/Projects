@@ -52,6 +52,19 @@ namespace PCManager {
             }
             return null;
         }
+        // Firmware can change without changing the physical instrument. Never match by IP alone.
+        internal static string LanGeneratorKey(Device device){
+            if(device==null||!device.Source||(device.Vendor!="Keysight"&&device.Vendor!="Rohde & Schwarz"))return null;
+            var fields=device.Raw.Trim().Trim('"').Split(',');
+            string serial=fields[2].Trim();
+            if(serial.Length>80||!serial.Any(char.IsLetterOrDigit)||serial.All(c=>c=='0'||c=='-')||
+                new[]{"NA","N/A","NONE","UNKNOWN","NOTAVAILABLE"}.Contains(LiveCableScpi.Normal(serial)))return null;
+            return device.Vendor+"|"+device.Model+"|"+serial.ToUpperInvariant();
+        }
+        internal static Device[] ReconnectGenerators(IEnumerable<Device> devices,string rememberedKey){
+            return devices.Where(d=>d.Source&&(string.IsNullOrEmpty(rememberedKey)||
+                string.Equals(LanGeneratorKey(d),rememberedKey,StringComparison.Ordinal))).ToArray();
+        }
         internal sealed class Inventory {
             internal readonly Device[] Devices;
             internal readonly string[] Unknown;

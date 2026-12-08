@@ -129,8 +129,8 @@ namespace PCManager {
             var entryBar=Buttons();body.Children.Add(entryBar);
             body.Children.Add(summary);body.Children.Add(configuration);
             Window connections=null;
-            ComboBox sb=CableChoice("Vaunix","Keysight","Rohde & Schwarz"),ab=CableChoice("Harogic","Keysight","Rohde & Schwarz");
-            ComboBox sm=CableChoice(CableModels(true,"Vaunix")),am=CableChoice(CableModels(false,"Harogic"));
+            ComboBox sb=CableChoice("Keysight","Rohde & Schwarz","Vaunix"),ab=CableChoice("Harogic","Keysight","Rohde & Schwarz");
+            ComboBox sm=CableChoice(CableModels(true,"Keysight")),am=CableChoice(CableModels(false,"Harogic"));
             var settings=new[]{new CableEndpoint(),new CableEndpoint()};
             var no=new InlineNotice();
             LiveCableSweep.Capture reference=null;
@@ -191,7 +191,7 @@ namespace PCManager {
                     if(updated==null)return;
                     settings[index]=updated;
                     if(!source&&Equals(brand.SelectedItem,"Harogic"))ArmHtra();
-                    Forget(index,"Ayarlar değişti.");Clear();linkNotice.Text=label+" bağlantı ayarları kaydedildi.";if(automatic) _=CheckLinks(false);
+                    Forget(index,"Ayarlar değişti.");Clear();linkNotice.Text=label+" ayarları kaydedildi. Doğrulamak için Bağlan’a bas.";
                 });
                 brand.SelectionChanged+=(s,e)=>{
                     if(applyingDevice)return;
@@ -199,7 +199,7 @@ namespace PCManager {
                     model.ItemsSource=CableModels(source,name);model.SelectedIndex=0;
                     settings[index]=new CableEndpoint();
                     if(!source){if(name=="Harogic")ArmHtra();else{htraArmed=false;htraFailure=null;}}
-                    Forget(index,"Marka değişti.");Clear();if(automatic) _=CheckLinks(false);
+                    Forget(index,"Marka değişti.");Clear();
                 };
                 model.SelectionChanged+=(s,e)=>{
                     if(applyingDevice)return;
@@ -231,11 +231,22 @@ namespace PCManager {
                 Add(actions,"Vazgeç",(s,e)=>popup.Close()).IsCancel=true;
                 return popup.ShowDialog()==true?list.SelectedItem as LiveCableIdentity.Device:null;
             }
+            void RememberGenerator(LiveCableIdentity.Device device){
+                string key=LiveCableIdentity.LanGeneratorKey(device);
+                if(key==null||(cfg.LiveCableLanGeneratorHost==device.Host&&cfg.LiveCableLanGeneratorPort==device.Port&&
+                    cfg.LiveCableLanGeneratorIdentity==key))return;
+                cfg.LiveCableLanGeneratorHost=device.Host;
+                cfg.LiveCableLanGeneratorPort=device.Port;
+                cfg.LiveCableLanGeneratorIdentity=key;
+                SaveConfig(linkNotice);
+            }
             async Task FindAutomatic(bool showChoices){
                 if(!automatic||monitoring||active!=null||connections==null||!connections.IsVisible)return;
                 monitoring=true;var cts=new CancellationTokenSource();scan=cts;var token=cts.Token;Refresh();
                 var known=cfg.Devices.Select(d=>d.Address).Where(x=>!string.IsNullOrWhiteSpace(x)).ToArray();
                 var current=settings.Select(x=>x.Copy()).ToArray();
+                string priorHost=cfg.LiveCableLanGeneratorHost,priorKey=cfg.LiveCableLanGeneratorIdentity;
+                int priorPort=cfg.LiveCableLanGeneratorPort;
                 var report=new System.Collections.Generic.List<string>();
                 bool probe=true;
                 try{
@@ -243,6 +254,9 @@ namespace PCManager {
                     var found=await Task.Run(()=>{
                         var endpoints=current.Where(x=>x.Host.Length>0&&int.TryParse(x.Port,out _))
                             .Select(x=>Tuple.Create(x.Host,int.Parse(x.Port)))
+                            .Concat(priorPort>=1&&priorPort<=65535&&!string.IsNullOrEmpty(priorKey)&&!string.IsNullOrEmpty(priorHost)
+                                ?LiveCableDiscovery.OnLocalNetwork(new[]{priorHost}).Select(x=>Tuple.Create(x,priorPort))
+                                :Enumerable.Empty<Tuple<string,int>>())
                             .Concat(LiveCableDiscovery.Candidates(true).Select(x=>Tuple.Create(x,5025)))
                             .Concat(LiveCableDiscovery.OnLocalNetwork(known).Select(x=>Tuple.Create(x,5025)));
                         return LiveCableIdentity.Discover(endpoints,token);
@@ -252,12 +266,20 @@ namespace PCManager {
                         if(token.IsCancellationRequested){probe=false;return;}
                         int index=i;var s=current[i];
                         if(i==0&&Equals(sb.SelectedItem,"Vaunix")&&File.Exists(s.Dll))continue;
+                        bool restoreGenerator=i==0&&!showChoices&&!string.IsNullOrEmpty(priorKey)&&
+                            (s.Host.Length==0||s.Discovered||identities[i]!=null&&s.Host==priorHost);
                         var matches=found.Devices.Where(x=>x.Source==(index==0)&&
-                            (showChoices||s.Host.Length==0||x.Host==s.Host&&x.Port.ToString(CultureInfo.InvariantCulture)==s.Port)).ToArray();
+                            (showChoices||restoreGenerator||s.Host.Length==0||x.Host==s.Host&&x.Port.ToString(CultureInfo.InvariantCulture)==s.Port)).ToArray();
+                        if(restoreGenerator)matches=LiveCableIdentity.ReconnectGenerators(matches,priorKey);
                         string role=index==0?"Jeneratör":"Analizör";
                         var pick=matches.Length==1?matches[0]:matches.Length>1&&showChoices?ChooseDevice(connections,index,matches):null;
                         if(pick==null){
                             if(matches.Length>1)report.Add(role+": birden çok cihaz bulundu. Otomatik bul’a basıp seç.");
+                            else if(restoreGenerator){
+                                if(connected[i])Clear();
+                                Led(i,false,"Önceki jeneratör doğrulanamadı.");
+                                report.Add("Önceki jeneratör bulunamadı. Başka bir cihaz seçmek için Otomatik bul’a bas.");
+                            }
                             else if(s.Host.Length==0)report.Add(role+": desteklenen SCPI yanıtı yok.");
                             else{if(connected[i])Clear();Led(i,false,"Bu adresten uyumlu cihaz yanıtı alınamadı.");}
                             continue;
@@ -278,6 +300,7 @@ namespace PCManager {
                         identities[i]=liveIdentity;
                         Led(i,true,"Bağlandı · "+pick.Name+" · "+pick.Host+":"+pick.Port);
                         if(newly)NotifyConnected(pick.Name+" · "+pick.Host);
+                        if(i==0)RememberGenerator(pick);
                         report.Add(role+": "+pick.Name);
                     }
                     if(found.Unknown.Length>0)report.Add("Ölçüm profili olmayan yanıtlar: "+string.Join("; ",found.Unknown.Take(3)));
@@ -303,11 +326,15 @@ namespace PCManager {
                         bool allowHtra=index==1&&HtraServer.ShouldStart(htraArmed&&!htraTried,brand,end.Host,end.Port);
                         string rememberedFailure=index==1&&brand=="Harogic"?htraFailure:null;
                         bool triedHtra=false,usedLocal=false;
+                        LiveCableIdentity.Device lanGenerator=null;
                         try{
                             string identified=await Task.Run(()=>{
                                 string Probe(CableEndpoint pick,int ms){
-                                    using(var link=(IDisposable)CableConnect(index==0,brand,model,pick,false,token,ms))
+                                    using(var link=(IDisposable)CableConnect(index==0,brand,model,pick,false,token,ms)){
+                                        if(link is LiveScpiSource lan)
+                                            lanGenerator=LiveCableIdentity.Classify(lan.DeviceId,pick.Host,int.Parse(pick.Port));
                                         return index==0?((LiveCableSweep.Source)link).Identity:((LiveCableSweep.Analyzer)link).Identity;
+                                    }
                                 }
                                 string StartHtra(CableEndpoint local){
                                     token.ThrowIfCancellationRequested();
@@ -358,6 +385,7 @@ namespace PCManager {
                             bool newly=!connected[i]||identities[i]!=identified;identities[i]=identified;
                             Led(i,true,"Bağlandı · "+(brand=="Vaunix"?identified:end.Host+":"+end.Port));
                             if(newly)NotifyConnected(brand+" "+model+(brand=="Vaunix"?" · USB":" · "+end.Host));
+                            if(index==0&&lanGenerator!=null)RememberGenerator(lanGenerator);
                         }catch(Exception ex) when(ex is IOException||ex is SocketException||ex is InvalidDataException||ex is UnauthorizedAccessException){
                             if(token.IsCancellationRequested||revisions[i]!=revision)continue;
                             if(triedHtra){htraTried=true;htraFailure=ex.Message;}
@@ -373,7 +401,7 @@ namespace PCManager {
                 var tokenSource=new CancellationTokenSource();active=tokenSource;var token=tokenSource.Token;
                 string sourceBrand=(string)sb.SelectedItem,sourceModel=(string)sm.SelectedItem,anaBrand=(string)ab.SelectedItem,anaModel=(string)am.SelectedItem;
                 var a=settings[0].Copy();var b=settings[1].Copy();
-                var old=reference;Refresh();
+                var old=reference;string expectedSource=identities[0];Refresh();
                 try{
                     ValidateCableEndpoint(sourceBrand,a);ValidateCableEndpoint(anaBrand,b);
                     if(sourceBrand!="Vaunix"&&a.Host==b.Host&&a.Port==b.Port)throw new InvalidDataException("Jeneratör ve analizör için farklı cihaz adresleri kullan.");
@@ -385,8 +413,11 @@ namespace PCManager {
                     IProgress<int> tick=new Progress<int>(x=>{if(active==tokenSource)progress.Value=x;});
                     var taken=await Task.Run(()=>{
                         using(var analyzer=(LiveCableSweep.Analyzer)CableConnect(false,anaBrand,anaModel,b,true,token))
-                        using(var source=(LiveCableSweep.Source)CableConnect(true,sourceBrand,sourceModel,a,true,token))
+                        using(var source=(LiveCableSweep.Source)CableConnect(true,sourceBrand,sourceModel,a,true,token)){
+                            if(source is LiveScpiSource&&source.Identity!=expectedSource)
+                                throw new InvalidDataException("Jeneratörün kimliği değişti. Ölçüm başlatılmadı; Bağlantı Ayarları’ndan yeniden doğrula.");
                             return LiveCableSweep.Run(request,source,analyzer,old,(x,n)=>tick.Report(x),token);
+                        }
                     },token);
                     token.ThrowIfCancellationRequested();
                     if(old==null){reference=taken;no.Text="Referans hazır. RF kapalı; bağlantıyı cihaz üzerinden de kontrol et.";}
