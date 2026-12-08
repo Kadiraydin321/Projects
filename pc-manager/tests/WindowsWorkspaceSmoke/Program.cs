@@ -804,6 +804,45 @@ internal static class Program {
         Console.WriteLine("PASS native PA benchmark {0} rows: import {1} ms; first sweep {2} ms; warm sweeps {3} ms",
             repeats*frequencies,imported,timings[0],string.Join(", ",timings.Skip(1)));
         VerifyMeasurementRange(screen,page,chart);
+        string densePath=Path.Combine(folder,"Sentetik-yogun-olcum.xlsx");
+        int denseRepeats=Environment.Is64BitProcess?1250:780;
+        CreateWorkbook(densePath,denseRepeats);
+        pending=import(densePath);
+        WaitFor(screen.Dispatcher,()=>pending.IsCompleted,"dense Excel import");
+        pending.GetAwaiter().GetResult();
+        all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        var raster=RequiredField(chart.GetType(),"screenBitmap");
+        var hovered=RequiredField(chart.GetType(),"hover");
+        var queue=chart.GetType().GetMethod("QueueHover",Instance);
+        WaitFor(screen.Dispatcher,()=>Series(chart).Count==2&&raster.GetValue(chart)!=null&&
+            (bool)Data(chart).GetType().GetProperty("CompactDisplay",Instance).GetValue(Data(chart),null),
+            "dense PA view with a frozen screen image");
+        var saved=raster.GetValue(chart);
+        var savedVector=drawing.GetValue(chart);
+        Rect area=(Rect)plot.GetValue(chart);
+        var y=area.Top+area.Height/2;
+        for(int i=0;i<600;i++){
+            double x=area.Left+area.Width*(i/599.0);
+            queue.Invoke(chart,new object[]{new Point(x,y)});
+        }
+        WaitFor(screen.Dispatcher,()=>Equals(hovered.GetValue(chart),4000.0),"redraw uses latest coalesced pointer");
+        Expect(ReferenceEquals(saved,raster.GetValue(chart))&&ReferenceEquals(savedVector,drawing.GetValue(chart)),
+            "Mouse movement must not replace the plot vector or screen bitmap.");
+        queue.Invoke(chart,new object[]{new Point(0,0)});
+        Expect(hovered.GetValue(chart)==null,"Leaving the plot must clear the hover overlay.");
+        var export=(Func<string,Task<bool>>)RequiredField(screenType,"measurementExport").GetValue(screen);
+        VerifyMeasurementPng(export,Path.Combine(folder,"Sentetik-yogun-PA.png"),screen.Dispatcher);
+        SetPlotRange(page,"1000","1050",screen.Dispatcher);
+        WaitFor(screen.Dispatcher,()=>FrameBound(chart,"From")==1000&&FrameBound(chart,"To")==1050&&
+            !(bool)Data(chart).GetType().GetProperty("CompactDisplay",Instance).GetValue(Data(chart),null),
+            "narrow band restores exact PA display");
+        foreach(var series in Series(chart)){
+            var sweep=RequiredField(series.GetType(),"Sweep").GetValue(series);
+            Expect(((Array)RequiredField(sweep.GetType(),"Tracks").GetValue(sweep)).Length==denseRepeats,
+                "Narrowing the view must restore every PA repeat.");
+        }
+        Console.WriteLine("PASS dense graph: {0} rows, coalesced pointer, unchanged cached plot, PNG and exact narrow band.",
+            denseRepeats*frequencies);
     }
 
     static T PlotControl<T>(FrameworkElement page,string name) where T:FrameworkElement {

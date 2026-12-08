@@ -293,6 +293,10 @@ namespace PCManager {
             internal sealed class Block {
                 internal double Frequency;
                 internal readonly List<double> Raw=new List<double>();
+                internal double Minimum=double.PositiveInfinity,Maximum=double.NegativeInfinity;
+                internal void AddReading(double value){
+                    Raw.Add(value);Minimum=Math.Min(Minimum,value);Maximum=Math.Max(Maximum,value);
+                }
                 // Keep blank cells in the sequence. Otherwise the next measured
                 // value could be paired with the preceding repeat by mistake.
                 internal readonly List<double> Samples=new List<double>();
@@ -322,7 +326,7 @@ namespace PCManager {
                     block.SourceRows++;
                     double measured=value(point);
                     block.Samples.Add(measured);
-                    if(!double.IsNaN(measured))block.Raw.Add(measured);
+                    if(!double.IsNaN(measured))block.AddReading(measured);
                 }
                 var typical=trace.Blocks.Values.GroupBy(b=>b.SourceRows)
                     .OrderByDescending(g=>g.Count()).ThenBy(g=>g.Key).FirstOrDefault();

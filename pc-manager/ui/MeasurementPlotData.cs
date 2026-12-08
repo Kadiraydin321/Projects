@@ -50,12 +50,14 @@ namespace PCManager {
             internal readonly MeasurementWorkbook.FrequencyTrace Trace;
             internal readonly SortedDictionary<double,MeasurementWorkbook.FrequencyTrace.Block> Blocks;
             internal readonly MeasurementWorkbook.FrequencyTrace.Step[][] Tracks;
+            internal readonly int EdgeCount;
             internal readonly MeasurementWorkbook.FrequencyTrace.Block[] Estimates;
             internal Overlay(MeasurementWorkbook.Group group,Channel channel){
                 var req=new Request(group,0,channel);
                 Trace=MeasurementWorkbook.FrequencyTrace.Build(group,req.Read);
                 Blocks=Trace.Blocks;
                 Tracks=Trace.Steps().GroupBy(s=>s.Repeat).Select(g=>g.ToArray()).ToArray();
+                EdgeCount=Tracks.Sum(t=>t.Length);
                 Estimates=Blocks.Values.Where(b=>b.Estimate.HasValue).ToArray();
             }
             Overlay(Overlay source,double? start,double? end,CancellationToken token){
@@ -80,7 +82,7 @@ namespace PCManager {
                     var kept=new MeasurementWorkbook.FrequencyTrace.Step[to-from];
                     Array.Copy(track,from,kept,0,kept.Length);tracks.Add(kept);
                 }
-                Tracks=tracks.ToArray();
+                Tracks=tracks.ToArray();EdgeCount=Tracks.Sum(t=>t.Length);
             }
             static int FindEdge(MeasurementWorkbook.FrequencyTrace.Step[] track,double key,bool end){
                 int lo=0,hi=track.Length;
@@ -116,6 +118,35 @@ namespace PCManager {
             internal readonly List<Series> Series=new List<Series>();
             internal double From,To,Low,High,Step;
             internal bool HasPA1,HasPA2,HasEstimates,RangeActive;
+            internal long DrawCost;
+            internal bool CompactDisplay=>DrawCost>65000;
+        }
+        internal struct PreviewColumn {
+            internal double Min,Max,Estimate;
+            internal bool Measured,Estimated;
+            internal void Add(double low,double high){
+                if(!Measured){Min=low;Max=high;Measured=true;return;}
+                Min=Math.Min(Min,low);Max=Math.Max(Max,high);
+            }
+            internal void AddEstimate(double value){if(!Estimated){Estimate=value;Estimated=true;}}
+        }
+        internal static PreviewColumn[] ScreenColumns(Series series,double from,double to,bool oneFrequency,int columns){
+            var result=new PreviewColumn[columns];
+            int Column(double x)=>Math.Max(0,Math.Min(columns-1,(int)((x-from)/(to-from)*columns)));
+            if(series.Sweep!=null){
+                foreach(var block in series.Sweep.Blocks.Values){
+                    int col=Column(block.Frequency);
+                    if(block.Raw.Count>0)result[col].Add(block.Minimum,block.Maximum);
+                    if(block.Estimate.HasValue)result[col].AddEstimate(block.Estimate.Value);
+                }
+            }else{
+                var rows=series.Request.Group.Points;
+                for(int i=series.First;i<series.End;i++){
+                    var x=series.Request.Read(rows[i]);
+                    if(!double.IsNaN(x))result[Column(oneFrequency?i-series.First+1:rows[i].Frequency)].Add(x,x);
+                }
+            }
+            return result;
         }
         internal static Frame Prepare(IEnumerable<Request> requests,bool amplitude,double? frequency,CancellationToken ct,
             double? start=null,double? end=null){
@@ -158,6 +189,7 @@ namespace PCManager {
                 }
                 frame.HasPA1|=req.Kind==Channel.PA1;frame.HasPA2|=req.Kind==Channel.PA2;
                 frame.Series.Add(new Series(req,first,afterLast,sweep,repeated));
+                frame.DrawCost+=(long)(afterLast-first)+(sweep==null?0L:(long)sweep.EdgeCount+sweep.Estimates.Length);
             }
             ct.ThrowIfCancellationRequested();
             if(frame.Series.Count>0){

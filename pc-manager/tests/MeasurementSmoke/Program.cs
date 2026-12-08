@@ -79,8 +79,11 @@ static class Program {
             Check(area.Name=="Dinamik Alan"&&area.Points.Count==rows&&area.Points[rows-1].Row==rows+1&&
                 area.Points[0].PA1==-20&&area.Points[rows-1].PA2==-21,"large workbook values retained through end-of-file; formula cached value and rich text");
             Console.WriteLine("Large XLSX: {0:N0} rows, {1:F1} MiB expanded, {2:F2}s import.",rows,expanded/(double)mib,sw.Elapsed.TotalSeconds);
-            var trace=MeasurementPlotData.Prepare(new[]{new MeasurementPlotData.Request(area,0,MeasurementPlotData.Channel.PA1)},true,null,default).Series.Single().Sweep;
-            Check(trace.Tracks.Length==500&&trace.Tracks.All(t=>t.Length==rows/500-1),"large workbook keeps every PA repeat");
+            var frame=MeasurementPlotData.Prepare(new[]{new MeasurementPlotData.Request(area,0,MeasurementPlotData.Channel.PA1)},true,null,default);
+            var series=frame.Series.Single();
+            Check(series.Sweep.Tracks.Length==500&&series.Sweep.Tracks.All(t=>t.Length==rows/500-1),"large workbook keeps every PA repeat");
+            var summary=MeasurementPlotData.ScreenColumns(series,frame.From,frame.To,false,20);
+            Check(frame.CompactDisplay&&summary.Length==20&&summary.All(c=>c.Measured&&c.Min==-20&&c.Max==-20),"dense display is pixel-bounded and retains measured extrema");
             using(var cancel=new System.Threading.CancellationTokenSource(40)){
                 try{MeasurementWorkbook.Read(path,cancel.Token);throw new Exception("large import should support cancellation");}
                 catch(OperationCanceledException){}

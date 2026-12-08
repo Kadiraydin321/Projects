@@ -9,6 +9,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using PlotData=PCManager.MeasurementPlotData;
 using Channel=PCManager.MeasurementPlotData.Channel;
 
@@ -438,13 +440,19 @@ namespace PCManager {
         Rect plot;
         double? hover,selectedFrequency;
         bool overlay=>series.Count>0&&series[0].Sweep!=null;
-        readonly ToolTip readout=new ToolTip{StaysOpen=true};
-        readonly TextBlock readoutText=new TextBlock();
+        readonly DispatcherTimer hoverClock;
+        System.Windows.Point? pendingPointer;
+        DrawingGroup screenSource;
+        BitmapSource screenBitmap;
         internal MeasurementChart(Func<ThemePalette> palette){
             this.palette=palette;ClipToBounds=true;
-            readout.Content=readoutText;readout.PlacementTarget=this;
-            readout.Placement=System.Windows.Controls.Primitives.PlacementMode.Relative;
-            readout.IsHitTestVisible=false;
+            hoverClock=new DispatcherTimer(DispatcherPriority.Background,Dispatcher){Interval=TimeSpan.FromMilliseconds(24)};
+            hoverClock.Tick+=(s,e)=>{
+                hoverClock.Stop();
+                var pointer=pendingPointer;pendingPointer=null;
+                if(pointer.HasValue)UpdateHover(pointer.Value);
+            };
+            Unloaded+=(s,e)=>{ClearHover();screenSource=null;screenBitmap=null;};
             AddVisualChild(crosshair);
         }
         internal static Brush SeriesBrush(ThemePalette p,int index)=>BrushOf((p.Id=="dark"?DarkColors:LightColors)[index%LightColors.Length]);
@@ -453,7 +461,7 @@ namespace PCManager {
             if(index!=0||crosshair==null)throw new ArgumentOutOfRangeException(nameof(index));
             return crosshair;
         }
-        internal void ForgetSweep(){sweepDrawing=previousSweepDrawing=null;sweepData=null;}
+        internal void ForgetSweep(){sweepDrawing=previousSweepDrawing=null;sweepData=null;screenSource=null;screenBitmap=null;}
         internal void RefreshAppearance(){ClearHover();ForgetSweep();frameDrawing=null;InvalidateVisual();}
         internal void Set(string title,string axisTitle,PlotData.Frame frame,double? frequency,string hint){
             ClearHover();
@@ -471,7 +479,28 @@ namespace PCManager {
         double X(double value)=>plot.Left+(value-from)/(to-from)*plot.Width;
         double Y(double value)=>plot.Bottom-(value-low)/(high-low)*plot.Height;
 
-        protected override void OnRender(DrawingContext dc)=>dc.DrawDrawing(SnapshotDrawing());
+        protected override void OnRender(DrawingContext dc){
+            var vector=SnapshotDrawing();
+            if(data.DrawCost<7000||plot.IsEmpty){screenSource=null;screenBitmap=null;dc.DrawDrawing(vector);return;}
+            if(!ReferenceEquals(vector,screenSource)){
+                screenSource=vector;screenBitmap=null;
+                var dpi=VisualTreeHelper.GetDpi(this);
+                double scale=Math.Min(1,Math.Sqrt(3000000.0/Math.Max(1,RenderSize.Width*dpi.DpiScaleX*RenderSize.Height*dpi.DpiScaleY)));
+                double sx=dpi.DpiScaleX*scale,sy=dpi.DpiScaleY*scale;
+                int w=Math.Max(1,(int)Math.Ceiling(RenderSize.Width*sx)),h=Math.Max(1,(int)Math.Ceiling(RenderSize.Height*sy));
+                try{
+                    var visual=new DrawingVisual();
+                    using(var c=visual.RenderOpen())c.DrawDrawing(vector);
+                    var bitmap=new RenderTargetBitmap(w,h,96*sx,96*sy,PixelFormats.Pbgra32);
+                    bitmap.Render(visual);bitmap.Freeze();screenBitmap=bitmap;
+                }catch(System.Runtime.InteropServices.COMException){
+                    // Some remote/virtual displays cannot allocate an offscreen frame.
+                    // The vector drawing is already bounded in the dense view.
+                }
+            }
+            if(screenBitmap==null)dc.DrawDrawing(vector);
+            else dc.DrawImage(screenBitmap,new Rect(0,0,screenBitmap.Width,screenBitmap.Height));
+        }
         internal DrawingGroup SnapshotDrawing(){
             var dpi=VisualTreeHelper.GetDpi(this).PixelsPerDip;
             if(frameDrawing==null||frameSize!=RenderSize||frameDpi!=dpi){
@@ -507,7 +536,10 @@ namespace PCManager {
             var p=palette();var ink=BrushOf(p.Ink);var muted=BrushOf(p.Muted);
             dc.DrawRoundedRectangle(BrushOf(p.Input),new Pen(BrushOf(p.Edge),1),new Rect(RenderSize),9,9);
             if(ActualWidth<140||ActualHeight<135)return;
-            DrawText(dc,title,ink,16,9,16);
+            var heading=Format(data.CompactDisplay?title+" · Min–maks özeti":title,ink,16);
+            heading.MaxTextWidth=Math.Max(1,ActualWidth-32);heading.MaxLineCount=1;
+            heading.Trimming=TextTrimming.CharacterEllipsis;
+            dc.DrawText(heading,new System.Windows.Point(16,9));
             if(series.Count==0){
                 var note=Format(hint,muted,13);note.MaxTextWidth=Math.Max(1,ActualWidth-32);
                 var x=Math.Max(16,(ActualWidth-note.Width)/2);
@@ -572,23 +604,50 @@ namespace PCManager {
             var axis=Format(selectedFrequency.HasValue?"Ölçüm sırası":"Frekans (MHz)",muted);
             dc.DrawText(axis,new System.Windows.Point(plot.Left+(plot.Width-axis.Width)/2,plot.Bottom+24));
             dc.PushClip(new RectangleGeometry(plot));
-            foreach(var s in series)DrawSeries(dc,s,TraceBrush(p,s,singleArea));
-            if(overlay){
+            if(data.CompactDisplay){
+                int columns=Math.Max(1,Math.Min((int)Math.Ceiling(plot.Width),16000/series.Count));
+                foreach(var s in series)DrawCompact(dc,s,TraceBrush(p,s,singleArea),columns);
+            }else foreach(var s in series)DrawSeries(dc,s,TraceBrush(p,s,singleArea));
+            if(overlay&&!data.CompactDisplay){
                 var marks=series.SelectMany(s=>s.Sweep.Estimates);
                 var pink=EstimateBrush;var edge=BrushOf(p.Input);
                 foreach(var gap in marks)Diamond(dc,pink,edge,X(gap.Frequency),Y(gap.Estimate.Value));
             }
             dc.Pop();
         }
-        // Pointer motion updates one small retained visual instead of rebuilding
-        // the grid, labels and every PA/pulse path on the dispatcher.
-        void DrawCrosshair(){
+        // The dense screen preserves y-extrema in each x bin without sending
+        // hundreds of thousands of individual curves to WPF.
+        void DrawCompact(DrawingContext dc,PlotData.Series series,Brush stroke,int count){
+            var cols=PlotData.ScreenColumns(series,from,to,selectedFrequency.HasValue,count);
+            var pen=new Pen(stroke,1.05){DashStyle=series.Request.Dashed?DashStyles.Dash:DashStyles.Solid};
+            var estimate=EstimateBrush;var edge=BrushOf(palette().Input);
+            for(int i=0;i<cols.Length;i++){
+                var c=cols[i];double x=plot.Left+(i+.5)*plot.Width/count;
+                if(c.Measured){
+                    double top=Y(c.Max),bottom=Y(c.Min);
+                    if(bottom-top<1)dc.DrawEllipse(stroke,null,new System.Windows.Point(x,top),1.5,1.5);
+                    else dc.DrawLine(pen,new System.Windows.Point(x,top),new System.Windows.Point(x,bottom));
+                }
+                if(c.Estimated)Diamond(dc,estimate,edge,x,Y(c.Estimate));
+            }
+        }
+        void DrawCrosshair(string readout,System.Windows.Point pointer){
             using(var dc=crosshair.RenderOpen()){
-                if(!hover.HasValue||plot.IsEmpty)return;
-                double x=X(hover.Value);
+                var p=palette();double x=X(hover.Value);
                 if(x<plot.Left||x>plot.Right)return;
-                dc.DrawLine(new Pen(BrushOf(palette().Muted),1){DashStyle=DashStyles.Dot},
+                dc.DrawLine(new Pen(BrushOf(p.Muted),1){DashStyle=DashStyles.Dot},
                     new System.Windows.Point(x,plot.Top),new System.Windows.Point(x,plot.Bottom));
+                if(ActualWidth<115||ActualHeight<100)return;
+                var label=Format(readout,BrushOf(p.Ink),11.5);
+                label.MaxTextWidth=Math.Min(330,ActualWidth-28);
+                label.MaxTextHeight=Math.Max(18,ActualHeight-25);
+                label.Trimming=TextTrimming.CharacterEllipsis;
+                double w=Math.Min(label.Width+14,ActualWidth-12),h=label.Height+10;
+                double left=pointer.X>ActualWidth/2?pointer.X-w-14:pointer.X+14;
+                left=Math.Max(6,Math.Min(left,ActualWidth-w-6));
+                double top=Math.Max(5,Math.Min(pointer.Y+12,ActualHeight-h-5));
+                dc.DrawRoundedRectangle(BrushOf(p.Surface),new Pen(BrushOf(p.Edge),1),new Rect(left,top,w,h),6,6);
+                dc.DrawText(label,new System.Windows.Point(left+7,top+5));
             }
         }
         static string AxisValue(double x)=>x==0?"0":Math.Abs(x)<0.001||Math.Abs(x)>=100000?x.ToString("0.###E+0",Tr):x.ToString("0.###",Tr);
@@ -685,8 +744,15 @@ namespace PCManager {
             if(!markers.IsEmpty())dc.DrawGeometry(brush,null,markers);
         }
         protected override void OnMouseMove(MouseEventArgs e){
-            base.OnMouseMove(e);var pointer=e.GetPosition(this);
-            if(series.Count==0||!plot.Contains(pointer)){ClearHover();return;}
+            base.OnMouseMove(e);QueueHover(e.GetPosition(this));
+        }
+        void QueueHover(System.Windows.Point point){
+            if(series.Count==0||!plot.Contains(point)){ClearHover();return;}
+            pendingPointer=point;
+            if(!hoverClock.IsEnabled)hoverClock.Start();
+        }
+        void UpdateHover(System.Windows.Point pointer){
+            if(series.Count==0||!plot.Contains(pointer))return;
             var x=from+(pointer.X-plot.Left)/plot.Width*(to-from);
             var target=selectedFrequency.HasValue?Math.Round(x,MidpointRounding.AwayFromZero):MeasurementWorkbook.Nominal(x);
             if(target==hover)return;
@@ -697,7 +763,7 @@ namespace PCManager {
                     if(rows.Count>=12){rows.Add("…");break;}
                     var summary=s.Request.Group.Name+" · "+s.Request.Name+": "+block.Raw.Count+" ölçüm";
                     if(block.Raw.Count>0){
-                        double lower=block.Raw.Min(),upper=block.Raw.Max();
+                        double lower=block.Minimum,upper=block.Maximum;
                         summary+=" ("+lower.ToString("G6",Tr)+(lower==upper?"":" / "+upper.ToString("G6",Tr))+")";
                     }
                     if(block.ExtraCount>0)summary+=" · "+block.ExtraCount+" fazla, korundu";
@@ -716,16 +782,13 @@ namespace PCManager {
             }
             if(rows.Count==0){ClearHover();return;}
             hover=target;
-            // Anchor to the chart; reposition without closing/reopening Windows' popup.
-            readout.HorizontalOffset=pointer.X+12;
-            readout.VerticalOffset=pointer.Y+18;
-            readoutText.Text=(selectedFrequency.HasValue?selectedFrequency.Value.ToString("0",Tr)+" MHz · Ölçüm "+target.ToString("0",Tr):target.ToString("0",Tr)+" MHz")+"\n"+string.Join("\n",rows);
-            readout.IsOpen=true;DrawCrosshair();
+            string readout=(selectedFrequency.HasValue?selectedFrequency.Value.ToString("0",Tr)+" MHz · Ölçüm "+target.ToString("0",Tr):target.ToString("0",Tr)+" MHz")+"\n"+string.Join("\n",rows);
+            DrawCrosshair(readout,pointer);
         }
         protected override void OnMouseLeave(MouseEventArgs e){base.OnMouseLeave(e);ClearHover();}
         void ClearHover(){
-            readout.IsOpen=false;
-            if(hover.HasValue){hover=null;DrawCrosshair();}
+            hoverClock.Stop();pendingPointer=null;
+            if(hover.HasValue){hover=null;using(crosshair.RenderOpen()){}}
         }
     }
 }
