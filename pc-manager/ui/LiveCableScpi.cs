@@ -152,12 +152,21 @@ namespace PCManager {
             scpi.Check(t);
             return LiveCableSweep.CheckHarogicInput(plan,hz,verifiedModel,preamp,attenuation,reference);
         }
+        void HarogicSet(string command,CancellationToken t){
+            scpi.Set(command,t);
+            scpi.Check(t,"HAROGIC • "+command);
+        }
+        string HarogicAsk(string command,CancellationToken t){
+            var reply=scpi.Ask(command,t);
+            scpi.Check(t,"HAROGIC • "+command);
+            return reply;
+        }
         public string Identity{get;}
         public void Configure(LiveCableSweep.Plan p,CancellationToken t){
             if(harogic){
-                scpi.Set("INST:SEL SWP",t);scpi.Set("DISP:GRAP:UNIT DBM",t);scpi.Set("INIT:MODE CONT",t);
-                scpi.Set("TRIG:SOUR FREE",t);scpi.Set("TRAC 1,ON",t);scpi.Set("TRAC:FREE 1,OFF",t);
-                scpi.Set("TRAC:AVER 1,OFF",t);scpi.Set("TRAC:TYPE WRIT",t);scpi.Set("BAND:AUTO MANU",t);
+                foreach(string command in new[]{"INST:SEL SWP","DISP:GRAP:UNIT DBM","INIT:MODE CONT",
+                    "TRIG:SOUR FREE","TRAC 1,ON","TRAC:FREE 1,OFF","TRAC:AVER 1,OFF","TRAC:TYPE WRIT","BAND:AUTO MANU"})
+                    HarogicSet(command,t);
             }else{
                 scpi.Set(":INIT:CONT OFF",t);scpi.Set(":TRIG:SOUR IMM",t);
                 if(rohde){
@@ -167,9 +176,9 @@ namespace PCManager {
                 }
                 scpi.Set(":UNIT:POW DBM",t);scpi.Set(":BAND:AUTO OFF",t);
             }
-            var unit=scpi.Ask(harogic?"DISP:GRAP:UNIT?":":UNIT:POW?",t).Trim('"');
+            var unit=(harogic?HarogicAsk("DISP:GRAP:UNIT?",t):scpi.Ask(":UNIT:POW?",t)).Trim('"');
             if(!unit.Equals("DBM",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Analizör dBm birimini doğrulamadı.");
-            scpi.Check(t);
+            if(!harogic)scpi.Check(t);
         }
         public void Tune(long hz,int rbw,CancellationToken t){
             double span=Math.Min(12.0*rbw,2.0*(hz-1));
@@ -180,24 +189,22 @@ namespace PCManager {
             string unitSuffix=harogic?"":" Hz";
             void TuneValue(string header,double value){
                 string command=header+" "+LiveCableScpi.N(value)+unitSuffix;
-                scpi.Set(command,t);
-                if(harogic)scpi.Check(t,"HAROGIC • "+command);
+                if(harogic)HarogicSet(command,t);else scpi.Set(command,t);
             }
             TuneValue("FREQ:CENT",hz);
             TuneValue("FREQ:SPAN",span);
             TuneValue("BAND:RES",rbw);
             if(!harogic)scpi.Check(t,"Analizör • merkez frekansı / span / RBW");
-            double actual=LiveCableSweep.Parse(scpi.Ask("BAND:RES?",t));
+            double actual=LiveCableSweep.Parse(harogic?HarogicAsk("BAND:RES?",t):scpi.Ask("BAND:RES?",t));
             if(Math.Abs(actual-rbw)>Math.Max(1,rbw*.02))
                 throw new InvalidDataException("Cihaz seçilen RBW’yi desteklemiyor. Cihazın bildirdiği değer: "+LiveCableScpi.N(actual)+" Hz.");
-            var center=LiveCableSweep.Parse(scpi.Ask("FREQ:CENT?",t));
+            var center=LiveCableSweep.Parse(harogic?HarogicAsk("FREQ:CENT?",t):scpi.Ask("FREQ:CENT?",t));
             if(Math.Abs(center-hz)>Math.Max(1,rbw*.05))throw new InvalidDataException("Analizör istenen merkez frekansına ayarlanamadı.");
             if(harogic){
-                var actualSpan=LiveCableSweep.Parse(scpi.Ask("FREQ:SPAN?",t));
+                var actualSpan=LiveCableSweep.Parse(HarogicAsk("FREQ:SPAN?",t));
                 if(Math.Abs(actualSpan-span)>Math.Max(1,span*.001))
                     throw new InvalidDataException("HAROGIC istenen spanı doğrulamadı: "+LiveCableScpi.N(actualSpan)+" Hz.");
-                double seconds=LiveCableSweep.Parse(scpi.Ask("SWE:TIME?",t));
-                scpi.Check(t,"HAROGIC • tarama ayarlarının geri okuması");
+                double seconds=LiveCableSweep.Parse(HarogicAsk("SWE:TIME?",t));
                 if(seconds<=0||seconds>8)throw new InvalidDataException("HAROGIC tarama süresi doğrulanamadı. BW’yi artır veya cihazda tarama süresini kontrol et.");
                 pause=(int)Math.Ceiling(2*seconds*1000)+160;
             }
@@ -205,9 +212,8 @@ namespace PCManager {
         public LiveCableSweep.Reading Read(CancellationToken t){
             if(harogic){
                 if(t.WaitHandle.WaitOne(pause))t.ThrowIfCancellationRequested();
-                var pair=scpi.Ask("CALC:MARK:MAX?",t).Trim('"').Split(',');
+                var pair=HarogicAsk("CALC:MARK:MAX?",t).Trim('"').Split(',');
                 if(pair.Length!=2)throw new InvalidDataException("HAROGIC tepe frekansını ve gücü bildirmedi.");
-                scpi.Check(t);
                 return new LiveCableSweep.Reading(LiveCableSweep.Parse(pair[0]),LiveCableSweep.Parse(pair[1]));
             }
             if(scpi.Ask(":INIT:IMM;*OPC?",t,12000)!="1")throw new InvalidDataException("Analizör yeni taramanın tamamlandığını doğrulamadı.");

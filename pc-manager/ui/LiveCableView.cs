@@ -55,7 +55,7 @@ namespace PCManager {
                 entry.TextChanged+=(s,e)=>edit.Dll=entry.Text;
                 serial.TextChanged+=(s,e)=>edit.Serial=serial.Text.Trim();
             }else{
-                body.Children.Add(Note(brand=="Harogic"?"HTRA Server’da analizörü aç. Buraya analizörün değil, HTRA Server çalışan bilgisayarın IPv4 adresini gir. Aynı bilgisayardaysa 127.0.0.1 kullan.":"Cihazda LAN / SCPI Socket açık olmalı. Cihazın IPv4 adresini ve SCPI TCP portunu gir."));
+                body.Children.Add(Note(brand=="Harogic"?"SAStudio’da SCPI’yi aç. SAStudio bu bilgisayardaysa adres 127.0.0.1; başka bilgisayardaysa o bilgisayarın IPv4 adresini kullan. Kontrol portunu gir (genelde 5025).":"Cihazın IPv4 adresini ve açık olan SCPI kontrol portunu gir."));
                 var host=CableEntry(edit.Host,15);var port=CableEntry(edit.Port,5);top=host;
                 Field(body,"IPv4 adresi",host);Field(body,"TCP portu",port);
                 host.TextChanged+=(s,e)=>edit.Host=host.Text.Trim();
@@ -120,15 +120,23 @@ namespace PCManager {
             }finally{if(File.Exists(temp))File.Delete(temp);}
         }
         CableLossInput.Data OpenLiveCable(){
-            var body=CableForm();var win=CableDialog(this,"Cihazla kablo kaybı ölç",body,690);
-            body.Children.Add(SectionTitle("Cihazla kablo kaybı ölç",true));
-            body.Children.Add(Note("Bağlantı ayarlarını açıp cihazları tanı. Ardından iki tarama yap: önce referans hattı, sonra aynı hatta test kablosu."));
+            var body=CableForm();var win=CableDialog(this,"Kablo kaybı ölçümü",body,700);
+            var heading=SectionTitle("Kablo kaybı ölçümü",true);heading.FontSize=23;body.Children.Add(heading);
+            body.Children.Add(Note("Cihazları bağla, referansı al, test kablosunu ölç."));
             var configuration=new StackPanel();
             var devices=new StackPanel();
             var linkNotice=new InlineNotice();
             var summary=Note("Cihazlar henüz doğrulanmadı.");
             var entryBar=Buttons();body.Children.Add(entryBar);
-            body.Children.Add(summary);body.Children.Add(configuration);
+            body.Children.Add(summary);
+            var planSummary=Note("");
+            body.Children.Add(planSummary);
+            var stage=new StackPanel{Margin=new Thickness(14,12,14,12)};
+            var stageTitle=SectionTitle("",true);stage.Children.Add(stageTitle);
+            var stageCard=new Border{Child=stage,CornerRadius=new CornerRadius(10),BorderThickness=new Thickness(1),
+                Margin=new Thickness(0,9,0,6)};
+            stageCard.SetResourceReference(Border.BorderBrushProperty,"PingMuted");
+            body.Children.Add(stageCard);
             Window connections=null;
             ComboBox sb=CableChoice("Keysight","Rohde & Schwarz","Vaunix"),ab=CableChoice("Harogic","Keysight","Rohde & Schwarz");
             ComboBox sm=CableChoice(CableModels(true,"Keysight")),am=CableChoice(CableModels(false,"Harogic"));
@@ -142,7 +150,8 @@ namespace PCManager {
             CableLossInput.Data result=null;
             LiveCableSweep.Report qualityReport=null;
             CancellationTokenSource active=null;
-            Button run=null,plot=null,xml=null,csv=null,verify=null,reset=null,stop=null,test=null,disconnect=null,find=null,readPower=null;
+            Button run=null,plot=null,xml=null,csv=null,verify=null,reset=null,stop=null,test=null,find=null,readPower=null,connectButton=null,settingsButton=null;
+            var resultPanel=new Expander{Header="Sonuç ve dışa aktarma",Visibility=Visibility.Collapsed,Margin=new Thickness(0,8,0,0)};
             bool applyingDevice=false;
             bool automatic=!cfg.LiveCableAutoPaused,monitoring=false,htraArmed=false,htraTried=false;
             string htraFailure=null;
@@ -159,7 +168,7 @@ namespace PCManager {
                 if(i==0&&!ok)ResetSourceLimit();
                 connected[i]=ok;dots[i].SetResourceReference(Shape.FillProperty,ok?"PingGood":"PingBad");
                 labels[i].Text=message;labels[i].ToolTip=message;
-                summary.Text="Jeneratör: "+(connected[0]?"bağlı":"bağlı değil")+"  ·  Analizör: "+(connected[1]?"bağlı":"bağlı değil");
+                summary.Text=connected[0]&&connected[1]?"Bağlantı: İki cihaz hazır.":connected[0]||connected[1]?"Bağlantı: 1 / 2 cihaz hazır.":"Bağlantı: Cihazlar henüz hazır değil.";
             }
             void UpdateReceiverLimit(){
                 receiverLimit.Text=LiveCableIdentity.InputRating((string)ab.SelectedItem,(string)am.SelectedItem??"",lineOhms);
@@ -188,13 +197,24 @@ namespace PCManager {
                 if(test!=null)test.IsEnabled=!busy&&!monitoring;
                 if(find!=null)find.IsEnabled=!busy&&!monitoring;
                 if(readPower!=null)readPower.IsEnabled=!busy&&!monitoring&&connected[0]&&!Equals(sb.SelectedItem,"Vaunix");
-                devices.IsEnabled=!busy;stop.IsEnabled=busy;
-                disconnect.IsEnabled=automatic||busy;
+                devices.IsEnabled=!busy;
+                stop.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
+                if(connectButton!=null)connectButton.IsEnabled=!busy;
+                if(settingsButton!=null)settingsButton.IsEnabled=!busy;
                 reset.IsEnabled=!busy&&(reference!=null||result!=null);plot.IsEnabled=xml.IsEnabled=!busy&&result!=null&&!driftFailed;
                 if(csv!=null)csv.IsEnabled=!busy&&qualityReport!=null;
-                run.Content=reference==null?"1. Referans ölç":result==null?"2. Kabloyu ölç":"Kabloyu yeniden ölç";
-                guide.Text=reference==null?"1. Test kablosu olmadan referans bağlantısını hazırla.":
-                    "2. RF çıkışının kapalı olduğunu cihazdan kontrol et. Referans bağlantısını değiştirmeden test kablosunu araya tak.";
+                run.Content=reference==null?"Referansı ölç":result==null?"Kabloyu ölç":"Kabloyu yeniden ölç";
+                stageTitle.Text=driftFailed?"Referansı yenile":result!=null?"Ölçüm tamamlandı":reference!=null?"3. Test kablosunu ölç":
+                    connected[0]&&connected[1]?"2. Referansı ölç":"1. Cihazları bağla";
+                guide.Text=driftFailed?"Referans değişti. Sonucu kullanmadan önce yeni referans al.":
+                    result!=null?"Sonucu grafikte incele veya dosya olarak kaydet.":
+                    reference!=null?"RF’nin kapalı olduğunu cihazdan doğrula. Test kablosunu referans hattına ekle ve ölç.":
+                    connected[0]&&connected[1]?"RF kapalıyken jeneratör ile analizör arasında bir referans hattı kur. Test kablosunu henüz takma.":
+                    "Bağlantı penceresinden jeneratör ve analizörü seç. Hazır olduklarında referans ölçümü açılır.";
+                progress.Visibility=progressText.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
+                reset.Visibility=!busy&&reference!=null?Visibility.Visible:Visibility.Collapsed;
+                resultPanel.Visibility=qualityReport!=null?Visibility.Visible:Visibility.Collapsed;
+                if(qualityReport==null)resultPanel.IsExpanded=false;
             }
             void Clear(){
                 reference=null;plan=null;result=null;qualityReport=null;progress.Value=0;
@@ -202,23 +222,30 @@ namespace PCManager {
             }
             void Device(bool source,ComboBox brand,ComboBox model){
                 int index=source?0:1;string label=source?"Sinyal jeneratörü":"Spektrum analizörü";
-                devices.Children.Add(SectionTitle(label,false));
-                var line=new WrapPanel();devices.Children.Add(line);
+                var card=new StackPanel();
+                devices.Children.Add(new Border{Child=card,Padding=new Thickness(12,7,12,6),BorderThickness=new Thickness(1),
+                    BorderBrush=SystemParameters.HighContrast?SystemColors.WindowTextBrush:Edge,
+                    CornerRadius=new CornerRadius(8),Margin=new Thickness(0,6,0,5)});
+                card.Children.Add(SectionTitle(label,true));
+                var line=new WrapPanel();card.Children.Add(line);
                 void Wrap(string title,Control field){var col=new StackPanel{Margin=new Thickness(0,0,9,0)};line.Children.Add(col);Field(col,title,field);}
                 Wrap("Marka",brand);Wrap("Model",model);
                 var limits=source?sourceLimit:receiverLimit;
-                var limitWrap=new StackPanel{Margin=new Thickness(0,3,0,5)};
+                var limitWrap=new StackPanel{Margin=new Thickness(8,0,0,3)};
                 limitWrap.Children.Add(limits);
-                devices.Children.Add(limitWrap);
                 var btns=new WrapPanel{VerticalAlignment=VerticalAlignment.Bottom};line.Children.Add(btns);
                 var connection=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,1,0,6)};
-                devices.Children.Add(connection);
+                card.Children.Add(connection);
                 dots[index]=new Ellipse{Width=9,Height=9,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center};
-                labels[index]=new TextBlock{TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=590};
+                labels[index]=new TextBlock{TextWrapping=TextWrapping.Wrap,MaxWidth=490};
                 connection.Children.Add(dots[index]);connection.Children.Add(labels[index]);
                 Led(index,false,"Bağlı değil");
-                if(source)readPower=Add(btns,"Çıkış sınırını oku",async(s,e)=>await ReadOutputLimit());
-                Add(btns,"Adres / SDK…",(s,e)=>{
+                card.Children.Add(new Expander{Header=source?"Çıkış sınırı":"Giriş sınırı",Content=limitWrap});
+                if(source){
+                    var limitActions=Buttons();limitWrap.Children.Add(limitActions);
+                    readPower=Add(limitActions,"Çıkış sınırını oku",async(s,e)=>await ReadOutputLimit());
+                }
+                Add(btns,"Adres…",(s,e)=>{
                     var updated=EditCableEndpoint(connections??win,label,(string)brand.SelectedItem,(string)model.SelectedItem,settings[index]);
                     if(updated==null)return;
                     settings[index]=updated;
@@ -240,7 +267,7 @@ namespace PCManager {
                 };
             }
             Device(true,sb,sm);Device(false,ab,am);UpdateReceiverLimit();
-            configuration.Children.Add(SectionTitle("Tarama",false));
+            configuration.Children.Add(SectionTitle("Frekans taraması",true));
             var freq=new WrapPanel();configuration.Children.Add(freq);
             var first=CableEntry("1000");var last=CableEntry("1100");var step=CableEntry("25");var rbw=CableEntry("10000");
             void Number(string label,TextBox box){var col=new StackPanel{Margin=new Thickness(0,0,9,0)};freq.Children.Add(col);Field(col,label,box);box.TextChanged+=(s,e)=>Clear();}
@@ -257,8 +284,8 @@ namespace PCManager {
             var quality=CableChoice("Hızlı · 1 okuma","Standart · 3 okuma","Hassas · 5 okuma");
             quality.SelectedIndex=1;RfField("Ölçüm kalitesi",quality);
             quality.SelectionChanged+=(s,e)=>Clear();
-            configuration.Children.Add(Note("Standart: ≥10 dB sinyal payı ve ≤1 dB yayılım. Hassas: ≥15 dB ve ≤0,5 dB. Hızlı mod tekrar kararlılığını ölçmez."));
-            configuration.Children.Add(Note("Genlik −100 ile +40 dBm arasında, 0,25 dB adımlı. Jeneratör seçtiğin seviyeyi desteklemeli."));
+            quality.ToolTip="Standart: ≥10 dB sinyal payı, ≤1 dB yayılım. Hassas: ≥15 dB, ≤0,5 dB. Hızlı mod kararlılığı ölçmez.";
+            power.ToolTip="0,25 dB adımlı. Jeneratör seçtiğin seviyeyi desteklemeli.";
             var fixture=new StackPanel{Visibility=Visibility.Collapsed};
             var fixtureLimit=CableEntry();
             System.Windows.Automation.AutomationProperties.SetName(fixtureLimit,"Düzeneğin güvenli jeneratör sınırı (dBm)");
@@ -289,9 +316,41 @@ namespace PCManager {
                 Clear();
             };
             matchingBox.Checked+=(s,e)=>Clear();matchingBox.Unchecked+=(s,e)=>Clear();
-            body.Children.Add(guide);
-            body.Children.Add(Note("Yalnızca pasif kablolu test düzeneğinde kullan. Bağlantı değiştirirken RF’nin kapalı olduğunu cihazdan doğrula."));
-            body.Children.Add(progress);body.Children.Add(progressText);body.Children.Add(no);body.Children.Add(resultSummary);
+            stage.Children.Add(guide);
+            stage.Children.Add(progress);stage.Children.Add(progressText);stage.Children.Add(no);
+            void UpdatePlanSummary(){
+                planSummary.Text="Tarama: "+first.Text+"–"+last.Text+" MHz  ·  "+step.Text+" MHz adım  ·  RBW "+
+                    rbw.Text+" Hz  ·  "+power.Text+" dBm  ·  "+impedance.SelectedItem;
+            }
+            UpdatePlanSummary();
+            var settingsNotice=new InlineNotice();
+            void ShowSettings(){
+                var pane=CableForm();var popup=CableDialog(win,"Ölçüm ayarları",pane,590);
+                var title=SectionTitle("Ölçüm ayarları",true);title.FontSize=21;pane.Children.Add(title);
+                pane.Children.Add(configuration);
+                pane.Children.Add(Note("Ayar değişirse önceki referans geçersiz olur."));pane.Children.Add(settingsNotice);
+                var actions=Buttons();pane.Children.Add(actions);
+                void Done(){
+                    try{PreparePlan();popup.DialogResult=true;}
+                    catch(InvalidDataException ex){settingsNotice.Error(ex.Message);}
+                    catch(ArgumentException ex){settingsNotice.Error(ex.Message);}
+                    catch(OverflowException){settingsNotice.Error("Sayı izin verilen aralığın dışında.");}
+                }
+                var done=Add(actions,"Tamam",(s,e)=>Done());done.IsDefault=true;done.Tag="primary";
+                settingsNotice.Text="";
+                popup.Closing+=(s,e)=>{
+                    if(popup.DialogResult==true)return;
+                    try{PreparePlan();}
+                    catch(InvalidDataException ex){settingsNotice.Error(ex.Message);}
+                    catch(ArgumentException ex){settingsNotice.Error(ex.Message);}
+                    catch(OverflowException){settingsNotice.Error("Sayı izin verilen aralığın dışında.");}
+                    if(settingsNotice.Text.Length>0)no.Error("Ölçüm ayarlarını kontrol et: "+settingsNotice.Text);
+                };
+                popup.Closed+=(s,e)=>{
+                    pane.Children.Remove(configuration);pane.Children.Remove(settingsNotice);UpdatePlanSummary();
+                };
+                popup.ShowDialog();
+            }
             string F(double value)=>value.ToString("0.##",CultureInfo.CurrentCulture);
             string Frequency(LiveCableSweep.Plan p,int i)=>(p.Hz[i]/1e6).ToString("0.######",CultureInfo.CurrentCulture)+" MHz";
             void Summarize(LiveCableSweep.Report report,LiveCableSweep.Plan p){
@@ -303,7 +362,10 @@ namespace PCManager {
                     "\nReferans sapması: "+F(report.WorstDrift)+" dB @ "+Frequency(p,report.WorstDriftIndex)+
                     (report.DriftFailed?" · 0,5 dB sınırı aşıldı.":" · 0,5 dB sınırı içinde.");
             }
-            var bar=Buttons();body.Children.Add(bar);
+            var bar=Buttons();stage.Children.Add(bar);
+            var resultBody=new StackPanel{Margin=new Thickness(7,0,0,0)};
+            var resultActions=Buttons();resultBody.Children.Add(resultSummary);resultBody.Children.Add(resultActions);
+            resultPanel.Content=resultBody;body.Children.Add(resultPanel);
             LiveCableIdentity.Device ChooseDevice(Window owner,int index,LiveCableIdentity.Device[] matches){
                 var pane=CableForm();
                 var title=index==0?"Jeneratörü seç":"Analizörü seç";
@@ -512,6 +574,15 @@ namespace PCManager {
                 }catch(OperationCanceledException){}
                 finally{monitoring=false;scan=null;cts.Dispose();Refresh();}
             }
+            LiveCableSweep.Plan PreparePlan(){
+                decimal level=CableNumber(power,"RF genliği");
+                decimal? safe=level>0&&fixtureLimit.Text.Trim().Length>0?
+                    CableNumber(fixtureLimit,"Düzeneğin güvenli jeneratör sınırı"):(decimal?)null;
+                return new LiveCableSweep.Plan(CableNumber(first,"Başlangıç"),CableNumber(last,"Bitiş"),CableNumber(step,"Adım"),CableNumber(rbw,"RBW"),
+                    level,lineOhms,matchingBox.IsChecked==true,safe,
+                    level>0&&Equals(ab.SelectedItem,"Harogic")?CableNumber(pad,"Sabit harici zayıflatma"):0m,
+                    (LiveCableSweep.Quality)quality.SelectedIndex);
+            }
             async Task Act(bool referenceCheck=false){
                 var tokenSource=new CancellationTokenSource();active=tokenSource;var token=tokenSource.Token;
                 string sourceBrand=(string)sb.SelectedItem,sourceModel=(string)sm.SelectedItem,anaBrand=(string)ab.SelectedItem,anaModel=(string)am.SelectedItem;
@@ -520,16 +591,8 @@ namespace PCManager {
                 try{
                     ValidateCableEndpoint(sourceBrand,a);ValidateCableEndpoint(anaBrand,b);
                     if(sourceBrand!="Vaunix"&&a.Host==b.Host&&a.Port==b.Port)throw new InvalidDataException("Jeneratör ve analizör için farklı cihaz adresleri kullan.");
-                    if(old==null){
-                        decimal level=CableNumber(power,"RF genliği");
-                        decimal? safe=level>0&&fixtureLimit.Text.Trim().Length>0?
-                            CableNumber(fixtureLimit,"Düzeneğin güvenli jeneratör sınırı"):(decimal?)null;
-                        plan=new LiveCableSweep.Plan(CableNumber(first,"Başlangıç"),CableNumber(last,"Bitiş"),CableNumber(step,"Adım"),CableNumber(rbw,"RBW"),
-                            level,lineOhms,matchingBox.IsChecked==true,safe,
-                            level>0&&anaBrand=="Harogic"?CableNumber(pad,"Sabit harici zayıflatma"):0m,
-                            (LiveCableSweep.Quality)quality.SelectedIndex);
-                    }
-                    if(!referenceCheck){result=null;qualityReport=null;resultSummary.Text="";}
+                    if(old==null)plan=PreparePlan();
+                    if(!referenceCheck){result=null;qualityReport=null;resultSummary.Text="";Refresh();}
                     var request=plan;
                     no.Text=referenceCheck?"Referans yeniden kontrol ediliyor…":old==null?"Referans ölçülüyor…":"Kablo ölçülüyor…";
                     progress.Maximum=request.Hz.Length;progress.Value=0;
@@ -558,12 +621,14 @@ namespace PCManager {
                     else{
                         var report=new LiveCableSweep.Report(old,taken);
                         result=CableLiveData(old,taken);qualityReport=report;Summarize(report,request);
-                        no.Text=taken.Power.Length+" nokta doğrulandı. Grafiği açabilir, XML’i veya ölçüm raporunu kaydedebilirsin.";
+                        no.Success(taken.Power.Length+" nokta doğrulandı.");resultPanel.IsExpanded=true;
                     }
                 }catch(OperationCanceledException){if(automatic)no.Text="İşlem durduruldu.";else no.Text="Bağlantı kesildi. Otomatik bağlantı kapalı.";}
                 catch(Exception ex) when(ex is IOException||ex is SocketException||ex is InvalidDataException||ex is UnauthorizedAccessException||ex is System.ComponentModel.Win32Exception){
                     if(ex.Message.StartsWith("RF çıkışının kapandığı",StringComparison.Ordinal)){reference=null;plan=null;result=null;qualityReport=null;resultSummary.Text="";}
                     no.Error(ex.Message);
+                }catch(OverflowException){
+                    no.Error("Ölçüm ayarlarındaki sayı izin verilen aralığın dışında.");
                 }finally{active=null;tokenSource.Dispose();Refresh();}
             }
             void Disconnect(){
@@ -572,17 +637,18 @@ namespace PCManager {
                 Clear();no.Text=linkNotice.Text="Otomatik bağlantı kapalı. Yeniden başlatmak için Bağlan’a bas.";
                 cfg.LiveCableAutoPaused=true;SaveConfig(no);Refresh();
             }
-            Add(entryBar,"Bağlantı ayarları…",(s,e)=>{
+            connectButton=Add(entryBar,"Cihaz bağlantısı…",(s,e)=>{
                 if(connections!=null||active!=null)return;
                 var pane=CableForm();
-                var popup=connections=CableDialog(win,"Bağlantı ayarları",pane,695);
-                pane.Children.Add(SectionTitle("Bağlantı ayarları",true));
-                pane.Children.Add(Note("Bu pencere açıldığında yalnızca bir kez cihaz kimliği sorgulanır. Kapatınca arama durur."));
+                var popup=connections=CableDialog(win,"Cihaz bağlantısı",pane,650);
+                var title=SectionTitle("Cihaz bağlantısı",true);title.FontSize=21;pane.Children.Add(title);
+                pane.Children.Add(Note("Cihaz bulunmazsa adresini girip Bağlan’a bas."));
                 pane.Children.Add(devices);pane.Children.Add(linkNotice);
                 var controls=Buttons();pane.Children.Add(controls);
                 void Resume(){automatic=true;cfg.LiveCableAutoPaused=false;SaveConfig(linkNotice);}
                 find=Add(controls,"Otomatik bul",async(a,b)=>{Resume();await FindAutomatic(true);});
                 test=Add(controls,"Bağlan",async(a,b)=>{Resume();if(Equals(ab.SelectedItem,"Harogic"))ArmHtra();await CheckLinks(true);});
+                test.Tag="primary";
                 Add(controls,"Bağlantıyı kes",(a,b)=>Disconnect());
                 Add(controls,"Kapat",(a,b)=>popup.Close()).IsCancel=true;
                 popup.Loaded+=async(a,b)=>{
@@ -598,25 +664,25 @@ namespace PCManager {
                 popup.ShowDialog();
                 padGroup.Visibility=Equals(ab.SelectedItem,"Harogic")?Visibility.Visible:Visibility.Collapsed;
             });
-            disconnect=Add(entryBar,"Bağlantıyı kes",(s,e)=>Disconnect());
+            settingsButton=Add(entryBar,"Ölçüm ayarları…",(s,e)=>ShowSettings());
             run=Add(bar,"Referans ölç",async(s,e)=>{if(active==null&&!monitoring&&automatic&&connected[0]&&connected[1])await Act();});run.Tag="primary";
             stop=Add(bar,"Durdur",(s,e)=>{active?.Cancel();no.Text="Durduruluyor…";});
             reset=Add(bar,"Referansı sıfırla",(s,e)=>Clear());
-            plot=Add(bar,"Grafiği göster",(s,e)=>win.DialogResult=true);
-            verify=Add(bar,"Referansı kontrol et…",async(s,e)=>{
+            plot=Add(resultActions,"Grafiği göster",(s,e)=>win.DialogResult=true);
+            verify=Add(resultActions,"Referansı kontrol et…",async(s,e)=>{
                 if(active!=null||qualityReport==null)return;
                 var confirmed=MessageBox.Show(win,
                     "RF’nin kapalı olduğunu cihazdan doğrula. Test kablosunu çıkar ve ilk referans hattını aynı bağlantılarla yeniden kur. Hazırsa Evet’e bas.",
                     "Ölçüm sonrası referans kontrolü",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No);
                 if(confirmed==MessageBoxResult.Yes)await Act(true);
             });
-            xml=Add(bar,"XML kaydet…",(s,e)=>{
+            xml=Add(resultActions,"XML kaydet…",(s,e)=>{
                 try{
                     var d=new Microsoft.Win32.SaveFileDialog{Filter="Kablo kaybı XML (*.xml)|*.xml",FileName="Kablo-Kaybi.xml",OverwritePrompt=true};
                     if(d.ShowDialog(win)==true){CableSaveXml(d.FileName,result);no.Text="Kablo kaybı XML olarak kaydedildi.";}
                 }catch(Exception ex) when(ex is IOException||ex is UnauthorizedAccessException){no.Error("XML kaydedilemedi: "+ex.Message);}
             });
-            csv=Add(bar,"Ölçüm raporu (CSV)…",(s,e)=>{
+            csv=Add(resultActions,"Ölçüm raporu (CSV)…",(s,e)=>{
                 var report=qualityReport;if(report==null)return;
                 try{
                     var d=new Microsoft.Win32.SaveFileDialog{Filter="Ölçüm raporu CSV (*.csv)|*.csv",FileName="Kablo-Kaybi-Raporu.csv",OverwritePrompt=true};
