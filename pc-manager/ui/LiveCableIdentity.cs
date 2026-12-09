@@ -29,6 +29,25 @@ namespace PCManager {
             }
             return new string[0];
         }
+        // Published conditional input ratings are informational, not values used to enable RF.
+        internal static string InputRating(string brand,string model,int ohms){
+            if(brand=="Harogic"&&Models(false,brand).Contains(model)){
+                string band=model=="NXN-400"||model=="SAN-400"?"50 MHz":"30 MHz";
+                return "Maks. RF giriş: +23 dBm (CW, "+band+" ve üstü, preamp kapalı); alt bantta veya preamp açıkken +10 dBm.";
+            }
+            if(brand=="Rohde & Schwarz"&&(model.StartsWith("FPL10",StringComparison.Ordinal)||model=="FSV3000"||model=="FSVA3000"))
+                return "Maks. RF giriş: +20/+30 dBm (CW, preamp kapalı, 0/≥10 dB zayıflatma); preamp açıkken +13/+23 dBm.";
+            if(brand=="Rohde & Schwarz"&&model=="FSW")
+                return "Maks. RF giriş: +20 dBm (CW, 0 dB zayıflatma); +30 dBm yalnızca mekanik ≥10 dB ve B25 opsiyonuyla.";
+            if(brand=="Rohde & Schwarz"&&model=="FPC")
+                return "Maks. RF giriş: +33 dBm (CW, RF INPUT; ölçüm hedefi değil).";
+            if(brand=="Keysight"&&(model=="N9000A"||model=="N9000B"))
+                return ohms==75?"Maks. RF giriş: 75 Ω port/opsiyonu ve zayıflatmayı kılavuzdan doğrula.":
+                    "Maks. RF giriş: +30 dBm (ana RF girişi; modele/opsiyona göre ≥10 veya ≥20 dB zayıflatma).";
+            if(brand=="Keysight"&&new[]{"N9010B","N9020A","N9020B","N9030A","N9030B","N9040B"}.Contains(model))
+                return "Maks. RF giriş: +30 dBm (ana RF girişi, toplam ortalama; ölçüm hedefi değil).";
+            return "Maks. RF giriş: bu model için kılavuzdan doğrula.";
+        }
         internal static bool MatchesModel(string vendor,string model,string reported){
             string label=reported.Trim(), actual=LiveCableScpi.Normal(label);
             if(actual==LiveCableScpi.Normal(model)||label.StartsWith(model+".",StringComparison.OrdinalIgnoreCase))

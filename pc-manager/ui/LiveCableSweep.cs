@@ -5,7 +5,7 @@ using System.Threading;
 
 namespace PCManager {
     internal static class LiveCableSweep {
-        internal const decimal DefaultPowerDbm=-20, MinPowerDbm=-100, MaxPowerDbm=0;
+        internal const decimal DefaultPowerDbm=-20, MinPowerDbm=-100, MaxPowerDbm=40;
         internal const int Limit=1001;
         internal sealed class Plan {
             internal readonly long[] Hz;
@@ -13,9 +13,11 @@ namespace PCManager {
             internal readonly decimal PowerDbm;
             internal int PowerQuarterDbm => (int)(PowerDbm*4m);
             internal Plan(decimal start,decimal stop,decimal step,decimal rbw,decimal powerDbm=DefaultPowerDbm,
-                int impedanceOhms=50,bool matchingConfirmed=false) {
+                int impedanceOhms=50,bool matchingConfirmed=false,decimal? fixtureMaxDbm=null) {
                 if(powerDbm<MinPowerDbm||powerDbm>MaxPowerDbm||powerDbm*4m!=decimal.Truncate(powerDbm*4m))
-                    throw new InvalidDataException("RF genliği −100 ile 0 dBm arasında ve 0,25 dB adımlı olmalı.");
+                    throw new InvalidDataException("RF genliği −100 ile +40 dBm arasında ve 0,25 dB adımlı olmalı.");
+                if(powerDbm>0&&(!fixtureMaxDbm.HasValue||fixtureMaxDbm.Value<powerDbm||fixtureMaxDbm.Value>MaxPowerDbm))
+                    throw new InvalidDataException("0 dBm üstü için düzeneğin doğrulanmış güvenli jeneratör sınırını gir. Seçilen güç bu sınırı aşamaz.");
                 if(impedanceOhms!=50&&impedanceOhms!=75)throw new InvalidDataException("Hat empedansını 50 veya 75 Ω seç.");
                 if(impedanceOhms==75&&!matchingConfirmed)
                     throw new InvalidDataException("75 Ω ölçümden önce hattın fiziksel empedans uyumunu doğrula.");

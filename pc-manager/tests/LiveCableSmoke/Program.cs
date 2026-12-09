@@ -48,9 +48,18 @@ static class Program {
         Check(p75.PowerDbm==-12.75m&&p75.PowerQuarterDbm==-51&&p75.ImpedanceOhms==75,"manual RF plan");
         Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1000,1050,25,10000,-12.75m,75),"unconfirmed matching");
         Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1000,1050,25,10000,-20,60,true),"unsupported impedance");
-        Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1000,1050,25,10000,0.25m),"above software cap");
+        Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1000,1050,25,10000,40.25m,50,false,40),"above software cap");
         Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1000,1050,25,10000,-100.25m),"below software floor");
         Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1000,1050,25,10000,-20.1m),"no silent power rounding");
+        var positive=new LiveCableSweep.Plan(1000,1000,25,10000,12.75m,50,false,15);
+        Check(positive.PowerDbm==12.75m&&positive.PowerQuarterDbm==51,"confirmed positive power");
+        Check(new LiveCableSweep.Plan(1000,1000,25,10000,40,50,false,40).PowerDbm==40,"upper input boundary is inclusive");
+        Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1000,1000,25,10000,1),"positive requires fixture limit");
+        Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1000,1000,25,10000,12.75m,50,false,12.5m),"beyond confirmed fixture");
+        Check(LiveCableIdentity.InputRating("Harogic","NXN-400",50).Contains("50 MHz")&&
+            LiveCableIdentity.InputRating("Harogic","NXN-45",50).Contains("30 MHz"),"input specs show scoped frequency");
+        Check(!LiveCableIdentity.InputRating("Keysight","N9000B",75).Contains("+30 dBm"),"do not reuse main input rating for optional 75 ohm port");
+        Check(LiveCableIdentity.InputRating("Rohde & Schwarz","FSVR",50).Contains("kılavuzdan"),"unknown ratings not invented");
         Check(p.Hz.Length==3&&p.Hz[1]==1025000000&&p.Hz[2]==1050000000,"grid");
         Check(new LiveCableSweep.Plan(1,1,25,1).Hz.Length==1,"single");
         Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1,4,2,10000),"off grid");
@@ -96,6 +105,42 @@ static class Program {
                     generator.Configure(p75,t);
                 Check(wire.GetAwaiter().GetResult(),"vendor route sends selected dBm without RF on");
             }finally{rfListener.Stop();}
+        }
+        foreach(bool keysight in new[]{true,false})foreach(int failure in new[]{0,1,2}){
+            var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
+            var wire=Task.Run(()=>{
+                using(var client=listener.AcceptTcpClient())
+                using(var reader=new StreamReader(client.GetStream(),Encoding.ASCII))
+                using(var writer=new StreamWriter(client.GetStream(),Encoding.ASCII){NewLine="\n",AutoFlush=true}){
+                    int levels=0;string cmd;
+                    while((cmd=reader.ReadLine())!=null){
+                        switch(cmd){
+                            case ":FREQ:MODE CW":case ":POW:MODE CW":case ":FREQ 1000000000 Hz":break;
+                            case ":OUTP:MOD OFF":if(!keysight)throw new Exception("wrong vendor");break;
+                            case ":POW:MODE?":writer.WriteLine(keysight?"CW":"FIX");break;
+                            case ":FREQ?":writer.WriteLine("1000000000");break;
+                            case "SYST:ERR?":writer.WriteLine("0,No error");break;
+                            case ":POW? MAX":case ":POW:RANG:MAX?":writer.WriteLine("19.5");break;
+                            case ":POW? MIN":case ":POW:RANG:MIN?":writer.WriteLine("-100");break;
+                            case ":POW:OFFS?":writer.WriteLine(failure==1?"-3":"0");break;
+                            case ":POW 12.75 DBM":levels++;break;
+                            case ":POW?":writer.WriteLine(failure==2?"10":"12.75");break;
+                            default:throw new Exception("unexpected power preparation command: "+cmd);
+                        }
+                    }
+                    return levels;
+                }
+            });
+            int port=((IPEndPoint)listener.LocalEndpoint).Port;
+            try{
+                using(var link=new LiveCableScpi("127.0.0.1",port,t))
+                using(var generator=new LiveScpiSource(link,"test","127.0.0.1",port,"test",keysight)){
+                    Check(generator.ReadMaximum(t,out var freq)==19.5&&freq==1000000000,"vendor limit query is read-only");
+                    if(failure==0){generator.Configure(positive,t);generator.Tune(positive.Hz[0],t);}
+                    else Fails<InvalidDataException>(()=>generator.Configure(positive,t),"refuse offset or clipped RF level");
+                }
+                Check(wire.GetAwaiter().GetResult()==(failure==0?3:failure==1?0:1),"verify positive level for each frequency before RF on");
+            }finally{listener.Stop();}
         }
         a.Noise=-35;
         Fails<InvalidDataException>(()=>LiveCableSweep.Run(p,s,a,r,null,t),"noise floor");

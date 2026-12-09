@@ -493,9 +493,11 @@ internal static class Program {
                         child.UpdateLayout();
                         Expect(Visuals(child).OfType<ComboBox>().Count()==4,"Separate optional brand/model fields missing.");
                         Expect(Visuals(child).OfType<System.Windows.Shapes.Ellipse>().Count()>=2,"Missing connection LEDs.");
+                        Expect(Visuals(child).OfType<TextBlock>().Any(t=>t.Text.Contains("Maks. RF giriş")),"Missing analyzer rating label.");
                         var actions=Visuals(child).OfType<Button>().ToArray();
                         Expect(actions.Any(b=>Equals(b.Content,"Bağlan")&&b.IsEnabled),"Disconnected mode cannot reconnect.");
                         Expect(actions.Any(b=>Equals(b.Content,"Otomatik bul")&&b.IsEnabled),"Automatic discovery unavailable.");
+                        Expect(actions.Any(b=>Equals(b.Content,"Çıkış sınırını oku")&&!b.IsEnabled),"Unverified source must not be queried.");
                         Expect(Visuals(child).OfType<TextBlock>().Any(t=>t.Text.Contains("yalnızca bir kez")),"Connection screen must describe the one-shot scope.");
                     }catch(Exception e){nestedError=e;}
                     finally{if(child!=null)child.Close();}
@@ -506,8 +508,14 @@ internal static class Program {
                     System.Windows.Automation.AutomationProperties.GetName(tb)=="RF genliği (dBm)");
                 var z=Visuals(dialog).OfType<ComboBox>().Single(cb=>
                     System.Windows.Automation.AutomationProperties.GetName(cb)=="Hat empedansı");
-                Expect(Visuals(dialog).OfType<TextBox>().Count()==5&&amp.Text=="-20"&&Equals(z.SelectedItem,"50 Ω"),
+                Expect(Visuals(dialog).OfType<TextBox>().Count(tb=>tb.IsVisible)==5&&amp.Text=="-20"&&Equals(z.SelectedItem,"50 Ω"),
                     "RF controls or conservative defaults missing.");
+                amp.Text="+12,75";dialog.UpdateLayout();
+                var safe=Visuals(dialog).OfType<TextBox>().Single(tb=>
+                    System.Windows.Automation.AutomationProperties.GetName(tb)=="Düzeneğin güvenli jeneratör sınırı (dBm)");
+                Expect(safe.IsVisible&&safe.Text=="","Positive RF setup confirmation missing.");
+                amp.Text="-20";dialog.UpdateLayout();
+                Expect(!safe.IsVisible,"Negative level must not require fixture input.");
                 z.SelectedIndex=1;
                 dialog.UpdateLayout();
                 var matched=Visuals(dialog).OfType<CheckBox>().Single(cb=>Equals(cb.Content,"75 Ω hattın fiziksel uyumunu kontrol ettim."));

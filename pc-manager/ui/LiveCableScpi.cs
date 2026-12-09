@@ -83,11 +83,31 @@ namespace PCManager {
         }
         public string Identity{get;}
         internal string DeviceId=>deviceId;
-        public void Configure(LiveCableSweep.Plan p,CancellationToken t){
-            scpi.Set(":FREQ:MODE CW",t);if(keysight)scpi.Set(":OUTP:MOD OFF",t);scpi.Set(":POW "+LiveCableScpi.N((double)p.PowerDbm)+" DBM",t);
+        decimal? positivePower;
+        internal double ReadMaximum(CancellationToken t,out double hz){
+            hz=LiveCableSweep.Parse(scpi.Ask(":FREQ?",t,1500));
+            double max=LiveCableSweep.Parse(scpi.Ask(keysight?":POW? MAX":":POW:RANG:MAX?",t,1500));
+            double min=LiveCableSweep.Parse(scpi.Ask(keysight?":POW? MIN":":POW:RANG:MIN?",t,1500));
             scpi.Check(t);
-            if(Math.Abs(LiveCableSweep.Parse(scpi.Ask(":POW?",t))-(double)p.PowerDbm)>0.125)
-                throw new InvalidDataException("Jeneratör istenen RF seviyesini doğrulamadı: "+LiveCableScpi.N((double)p.PowerDbm)+" dBm.");
+            if(hz<=0||max<=min||max>60||min< -200)
+                throw new InvalidDataException("Jeneratör anlamlı bir güç aralığı bildirmedi.");
+            return max;
+        }
+        void SetPower(decimal power,CancellationToken t){
+            scpi.Set(":POW "+LiveCableScpi.N((double)power)+" DBM",t);scpi.Check(t);
+            double actual=LiveCableSweep.Parse(scpi.Ask(":POW?",t));
+            if(Math.Abs(actual-(double)power)>(power>0?0.001:0.125))
+                throw new InvalidDataException("Jeneratör istenen RF seviyesini doğrulamadı: "+LiveCableScpi.N((double)power)+" dBm.");
+        }
+        public void Configure(LiveCableSweep.Plan p,CancellationToken t){
+            positivePower=p.PowerDbm>0?p.PowerDbm:(decimal?)null;
+            scpi.Set(":FREQ:MODE CW",t);if(keysight)scpi.Set(":OUTP:MOD OFF",t);
+            if(positivePower.HasValue){
+                scpi.Set(":POW:MODE CW",t);scpi.Check(t);
+                string mode=scpi.Ask(":POW:MODE?",t).Trim('"').ToUpperInvariant();
+                if(mode!="CW"&&mode!="FIX"&&mode!="FIXED")
+                    throw new InvalidDataException("Jeneratör sabit güç modunu doğrulamadı.");
+            }else SetPower(p.PowerDbm,t);
             Tune(p.Hz[0],t);Tune(p.Hz[p.Hz.Length-1],t);
         }
         public void Tune(long hz,CancellationToken t){
@@ -95,6 +115,11 @@ namespace PCManager {
             if(Math.Abs(LiveCableSweep.Parse(scpi.Ask(":FREQ?",t))-hz)>1)
                 throw new InvalidDataException("Jeneratör bu frekansı ayarlayamadı: "+LiveCableScpi.N(hz)+" Hz.");
             scpi.Check(t);
+            if(positivePower.HasValue){
+                if(Math.Abs(LiveCableSweep.Parse(scpi.Ask(":POW:OFFS?",t)))>0.001)
+                    throw new InvalidDataException("0 dBm üstü için jeneratörün genlik ofsetini 0 dB yap.");
+                SetPower(positivePower.Value,t);
+            }
         }
         public void Output(bool on,CancellationToken t){
             if(on)t.ThrowIfCancellationRequested();
