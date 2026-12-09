@@ -37,7 +37,9 @@ namespace PCManager {
                 if(nic.OperationalStatus!=OperationalStatus.Up||nic.NetworkInterfaceType==NetworkInterfaceType.Loopback||
                     nic.NetworkInterfaceType==NetworkInterfaceType.Tunnel)continue;
                 try{
-                    var p=nic.GetIPProperties();int index=p.GetIPv4Properties().Index;
+                    var p=nic.GetIPProperties();var ipv4=p.GetIPv4Properties();
+                    if(ipv4==null)continue;
+                    int index=ipv4.Index;
                     foreach(var a in p.UnicastAddresses.Where(x=>x.Address.AddressFamily==AddressFamily.InterNetwork&&x.IPv4Mask!=null))
                         current.Add(Tuple.Create(index,a.Address.GetAddressBytes(),a.IPv4Mask.GetAddressBytes()));
                 }catch(NetworkInformationException){}

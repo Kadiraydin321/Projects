@@ -186,7 +186,7 @@ namespace PCManager {
                 bool driftFailed=qualityReport?.DriftFailed==true;
                 configuration.IsEnabled=!busy;run.IsEnabled=ready&&!driftFailed;
                 if(verify!=null)verify.IsEnabled=ready&&qualityReport!=null&&!driftFailed;
-                if(test!=null)test.IsEnabled=!busy&&!monitoring;
+                if(test!=null)test.IsEnabled=!busy&&!monitoring&&(!automatic||!connected[0]||!connected[1]);
                 if(find!=null)find.IsEnabled=!busy&&!monitoring;
                 if(readPower!=null)readPower.IsEnabled=!busy&&!monitoring&&connected[0]&&!Equals(sb.SelectedItem,"Vaunix");
                 devices.IsEnabled=!busy;
@@ -480,11 +480,12 @@ namespace PCManager {
                 }finally{monitoring=false;scan=null;cts.Dispose();Refresh();}
                 if(probe&&automatic&&connections!=null&&connections.IsVisible){
                     await CheckLinks(false,false,true);
-                    if(automatic&&connections!=null&&connections.IsVisible)linkNotice.Text=string.Join("  ",report);
+                    if(automatic&&connections!=null&&connections.IsVisible)
+                        linkNotice.Text=connected[0]&&connected[1]?"İki cihaz hazır. Yeniden bağlanmadan Referansı ölç’e geç.":string.Join("  ",report);
                 }
             }
             async Task CheckLinks(bool explicitClick,bool allowDiscovery=true,bool skipVerified=false){
-                if(!automatic||monitoring||active!=null||connections==null||!connections.IsVisible)return;
+                if(!automatic||monitoring||active!=null||connections==null||!connections.IsVisible||connected[0]&&connected[1])return;
                 monitoring=true;var cts=new CancellationTokenSource();scan=cts;var token=cts.Token;Refresh();
                 try{
                     for(int i=0;i<2;i++){
@@ -492,7 +493,7 @@ namespace PCManager {
                         string brand=(string)(i==0?sb:ab).SelectedItem,model=(string)(i==0?sm:am).SelectedItem;
                         if(string.IsNullOrEmpty(model))continue;
                         var end=settings[i].Copy();bool discover=brand!="Vaunix"&&end.Host=="";
-                        if((skipVerified&&(connected[i]||brand!="Vaunix"))||(discover&&!allowDiscovery))continue;
+                        if(connected[i]||skipVerified&&brand!="Vaunix"||discover&&!allowDiscovery)continue;
                         bool allowHtra=index==1&&HtraServer.ShouldStart(htraArmed&&!htraTried,brand,end.Host,end.Port);
                         string rememberedFailure=index==1&&brand=="Harogic"?htraFailure:null;
                         bool triedHtra=false,usedLocal=false;
@@ -557,7 +558,7 @@ namespace PCManager {
                             if(newly&&index==0)ResetSourceLimit();
                             if(newly)NotifyCable("Bağlantı kuruldu",brand+" "+model+(brand=="Vaunix"?" · USB":" · "+end.Host));
                             if(index==0&&lanGenerator!=null)RememberGenerator(lanGenerator);
-                        }catch(Exception ex) when(ex is IOException||ex is SocketException||ex is InvalidDataException||ex is UnauthorizedAccessException){
+                        }catch(Exception ex) when(ex is IOException||ex is SocketException||ex is InvalidDataException||ex is UnauthorizedAccessException||ex is System.Net.NetworkInformation.NetworkInformationException){
                             if(token.IsCancellationRequested||revisions[i]!=revision)continue;
                             if(triedHtra){htraTried=true;htraFailure=ex.Message;}
                             if(end.Discovered)settings[i]=new CableEndpoint();
@@ -653,7 +654,10 @@ namespace PCManager {
                 var controls=Buttons();pane.Children.Add(controls);
                 void Resume(){automatic=true;cfg.LiveCableAutoPaused=false;SaveConfig(linkNotice);}
                 find=Add(controls,"Otomatik bul",async(a,b)=>{Resume();await FindAutomatic(true);});
-                test=Add(controls,"Bağlan",async(a,b)=>{Resume();if(Equals(ab.SelectedItem,"Harogic"))ArmHtra();await CheckLinks(true);});
+                test=Add(controls,"Bağlan",async(a,b)=>{
+                    if(monitoring||connected[0]&&connected[1])return;
+                    Resume();if(!connected[1]&&Equals(ab.SelectedItem,"Harogic"))ArmHtra();await CheckLinks(true);
+                });
                 test.Tag="primary";
                 Add(controls,"Bağlantıyı kes",(a,b)=>Disconnect());
                 Add(controls,"Kapat",(a,b)=>popup.Close()).IsCancel=true;

@@ -48,10 +48,17 @@ namespace PCManager {
             }
             throw new IOException("Cihaz yanıt vermedi: "+command);
         }
+        internal string ReadError(CancellationToken t,out int? code){
+            string raw=Ask("SYST:ERR?",t);
+            string value=raw.Trim('"');
+            int comma=value.IndexOf(',');
+            code=comma>=0&&int.TryParse(value.Substring(0,comma),NumberStyles.Integer,CultureInfo.InvariantCulture,out int parsed)
+                ?(int?)parsed:null;
+            return raw;
+        }
         internal void Check(CancellationToken t,string context=null){
-            string s=Ask("SYST:ERR?",t);int comma=s.IndexOf(',');
-            if(comma<0||LiveCableSweep.Parse(s.Substring(0,comma))!=0)
-                throw new InvalidDataException((context==null?"Cihaz komutu kabul etmedi":context)+": "+s);
+            string raw=ReadError(t,out int? code);
+            if(code!=0)throw new InvalidDataException((context??"Cihaz komutu kabul etmedi")+": "+raw);
         }
         internal static string N(double number)=>number.ToString("0.########",CultureInfo.InvariantCulture);
         internal static string Label(string id){var fields=id.Trim('"').Split(',');if(fields.Length<3||string.IsNullOrWhiteSpace(fields[2]))throw new InvalidDataException("Cihazın model/seri bilgisi okunamadı.");return fields[0].Trim()+" "+fields[1].Trim();}
@@ -180,19 +187,37 @@ namespace PCManager {
             if(!unit.Equals("DBM",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Analizör dBm birimini doğrulamadı.");
             if(!harogic)scpi.Check(t);
         }
+        // HAROGIC's documented syntax attaches the SI unit to the number.
+        // Only a data-type rejection permits a different encoding of the same window.
+        static string HarogicFrequency(double hz)=>hz%1000000==0?LiveCableScpi.N(hz/1000000)+"MHz":
+            hz%1000==0?LiveCableScpi.N(hz/1000)+"kHz":LiveCableScpi.N(hz)+"Hz";
+        int spanFormat;
+        void HarogicSpan(long center,double span,CancellationToken t){
+            bool TrySpan(string value){
+                string command="FREQ:SPAN "+value;
+                scpi.Set(command,t);
+                var raw=scpi.ReadError(t,out int? code);
+                if(code==0)return true;
+                if(code==-104)return false;
+                throw new InvalidDataException("HAROGIC • "+command+": "+raw);
+            }
+            if(spanFormat==0&&TrySpan(HarogicFrequency(span)))return;
+            if(spanFormat!=2&&TrySpan(LiveCableScpi.N(span))){spanFormat=1;return;}
+            // Both direct forms refused the parameter. Set identical boundaries instead.
+            HarogicSet("FREQ:STAR "+HarogicFrequency(center-span/2),t);
+            HarogicSet("FREQ:STOP "+HarogicFrequency(center+span/2),t);
+            spanFormat=2;
+        }
         public void Tune(long hz,int rbw,CancellationToken t){
             double span=Math.Min(12.0*rbw,2.0*(hz-1));
             if(span<2.0*rbw)throw new InvalidDataException("Bu frekans için RBW çok geniş.");
-            // SAStudio4's numeric parameter parser can enqueue -104 for a separate
-            // unit token even when the setting shown in the UI reflects the number.
-            // The HAROGIC guide defines Hz as the default for all three parameters.
             string unitSuffix=harogic?"":" Hz";
             void TuneValue(string header,double value){
                 string command=header+" "+LiveCableScpi.N(value)+unitSuffix;
                 if(harogic)HarogicSet(command,t);else scpi.Set(command,t);
             }
             TuneValue("FREQ:CENT",hz);
-            TuneValue("FREQ:SPAN",span);
+            if(harogic)HarogicSpan(hz,span,t);else TuneValue("FREQ:SPAN",span);
             TuneValue("BAND:RES",rbw);
             if(!harogic)scpi.Check(t,"Analizör • merkez frekansı / span / RBW");
             double actual=LiveCableSweep.Parse(harogic?HarogicAsk("BAND:RES?",t):scpi.Ask("BAND:RES?",t));

@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.IO;
 using System.Net;
@@ -322,27 +323,32 @@ static class Program {
             cancelled.Cancel();
             Fails<OperationCanceledException>(()=>LiveCableIdentity.Discover(new[]{Tuple.Create("127.0.0.1",detectionPort)},cancelled.Token),"cancelled discovery");
         }
-        foreach(bool haro in new[]{true,false})foreach(string reject in haro?new[]{"","RBW","TRACE","READBACK"}:new[]{""}){
+        foreach(bool haro in new[]{true,false})foreach(string scenario in haro?
+            new[]{"","BARE","EDGES","RBW","TRACE","READBACK","SPAN_RANGE","SPAN_MISMATCH"}:new[]{""}){
             var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
             var task=Task.Run(()=>{
                 using(var client=listener.AcceptTcpClient())
                 using(var reader=new StreamReader(client.GetStream(),Encoding.ASCII))
                 using(var writer=new StreamWriter(client.GetStream(),Encoding.ASCII){NewLine="\n",AutoFlush=true}){
-                    string q;bool tuneError=false;int tuneCount=0;bool rejectSetupSeen=false;
-                    var values=new[]{"FREQ:CENT 1000000000","FREQ:SPAN 120000","BAND:RES 10000"};
+                    string q;string error=null;var tune=new System.Collections.Generic.List<string>();
                     while((q=reader.ReadLine())!=null){
-                        if(q.StartsWith("FREQ:CENT ",StringComparison.Ordinal)||q.StartsWith("FREQ:SPAN ",StringComparison.Ordinal)||q.StartsWith("BAND:RES ",StringComparison.Ordinal)){
-                            string expected=values[tuneCount]+(haro?"":" Hz");
-                            tuneError=q!=expected||reject=="RBW"&&tuneCount==2;tuneCount++;continue;
+                        if(q.StartsWith("FREQ:CENT ",StringComparison.Ordinal)||q.StartsWith("FREQ:SPAN ",StringComparison.Ordinal)||
+                           q.StartsWith("FREQ:STAR ",StringComparison.Ordinal)||q.StartsWith("FREQ:STOP ",StringComparison.Ordinal)||
+                           q.StartsWith("BAND:RES ",StringComparison.Ordinal)){
+                            tune.Add(q);
+                            if(q=="FREQ:SPAN 120kHz"&&(scenario=="BARE"||scenario=="EDGES")||
+                               q=="FREQ:SPAN 120000"&&scenario=="EDGES"||q=="BAND:RES 10000"&&scenario=="RBW")
+                                error="-104, Data type error";
+                            if(q=="FREQ:SPAN 120kHz"&&scenario=="SPAN_RANGE")error="-222, Data out of range";
+                            continue;
                         }
-                        if(rejectSetupSeen&&q!="SYST:ERR?")throw new Exception("setup continued after rejected command");
-                        if(reject=="TRACE"&&q=="TRAC:TYPE WRIT"){rejectSetupSeen=true;tuneError=true;continue;}
+                        if(scenario=="TRACE"&&q=="TRAC:TYPE WRIT"){error="-104, Data type error";continue;}
                         switch(q){
                             case "*IDN?":writer.WriteLine(haro?"HTRA,NXN400,123,A":"Keysight Technologies,N9020B,123,A");break;
-                            case "SYST:ERR?":writer.WriteLine(tuneError?"\"-104, Data type error\"":"\"0, No error\"");tuneError=false;break;
-                            case "FREQ:SPAN?":writer.WriteLine("120000");break;
+                            case "SYST:ERR?":writer.WriteLine("\""+(error??"0, No error")+"\"");error=null;break;
+                            case "FREQ:SPAN?":writer.WriteLine(scenario=="SPAN_MISMATCH"?"119000":"120000");break;
                             case "DISP:GRAP:UNIT?":case ":UNIT:POW?":writer.WriteLine("DBM");break;
-                            case "BAND:RES?":tuneError=reject=="READBACK";writer.WriteLine(tuneError?"Invalid":"10000");break;
+                            case "BAND:RES?":error=scenario=="READBACK"?"-104, Data type error":null;writer.WriteLine(error!=null?"Invalid":"10000");break;
                             case "FREQ:CENT?":writer.WriteLine("1000000000");break;
                             case "SWE:TIME?":writer.WriteLine("0.003");break;
                             case "CALC:MARK:MAX?":writer.WriteLine("1000000000,-22.35");break;
@@ -352,21 +358,31 @@ static class Program {
                             default:if(q.EndsWith("?"))throw new Exception("unexpected query "+q);break;
                         }
                     }
-                    if(tuneCount!=(reject=="TRACE"?0:3))throw new Exception("unexpected tune command count");
+                    var expected=new System.Collections.Generic.List<string>();
+                    if(scenario!="TRACE"){
+                        expected.Add(haro?"FREQ:CENT 1000000000":"FREQ:CENT 1000000000 Hz");
+                        expected.Add(haro?"FREQ:SPAN 120kHz":"FREQ:SPAN 120000 Hz");
+                        if(scenario=="BARE"||scenario=="EDGES")expected.Add("FREQ:SPAN 120000");
+                        if(scenario=="EDGES"){expected.Add("FREQ:STAR 999940kHz");expected.Add("FREQ:STOP 1000060kHz");}
+                        if(scenario!="SPAN_RANGE")expected.Add(haro?"BAND:RES 10000":"BAND:RES 10000 Hz");
+                    }
+                    if(!tune.SequenceEqual(expected))throw new Exception("unexpected tune sequence: "+string.Join("; ",tune));
                 }
             });
             using(var link=new LiveCableScpi("127.0.0.1",((IPEndPoint)listener.LocalEndpoint).Port,t)){
                 var id=link.Ask("*IDN?",t);
                 LiveCableScpi.Verify(id,haro?"Harogic":"Keysight",haro?"NXN-400":"N9020B");
                 using(var inst=new LiveScpiAnalyzer(link,id,haro)){
-                    if(reject!=""){
-                        string command=reject=="TRACE"?"TRAC:TYPE WRIT":reject=="RBW"?"BAND:RES 10000":"BAND:RES?";
-                        try{inst.Configure(p,t);inst.Tune(1000000000,10000,t);throw new Exception("expected rejected command");}
-                        catch(InvalidDataException e){Check(e.Message.Contains("HAROGIC")&&e.Message.Contains(command)&&e.Message.Contains("-104"),"identify failing HAROGIC command: "+command);}
-                    }else{
+                    if(scenario==""||scenario=="BARE"||scenario=="EDGES"){
                         inst.Configure(p,t);inst.Tune(1000000000,10000,t);
                         var reading=inst.Read(t);
-                        Check(reading.Hz==1000000000&&reading.Dbm==-22.35,haro?"HAROGIC bare-Hz profile":"standard suffix profile unchanged");
+                        Check(reading.Hz==1000000000&&reading.Dbm==-22.35,haro?"HAROGIC span encoding "+scenario:"standard suffix profile unchanged");
+                    }else{
+                        string command=scenario=="TRACE"?"TRAC:TYPE WRIT":scenario=="RBW"?"BAND:RES 10000":
+                            scenario=="READBACK"?"BAND:RES?":scenario=="SPAN_RANGE"?"FREQ:SPAN 120kHz":"istenen spanı doğrulamadı";
+                        string code=scenario=="SPAN_RANGE"?"-222":scenario=="SPAN_MISMATCH"?"119000":"-104";
+                        try{inst.Configure(p,t);inst.Tune(1000000000,10000,t);throw new Exception("expected rejected command");}
+                        catch(InvalidDataException e){Check(e.Message.Contains("HAROGIC")&&e.Message.Contains(command)&&e.Message.Contains(code),"identify failing HAROGIC command: "+command);}
                     }
                 }
             }
