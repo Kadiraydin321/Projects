@@ -510,6 +510,13 @@ internal static class Program {
                     System.Windows.Automation.AutomationProperties.GetName(cb)=="Hat empedansı");
                 Expect(Visuals(dialog).OfType<TextBox>().Count(tb=>tb.IsVisible)==5&&amp.Text=="-20"&&Equals(z.SelectedItem,"50 Ω"),
                     "RF controls or conservative defaults missing.");
+                var quality=Visuals(dialog).OfType<ComboBox>().Single(cb=>
+                    System.Windows.Automation.AutomationProperties.GetName(cb)=="Ölçüm kalitesi");
+                Expect(quality.Items.Count==3&&quality.SelectedIndex==1,"Default to three-reading quality mode.");
+                Expect(buttons.Any(b=>Equals(b.Content,"Ölçüm raporu (CSV)…")&&!b.IsEnabled),
+                    "Quality report must require completed paired capture.");
+                Expect(buttons.Any(b=>Equals(b.Content,"Referansı kontrol et…")&&!b.IsEnabled),
+                    "Optional reference audit must require completed paired capture.");
                 amp.Text="+12,75";dialog.UpdateLayout();
                 var safe=Visuals(dialog).OfType<TextBox>().Single(tb=>
                     System.Windows.Automation.AutomationProperties.GetName(tb)=="Düzeneğin güvenli jeneratör sınırı (dBm)");

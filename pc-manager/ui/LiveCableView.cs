@@ -140,8 +140,9 @@ namespace PCManager {
             LiveCableSweep.Capture reference=null;
             LiveCableSweep.Plan plan=null;
             CableLossInput.Data result=null;
+            LiveCableSweep.Report qualityReport=null;
             CancellationTokenSource active=null;
-            Button run=null,plot=null,xml=null,reset=null,stop=null,test=null,disconnect=null,find=null,readPower=null;
+            Button run=null,plot=null,xml=null,csv=null,verify=null,reset=null,stop=null,test=null,disconnect=null,find=null,readPower=null;
             bool applyingDevice=false;
             bool automatic=!cfg.LiveCableAutoPaused,monitoring=false,htraArmed=false,htraTried=false;
             string htraFailure=null;
@@ -173,22 +174,32 @@ namespace PCManager {
                     tray.ShowBalloonTip(4500,"PC Manager · Bağlantı kuruldu",message,System.Windows.Forms.ToolTipIcon.Info);
                 }catch(System.ComponentModel.Win32Exception){}
             }
-            var guide=Note("");var progress=new ProgressBar{Minimum=0,Maximum=1,Height=7,Margin=new Thickness(0,8,0,2)};
+            var guide=Note("");
+            var resultSummary=Note("");
+            var progressText=Note("");
+            var progress=new ProgressBar{Minimum=0,Maximum=1,Height=7,Margin=new Thickness(0,8,0,2)};
             void Refresh(){
                 if(run==null)return;
                 bool busy=active!=null;
-                configuration.IsEnabled=!busy;run.IsEnabled=!busy&&automatic&&!monitoring&&connected[0]&&connected[1];
+                bool ready=!busy&&automatic&&!monitoring&&connected[0]&&connected[1];
+                bool driftFailed=qualityReport?.DriftFailed==true;
+                configuration.IsEnabled=!busy;run.IsEnabled=ready&&!driftFailed;
+                if(verify!=null)verify.IsEnabled=ready&&qualityReport!=null&&!driftFailed;
                 if(test!=null)test.IsEnabled=!busy&&!monitoring;
                 if(find!=null)find.IsEnabled=!busy&&!monitoring;
                 if(readPower!=null)readPower.IsEnabled=!busy&&!monitoring&&connected[0]&&!Equals(sb.SelectedItem,"Vaunix");
                 devices.IsEnabled=!busy;stop.IsEnabled=busy;
                 disconnect.IsEnabled=automatic||busy;
-                reset.IsEnabled=!busy&&(reference!=null||result!=null);plot.IsEnabled=xml.IsEnabled=!busy&&result!=null;
+                reset.IsEnabled=!busy&&(reference!=null||result!=null);plot.IsEnabled=xml.IsEnabled=!busy&&result!=null&&!driftFailed;
+                if(csv!=null)csv.IsEnabled=!busy&&qualityReport!=null;
                 run.Content=reference==null?"1. Referans ölç":result==null?"2. Kabloyu ölç":"Kabloyu yeniden ölç";
                 guide.Text=reference==null?"1. Test kablosu olmadan referans bağlantısını hazırla.":
                     "2. RF çıkışının kapalı olduğunu cihazdan kontrol et. Referans bağlantısını değiştirmeden test kablosunu araya tak.";
             }
-            void Clear(){reference=null;plan=null;result=null;progress.Value=0;no.Text="";Refresh();}
+            void Clear(){
+                reference=null;plan=null;result=null;qualityReport=null;progress.Value=0;
+                no.Text=progressText.Text=resultSummary.Text="";Refresh();
+            }
             void Device(bool source,ComboBox brand,ComboBox model){
                 int index=source?0:1;string label=source?"Sinyal jeneratörü":"Spektrum analizörü";
                 devices.Children.Add(SectionTitle(label,false));
@@ -243,6 +254,10 @@ namespace PCManager {
             RfField("RF genliği (dBm)",power);
             var impedance=CableChoice("50 Ω","75 Ω");
             RfField("Hat empedansı",impedance);
+            var quality=CableChoice("Hızlı · 1 okuma","Standart · 3 okuma","Hassas · 5 okuma");
+            quality.SelectedIndex=1;RfField("Ölçüm kalitesi",quality);
+            quality.SelectionChanged+=(s,e)=>Clear();
+            configuration.Children.Add(Note("Standart: ≥10 dB sinyal payı ve ≤1 dB yayılım. Hassas: ≥15 dB ve ≤0,5 dB. Hızlı mod tekrar kararlılığını ölçmez."));
             configuration.Children.Add(Note("Genlik −100 ile +40 dBm arasında, 0,25 dB adımlı. Jeneratör seçtiğin seviyeyi desteklemeli."));
             var fixture=new StackPanel{Visibility=Visibility.Collapsed};
             var fixtureLimit=CableEntry();
@@ -276,7 +291,18 @@ namespace PCManager {
             matchingBox.Checked+=(s,e)=>Clear();matchingBox.Unchecked+=(s,e)=>Clear();
             body.Children.Add(guide);
             body.Children.Add(Note("Yalnızca pasif kablolu test düzeneğinde kullan. Bağlantı değiştirirken RF’nin kapalı olduğunu cihazdan doğrula."));
-            body.Children.Add(progress);body.Children.Add(no);
+            body.Children.Add(progress);body.Children.Add(progressText);body.Children.Add(no);body.Children.Add(resultSummary);
+            string F(double value)=>value.ToString("0.##",CultureInfo.CurrentCulture);
+            string Frequency(LiveCableSweep.Plan p,int i)=>(p.Hz[i]/1e6).ToString("0.######",CultureInfo.CurrentCulture)+" MHz";
+            void Summarize(LiveCableSweep.Report report,LiveCableSweep.Plan p){
+                resultSummary.Text="En düşük kayıp: "+F(report.MinLoss)+" dB @ "+Frequency(p,report.MinLossIndex)+
+                    "   |   En yüksek: "+F(report.MaxLoss)+" dB @ "+Frequency(p,report.MaxLossIndex)+
+                    "\nEn dar sinyal payı: "+F(report.WorstMargin)+" dB @ "+Frequency(p,report.WorstMarginIndex)+
+                    (report.HasSpread?"   |   En büyük okuma yayılımı: "+F(report.MaxSpread)+" dB":"   |   Tekrar kararlılığı ölçülmedi.");
+                resultSummary.Text+=report.ReferenceCheck==null?"\nÖlçüm sonrası referans kontrolü yapılmadı.":
+                    "\nReferans sapması: "+F(report.WorstDrift)+" dB @ "+Frequency(p,report.WorstDriftIndex)+
+                    (report.DriftFailed?" · 0,5 dB sınırı aşıldı.":" · 0,5 dB sınırı içinde.");
+            }
             var bar=Buttons();body.Children.Add(bar);
             LiveCableIdentity.Device ChooseDevice(Window owner,int index,LiveCableIdentity.Device[] matches){
                 var pane=CableForm();
@@ -486,7 +512,7 @@ namespace PCManager {
                 }catch(OperationCanceledException){}
                 finally{monitoring=false;scan=null;cts.Dispose();Refresh();}
             }
-            async Task Act(){
+            async Task Act(bool referenceCheck=false){
                 var tokenSource=new CancellationTokenSource();active=tokenSource;var token=tokenSource.Token;
                 string sourceBrand=(string)sb.SelectedItem,sourceModel=(string)sm.SelectedItem,anaBrand=(string)ab.SelectedItem,anaModel=(string)am.SelectedItem;
                 var a=settings[0].Copy();var b=settings[1].Copy();
@@ -500,13 +526,18 @@ namespace PCManager {
                             CableNumber(fixtureLimit,"Düzeneğin güvenli jeneratör sınırı"):(decimal?)null;
                         plan=new LiveCableSweep.Plan(CableNumber(first,"Başlangıç"),CableNumber(last,"Bitiş"),CableNumber(step,"Adım"),CableNumber(rbw,"RBW"),
                             level,lineOhms,matchingBox.IsChecked==true,safe,
-                            level>0&&anaBrand=="Harogic"?CableNumber(pad,"Sabit harici zayıflatma"):0m);
+                            level>0&&anaBrand=="Harogic"?CableNumber(pad,"Sabit harici zayıflatma"):0m,
+                            (LiveCableSweep.Quality)quality.SelectedIndex);
                     }
-                    result=null;
+                    if(!referenceCheck){result=null;qualityReport=null;resultSummary.Text="";}
                     var request=plan;
-                    no.Text=old==null?"Referans ölçülüyor…":"Kablo ölçülüyor…";
+                    no.Text=referenceCheck?"Referans yeniden kontrol ediliyor…":old==null?"Referans ölçülüyor…":"Kablo ölçülüyor…";
                     progress.Maximum=request.Hz.Length;progress.Value=0;
-                    IProgress<int> tick=new Progress<int>(x=>{if(active==tokenSource)progress.Value=x;});
+                    progressText.Text="0 / "+request.Hz.Length+" nokta · "+request.Samples+" okuma";
+                    IProgress<int> tick=new Progress<int>(x=>{
+                        if(active!=tokenSource)return;
+                        progress.Value=x;progressText.Text=x+" / "+request.Hz.Length+" nokta · "+Frequency(request,x-1);
+                    });
                     var taken=await Task.Run(()=>{
                         using(var analyzer=(LiveCableSweep.Analyzer)CableConnect(false,anaBrand,anaModel,b,true,token)){
                             LiveCableSweep.VerifySelectedIdentity(expectedAnalyzer,analyzer.Identity,"Analizör");
@@ -517,11 +548,21 @@ namespace PCManager {
                         }
                     },token);
                     token.ThrowIfCancellationRequested();
-                    if(old==null){reference=taken;no.Text="Referans hazır. RF kapalı; bağlantıyı cihaz üzerinden de kontrol et.";}
-                    else{result=CableLiveData(old,taken);no.Text=taken.Power.Length+" nokta ölçüldü. Grafiği açabilir veya XML kaydedebilirsin.";}
+                    if(referenceCheck){
+                        qualityReport.CheckReference(taken);Summarize(qualityReport,request);
+                        if(qualityReport.DriftFailed)
+                            no.Error("Referans kaydı. Grafik ve XML kapatıldı; teşhis için CSV’yi kaydet veya yeni referans al.");
+                        else no.Text="Referans kontrolü geçti. Kablo sonucu doğrulandı.";
+                    }
+                    else if(old==null){reference=taken;no.Text="Referans hazır. RF kapalı; bağlantıyı cihaz üzerinden de kontrol et.";}
+                    else{
+                        var report=new LiveCableSweep.Report(old,taken);
+                        result=CableLiveData(old,taken);qualityReport=report;Summarize(report,request);
+                        no.Text=taken.Power.Length+" nokta doğrulandı. Grafiği açabilir, XML’i veya ölçüm raporunu kaydedebilirsin.";
+                    }
                 }catch(OperationCanceledException){if(automatic)no.Text="İşlem durduruldu.";else no.Text="Bağlantı kesildi. Otomatik bağlantı kapalı.";}
                 catch(Exception ex) when(ex is IOException||ex is SocketException||ex is InvalidDataException||ex is UnauthorizedAccessException||ex is System.ComponentModel.Win32Exception){
-                    if(ex.Message.StartsWith("RF çıkışının kapandığı",StringComparison.Ordinal)){reference=null;plan=null;result=null;}
+                    if(ex.Message.StartsWith("RF çıkışının kapandığı",StringComparison.Ordinal)){reference=null;plan=null;result=null;qualityReport=null;resultSummary.Text="";}
                     no.Error(ex.Message);
                 }finally{active=null;tokenSource.Dispose();Refresh();}
             }
@@ -562,11 +603,25 @@ namespace PCManager {
             stop=Add(bar,"Durdur",(s,e)=>{active?.Cancel();no.Text="Durduruluyor…";});
             reset=Add(bar,"Referansı sıfırla",(s,e)=>Clear());
             plot=Add(bar,"Grafiği göster",(s,e)=>win.DialogResult=true);
+            verify=Add(bar,"Referansı kontrol et…",async(s,e)=>{
+                if(active!=null||qualityReport==null)return;
+                var confirmed=MessageBox.Show(win,
+                    "RF’nin kapalı olduğunu cihazdan doğrula. Test kablosunu çıkar ve ilk referans hattını aynı bağlantılarla yeniden kur. Hazırsa Evet’e bas.",
+                    "Ölçüm sonrası referans kontrolü",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No);
+                if(confirmed==MessageBoxResult.Yes)await Act(true);
+            });
             xml=Add(bar,"XML kaydet…",(s,e)=>{
                 try{
                     var d=new Microsoft.Win32.SaveFileDialog{Filter="Kablo kaybı XML (*.xml)|*.xml",FileName="Kablo-Kaybi.xml",OverwritePrompt=true};
                     if(d.ShowDialog(win)==true){CableSaveXml(d.FileName,result);no.Text="Kablo kaybı XML olarak kaydedildi.";}
                 }catch(Exception ex) when(ex is IOException||ex is UnauthorizedAccessException){no.Error("XML kaydedilemedi: "+ex.Message);}
+            });
+            csv=Add(bar,"Ölçüm raporu (CSV)…",(s,e)=>{
+                var report=qualityReport;if(report==null)return;
+                try{
+                    var d=new Microsoft.Win32.SaveFileDialog{Filter="Ölçüm raporu CSV (*.csv)|*.csv",FileName="Kablo-Kaybi-Raporu.csv",OverwritePrompt=true};
+                    if(d.ShowDialog(win)==true){report.SaveCsv(d.FileName);no.Text="Ölçüm raporu CSV olarak kaydedildi.";}
+                }catch(Exception ex) when(ex is IOException||ex is UnauthorizedAccessException){no.Error("Ölçüm raporu kaydedilemedi: "+ex.Message);}
             });
             win.Closing+=(s,e)=>{if(active!=null){e.Cancel=true;active.Cancel();no.Text="RF kapatılıyor. Tamamlanınca pencereyi kapatabilirsin.";}};
             win.Closed+=(s,e)=>{automatic=false;scan?.Cancel();tray?.Dispose();};

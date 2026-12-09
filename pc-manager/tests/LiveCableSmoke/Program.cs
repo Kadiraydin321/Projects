@@ -56,6 +56,20 @@ static class Program {
         }
         public void Dispose(){}
     }
+    sealed class RepeatedAnalyzer:LiveCableSweep.Analyzer {
+        readonly Source source;
+        internal double[] Signal={-23,-22.5,-22.75},Noise={-90,-80,-85};
+        internal double Loss,Shift;
+        internal int SignalCount,NoiseCount;
+        public string Identity=>"repeat receiver";
+        internal RepeatedAnalyzer(Source source){this.source=source;}
+        public void Configure(LiveCableSweep.Plan p,CancellationToken t){}
+        public void Tune(long hz,int bw,CancellationToken t){SignalCount=NoiseCount=0;}
+        public LiveCableSweep.Reading Read(CancellationToken t)=>source.On?
+            new LiveCableSweep.Reading(source.Frequency+Shift,Signal[SignalCount++%Signal.Length]-Loss):
+            new LiveCableSweep.Reading(source.Frequency,Noise[NoiseCount++%Noise.Length]);
+        public void Dispose(){}
+    }
     static void Main(){
         var p=new LiveCableSweep.Plan(1000,1050,25,10000);var t=CancellationToken.None;
         Check(p.PowerDbm==-20&&p.PowerQuarterDbm==-80&&p.ImpedanceOhms==50,"RF defaults");
@@ -95,6 +109,56 @@ static class Program {
         Fails<InvalidDataException>(()=>LiveCableSweep.CheckHarogicInput(positive,1000000000,"Hardware","OFF",10,20),"generic identity not trusted for higher limit");
         var pp=new LiveCableSweep.Plan(50,50,25,10000,12.75m,50,false,15,10);
         Check(LiveCableSweep.CheckHarogicInput(pp,50000000,"NXN-400","OFF",10,20)=="10/20","declared fixed external pad");
+        var qp=new LiveCableSweep.Plan(1000,1000,25,10000,mode:LiveCableSweep.Quality.Standard);
+        var qs=new Source{Identity="=7"};
+        using(var qa=new RepeatedAnalyzer(qs)){
+            var qr=LiveCableSweep.Run(qp,qs,qa,null,null,t);
+            Check(qa.SignalCount==3&&qa.NoiseCount==3&&qs.OnCount==1&&!qs.On,"three readings for each of two legs, one RF-on");
+            Check(qr.Power[0]==-22.75&&qr.Noise[0]==-80&&qr.Margin[0]==57&&qr.Spread[0]==0.5,"median and conservative quality");
+            Check(qr.RawCarrier[0][0]==-23&&qr.RawCarrier[0][1]==-22.5,"raw order retained");
+            qa.Loss=7.25;
+            var qc=LiveCableSweep.Run(qp,qs,qa,qr,null,t);
+            var report=new LiveCableSweep.Report(qr,qc);
+            Check(report.HasSpread&&report.MinLoss==7.25&&report.MaxLoss==7.25&&report.WorstMargin==49.75&&report.MaxSpread==0.5,"paired report");
+            using(var csv=new StringWriter()){
+                report.WriteCsv(csv);
+                string raw=csv.ToString();
+                Check(raw.Contains("Kayıp dB")&&raw.Contains(";-22,75;-30;7,25;")&&raw.Contains("Referans taşıyıcı 3")&&raw.Contains("'=7"),"Turkish CSV and neutralized identity");
+            }
+            string file=Path.Combine(Path.GetTempPath(),"quality-"+Guid.NewGuid().ToString("N")+".csv");
+            try{File.WriteAllText(file,"old");report.SaveCsv(file);Check(File.ReadAllText(file).Contains("Hedef MHz"),"atomic CSV replacement");}
+            finally{File.Delete(file);}
+            qa.Loss=0.5;
+            var recheck=LiveCableSweep.Run(qp,qs,qa,qr,null,t);
+            report.CheckReference(recheck);
+            Check(!report.DriftFailed&&report.WorstDrift==0.5,"exact drift threshold passes");
+            qa.Loss=0.75;report.CheckReference(LiveCableSweep.Run(qp,qs,qa,qr,null,t));
+            Check(report.DriftFailed&&report.WorstDrift==0.75&&report.WorstDriftIndex==0,"drift over threshold invalidates graph usability");
+            using(var csv=new StringWriter()){
+                report.WriteCsv(csv);Check(csv.ToString().Contains("Eşik aşıldı")&&csv.ToString().Contains(";-0,75;"),"drift flag and signed delta are auditable");
+            }
+            var invalid=new LiveCableSweep.Capture(qp,qr.Source,qr.Analyzer);
+            Fails<InvalidDataException>(()=>report.CheckReference(invalid),"incomplete recheck rejected");
+            qa.Noise=new[]{-80.0,-38.0,-80.0};qa.Loss=7.25;
+            Fails<InvalidDataException>(()=>LiveCableSweep.Run(qp,qs,qa,qr,null,t),"worst noise and weakest carrier enforce margin");
+            Check(!qs.On,"signal margin rejection leaves RF off");
+            qa.Noise=new[]{-80.0};qa.Loss=0;qa.Signal=new[]{-23.0,-22,-21};
+            Fails<InvalidDataException>(()=>LiveCableSweep.Run(qp,qs,qa,null,null,t),"unstable samples rejected");
+            Check(!qs.On,"unstable sample rejection leaves RF off");
+            qa.Signal=new[]{-22.75};qa.Noise=new[]{double.NaN};int on=qs.OnCount;
+            Fails<InvalidDataException>(()=>LiveCableSweep.Run(qp,qs,qa,null,null,t),"invalid noise aborts before RF on");
+            Check(!qs.On&&qs.OnCount==on,"invalid noise did not turn on RF");
+            var precise=new LiveCableSweep.Plan(1000,1000,25,10000,mode:LiveCableSweep.Quality.Precision);
+            qa.Noise=new[]{-35.0};
+            Fails<InvalidDataException>(()=>LiveCableSweep.Run(precise,qs,qa,null,null,t),"precision minimum is 15 dB");
+            qa.Noise=new[]{-90.0};
+            qa.Shift=11000;
+            Fails<InvalidDataException>(()=>LiveCableSweep.Run(precise,qs,qa,null,null,t),"a displaced repeated marker is rejected");
+            Check(!qs.On,"RF off after displaced marker");
+            qa.Shift=0;
+            var pc=LiveCableSweep.Run(precise,qs,qa,null,null,t);
+            Check(qa.SignalCount==5&&qa.NoiseCount==5&&pc.RawFrequency[0].Length==5,"precision five readings");
+        }
         Check(p.Hz.Length==3&&p.Hz[1]==1025000000&&p.Hz[2]==1050000000,"grid");
         Check(new LiveCableSweep.Plan(1,1,25,1).Hz.Length==1,"single");
         Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1,4,2,10000),"off grid");
