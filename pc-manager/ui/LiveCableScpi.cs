@@ -68,8 +68,8 @@ namespace PCManager {
                     throw new InvalidDataException("Bağlanan HAROGIC modeli seçilen modelle eşleşmiyor: "+Label(id));
                 return;
             }
-            string vendor=Normal(fields[0]);string actual=Normal(fields[1]);bool ok=brand=="Keysight"?(vendor.Contains("KEYSIGHT")||vendor.Contains("AGILENT")):vendor.Contains("ROHDESCHWARZ");
-            if(!ok||!(actual==Normal(model)||actual.StartsWith(Normal(model)+".",StringComparison.Ordinal)||brand=="Rohde & Schwarz"&&fields[1].Trim().StartsWith(model+"-",StringComparison.OrdinalIgnoreCase)))
+            string vendor=Normal(fields[0]);bool ok=brand=="Keysight"?(vendor.Contains("KEYSIGHT")||vendor.Contains("AGILENT")):vendor.Contains("ROHDESCHWARZ");
+            if(!ok||!LiveCableIdentity.MatchesModel(brand,model,fields[1]))
                 throw new InvalidDataException("Seçilen cihaz ile bağlanan cihaz eşleşmiyor: "+Label(id));
         }
         public void Dispose()=>client.Close();

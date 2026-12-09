@@ -1,4 +1,12 @@
-# PC Manager v0.7.66
+# PC Manager v0.7.67
+
+**Canlı kablo kaybı, yeni Ethernet modelleri (belge ve simüle SCPI ile doğrulandı):**
+- Keysight Signal Generator: N5166B, N5173B, N5183B, E8267D.
+- Keysight Spectrum Analyzer: N9000A, N9010A, N9020A, N9030A.
+- Rohde & Schwarz sinyal jeneratörü: SMA100A, SMA100B.
+- Rohde & Schwarz spektrum analizörü: FSVR ailesi, FPL1003, FPL1007, FPL1014, FPL1026.
+
+Fiziksel model/firmware ile çalıştırılmadı. Cihazın SCPI Socket portu 5025 değilse **Adres / SDK…** üzerinden cihazdaki portu gir. Ölçüm öncesinde analizörü spektrum analizine, jeneratörü modülasyonsuz taşıyıcıya ayarla. Mevcut modeller ve RF ayarları korunur.
 
 **Ethernet jeneratörü:** Bağlantı Ayarları’nda doğrulanan son Keysight veya Rohde & Schwarz jeneratörü hatırlanır. Sonraki açılışta model ve seri numarası yeniden doğrulanır; aynı IP’ye başka bir cihaz geldiyse otomatik seçilmez. Başka jeneratör için **Otomatik bul** veya **Adres → Bağlan** kullan. Arka planda sorgu yoktur.
 
@@ -94,7 +102,7 @@ Arka plan yenilemeleri, cihaz izleme, USB listesi, Keysight mesajları ve ağ ak
 ## Kurulum
 
 - **Çevrimdışı .NET:** Eksikse çalışma zamanı kurucusunu interneti olan bilgisayardan [Microsoft’tan](https://dotnet.microsoft.com/download/dotnet-framework) indirip taşı. “Runtime” paketini seç; uygulamanın ZIP’ine .NET dahil değildir. Sadece denetlemek için komut satırından `PCManager.exe --runtime-check`: 0 uyumlu, 3 uyumsuz, 4 denetim yapılamadı.
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.66-Setup-x86-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.67-Setup-x86-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - 32 bit (x86) veya 64 bit (x64) Windows ve .NET Framework 4.7.2+ gereklidir. 4.8/4.8.1 zaten varsa bir şey kurma. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 

@@ -137,6 +137,29 @@ static class Program {
         Check(LiveCableIdentity.Classify("Harogic,SGF-60,123,3.0","192.168.20.3",5025)==null,"unknown Harogic role not guessed");
         Check(LiveCableIdentity.Classify("Keysight,N5182B,SIM0001,PCMANAGER-1.0","192.168.20.3",5025)==null,"simulator not automatically selected");
         Check(LiveCableIdentity.Classify("Keysight,N5182B,,3.0","192.168.20.3",5025)==null,"serial required");
+        const string lan="192.168.20.10";
+        void NewModels(string vendor,string replyVendor,bool source,params string[] models){
+            foreach(string model in models){
+                string raw=replyVendor+","+model+",LAB123,1.0";
+                var d=LiveCableIdentity.Classify(raw,lan,5025);
+                Check(d!=null&&d.Model==model&&d.Vendor==vendor&&d.Source==source&&
+                    Array.Exists(LiveCableIdentity.Models(source,vendor),m=>m==model),"model routed correctly: "+model);
+                LiveCableScpi.Verify(raw,vendor,model);
+            }
+        }
+        NewModels("Keysight","Keysight Technologies",true,"N5166B","N5173B","N5183B","E8267D");
+        NewModels("Keysight","Agilent Technologies",false,"N9000A","N9010A","N9020A","N9030A");
+        NewModels("Rohde & Schwarz","Rohde&Schwarz",true,"SMA100A","SMA100B");
+        NewModels("Rohde & Schwarz","Rohde & Schwarz",false,"FSVR","FPL1003","FPL1007","FPL1014","FPL1026");
+        foreach(var label in new[]{"FSVR7","FSVR-13","FSVR30","FSVR-40"}){
+            string raw="Rohde&Schwarz,"+label+",LAB123,1";
+            var d=LiveCableIdentity.Classify(raw,lan,5025);
+            Check(d!=null&&d.Model=="FSVR"&&!d.Source,"documented FSVR variant: "+label);
+            LiveCableScpi.Verify(raw,"Rohde & Schwarz","FSVR");
+        }
+        Check(LiveCableIdentity.Classify("Rohde&Schwarz,FSVR-9000,LAB123,1",lan,5025)==null,"unknown FSVR variant");
+        Check(LiveCableIdentity.Classify("Keysight Technologies,N5166BX,LAB123,1",lan,5025)==null,"do not guess unsupported model");
+        Fails<InvalidDataException>(()=>LiveCableScpi.Verify("Rohde&Schwarz,SMA100A,LAB123,1","Rohde & Schwarz","SMA100B"),"do not confuse SMA models");
         var detectionListener=new TcpListener(IPAddress.Loopback,0);detectionListener.Start();
         int detectionPort=((IPEndPoint)detectionListener.LocalEndpoint).Port;
         var detectionTask=Task.Run(()=>{

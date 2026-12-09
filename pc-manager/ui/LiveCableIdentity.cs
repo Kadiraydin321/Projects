@@ -20,14 +20,22 @@ namespace PCManager {
         internal static string[] Models(bool generator,string brand){
             if(generator){
                 if(brand=="Vaunix")return new[]{"Otomatik","LMS-123","LMS-163","LMS-203","LMS-232D","LMS-271D","LMS-402D","LMS-602D","LMS-802","LMS-802DX","LSG-121","LSG-152","LSG-222","LSG-251","LSG-402","LSG-602"};
-                if(brand=="Keysight")return new[]{"N5171B","N5172B","N5181B","N5182B","E8257D"};
-                if(brand=="Rohde & Schwarz")return new[]{"SMB100A","SMB100B","SMC100A","SGS100A"};
+                if(brand=="Keysight")return new[]{"N5166B","N5171B","N5172B","N5173B","N5181B","N5182B","N5183B","E8257D","E8267D"};
+                if(brand=="Rohde & Schwarz")return new[]{"SMA100A","SMA100B","SMB100A","SMB100B","SMC100A","SGS100A"};
             }else{
                 if(brand=="Harogic")return new[]{"NXN-400","NXN-45","NXN-60","NXM-60","NXM-80","SAN-400","SAM-80"};
-                if(brand=="Keysight")return new[]{"N9000B","N9010B","N9020B","N9030B","N9040B"};
-                if(brand=="Rohde & Schwarz")return new[]{"FSV","FSVA","FSVA3000","FSV3000","FSW","FPL1000","FPC"};
+                if(brand=="Keysight")return new[]{"N9000A","N9000B","N9010A","N9010B","N9020A","N9020B","N9030A","N9030B","N9040B"};
+                if(brand=="Rohde & Schwarz")return new[]{"FSV","FSVA","FSVA3000","FSV3000","FSVR","FSW","FPL1000","FPL1003","FPL1007","FPL1014","FPL1026","FPC"};
             }
             return new string[0];
+        }
+        internal static bool MatchesModel(string vendor,string model,string reported){
+            string label=reported.Trim(), actual=LiveCableScpi.Normal(label);
+            if(actual==LiveCableScpi.Normal(model)||label.StartsWith(model+".",StringComparison.OrdinalIgnoreCase))
+                return true;
+            if(vendor!="Rohde & Schwarz")return false;
+            if(model=="FSVR")return actual=="FSVR7"||actual=="FSVR13"||actual=="FSVR30"||actual=="FSVR40";
+            return label.StartsWith(model+"-",StringComparison.OrdinalIgnoreCase);
         }
         internal static Device Classify(string raw,string host,int port){
             if(string.IsNullOrWhiteSpace(raw)||raw.IndexOf("PCMANAGER-",StringComparison.OrdinalIgnoreCase)>=0)return null;
@@ -46,8 +54,7 @@ namespace PCManager {
                 brand.Contains("ROHDESCHWARZ")?"Rohde & Schwarz":null;
             if(vendor==null)return null;
             foreach(bool role in new[]{true,false}){
-                string model=Models(role,vendor).FirstOrDefault(x=>LiveCableScpi.Normal(label)==LiveCableScpi.Normal(x)||
-                    label.StartsWith(x+".",StringComparison.OrdinalIgnoreCase)||vendor=="Rohde & Schwarz"&&label.StartsWith(x+"-",StringComparison.OrdinalIgnoreCase));
+                string model=Models(role,vendor).FirstOrDefault(x=>MatchesModel(vendor,x,label));
                 if(model!=null)return new Device(vendor,model,vendor+" "+label,host,port,role,raw);
             }
             return null;
