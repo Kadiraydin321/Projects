@@ -29,6 +29,27 @@ namespace PCManager {
             device=waiting.First.Value;waiting.RemoveFirst();scheduled.Remove(device);return true;
         }
     }
+    // Independent due times let responsive rows refresh without waiting for
+    // an entire round of slower devices. The caller bounds in-flight work.
+    internal sealed class DevicePingSchedule<T> {
+        readonly Dictionary<T,long> due=new Dictionary<T,long>();
+        internal void Clear()=>due.Clear();
+        internal void Sync(IEnumerable<T> devices,long now){
+            var known=new HashSet<T>(devices);
+            foreach(var old in due.Keys.Where(x=>!known.Contains(x)).ToArray())due.Remove(old);
+            foreach(var item in known)if(!due.ContainsKey(item))due.Add(item,now);
+        }
+        internal void Prioritize(IEnumerable<T> devices,long now){
+            foreach(var item in devices)due[item]=now;
+        }
+        internal T[] Take(long now,long interval,int capacity,System.Func<T,bool> eligible){
+            if(capacity<=0)return new T[0];
+            var ready=due.Where(x=>x.Value<=now&&eligible(x.Key)).OrderBy(x=>x.Value)
+                .Take(capacity).Select(x=>x.Key).ToArray();
+            foreach(var item in ready)due[item]=now+interval;
+            return ready;
+        }
+    }
     // Manual measurement owns its selected rows for one batch regardless of the
     // automatic runner's state. The automatic runner may still probe other rows.
     internal sealed class DeviceManualPing<T> {

@@ -189,6 +189,7 @@ internal static class Program {
                 VerifyCableLoss(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture,screenshot);
                 VerifyToolPaths(screenType.Assembly,Path.GetDirectoryName(exe));
                 VerifyDeviceMac(screen,tabs,open,capture);
+                VerifyDeviceEditor(screen,tabs,screenshot);
                 open.Invoke(screen,new object[]{"compare"});Pump(screen.Dispatcher);
                 if(capture!=null)capture("Karsilastirma");
                 VerifyFileComparison(screen,screenType,Path.GetDirectoryName(exe));
@@ -351,7 +352,7 @@ internal static class Program {
         Expect(header!=null&&header.Focusable&&header.IsTabStop,"The category header must accept keyboard focus.");
         header.SetCurrentValue(ToggleButton.IsCheckedProperty,true);
         Pump(screen.Dispatcher);
-        Expect(network.IsExpanded&&groups.Values.Count(g=>g.IsExpanded)==1,"Opening a category must close the others.");
+        Expect(network.IsExpanded&&groups[titles[0]].IsExpanded&&groups.Values.Count(g=>g.IsExpanded)==2,"Opening a category must leave other open groups alone.");
         var networkLink=((StackPanel)network.Content).Children.Cast<Button>().First();
         Expect(networkLink.IsVisible&&networkLink.IsTabStop,"Expanded links must be visible and keyboard accessible.");
         networkLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,networkLink));
@@ -359,11 +360,11 @@ internal static class Program {
         Expect(ReferenceEquals(networkLink.Tag,tabs.SelectedItem),"A workspace link did not select its page.");
         header.SetCurrentValue(ToggleButton.IsCheckedProperty,false);
         Pump(screen.Dispatcher);
-        Expect(!networkLink.IsVisible&&ReferenceEquals(networkLink.Tag,tabs.SelectedItem),
+        Expect(!networkLink.IsVisible&&groups[titles[0]].IsExpanded&&ReferenceEquals(networkLink.Tag,tabs.SelectedItem),
             "Closing a category must hide its links without changing the active page.");
         open.Invoke(screen,new object[]{"ethernet"});
         Pump(screen.Dispatcher);
-        Expect(network.IsExpanded&&networkLink.IsVisible,"Opening a hidden page must reveal its category, even for the active page.");
+        Expect(network.IsExpanded&&networkLink.IsVisible&&groups[titles[0]].IsExpanded,"Opening a hidden page must reveal its category, even for the active page.");
         Console.WriteLine("PASS keyboard-ready accordion (4 categories, 14 pages)");
     }
 
@@ -411,6 +412,107 @@ internal static class Program {
             }
             Console.WriteLine("PASS native device MAC cells: formatted observed address with and without an expected value");
         }finally{grid.ItemsSource=previous;}
+    }
+
+    static void VerifyDeviceEditor(Window screen,TabControl tabs,string screenshot){
+        var screenType=screen.GetType();
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        var config=RequiredField(screenType,"cfg").GetValue(screen);
+        var rows=(System.Collections.IList)config.GetType().GetProperty("Devices").GetValue(config,null);
+        var runner=RequiredField(screenType,"pingRun").GetValue(screen);
+        Func<bool> running=()=> (bool)runner.GetType().GetProperty("Running",flags).GetValue(runner,null);
+        var navigate=screenType.GetMethod("OpenWorkspace",flags);
+        // This fresh staged Portable has no saved devices, so this does not send traffic.
+        Expect(rows.Count==0&&running(),"Opening Device Monitoring should start unpaused polling.");
+        navigate.Invoke(screen,new object[]{"dashboard"});Pump(screen.Dispatcher);
+        Expect(!running(),"Leaving Device Monitoring must stop polling.");
+        navigate.Invoke(screen,new object[]{"ping"});Pump(screen.Dispatcher);
+        Expect(running(),"Returning to Device Monitoring should resume only when unpaused.");
+        config.GetType().GetProperty("PingPaused").SetValue(config,true,null);
+        screenType.GetMethod("ApplyPingRunState",flags).Invoke(screen,null);
+        navigate.Invoke(screen,new object[]{"dashboard"});Pump(screen.Dispatcher);
+        navigate.Invoke(screen,new object[]{"ping"});Pump(screen.Dispatcher);
+        Expect(!running(),"A paused runner must not start on reentry.");
+        var rowType=screenType.Assembly.GetType("PCManager.Device",true);
+        Func<string,string,object> add=(label,ip)=>{
+            var r=Activator.CreateInstance(rowType);
+            rowType.GetProperty("Name").SetValue(r,label,null);rowType.GetProperty("Address").SetValue(r,ip,null);
+            rowType.GetProperty("Mac").SetValue(r,"02:11:22:33:44:55",null);rows.Add(r);return r;
+        };
+        var edited=add("Örnek analizör","192.0.2.10");
+        var other=add("Örnek test bilgisayarı","192.0.2.11");
+        rowType.GetProperty("IsChecked").SetValue(edited,true,null);
+        rowType.GetProperty("ObservedMac").SetValue(edited,"02:11:22:33:44:55",null);
+        Action refresh=()=>screenType.GetMethod("RefreshDevices",flags).Invoke(screen,null);
+        refresh();Pump(screen.Dispatcher);
+        var page=(FrameworkElement)tabs.SelectedContent;
+        var grid=Visuals(page).OfType<DataGrid>().Single();
+        Func<DependencyObject,string,Button> button=(parent,label)=>Visuals(parent).OfType<Button>().Single(b=>Equals(b.Content,label));
+        Func<DependencyObject,string,TextBox> field=(parent,label)=>Visuals(parent).OfType<TextBox>().Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)==label);
+        Action<Button> click=b=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Exception failure=null;
+        Action<Window,string> capture=(window,file)=>{
+            if(screenshot==null)return;
+            var dir=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(screenshot)),"device-preview");
+            Directory.CreateDirectory(dir);
+            var panel=(FrameworkElement)window.Content;
+            panel.SetValue(Control.BackgroundProperty,window.Background);
+            SavePanels(new[]{Capture(panel)},Path.Combine(dir,file+".png"));
+        };
+        Action<Button,Action<Window>> dialog=(open,check)=>{
+            screen.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
+                var window=screen.OwnedWindows.Cast<Window>().SingleOrDefault(w=>w.IsVisible);
+                try{Expect(window!=null,"Device form failed to open.");window.UpdateLayout();check(window);}
+                catch(Exception e){failure=e;}
+                finally{if(window!=null&&window.IsVisible)window.Close();}
+            }));
+            click(open);
+            if(failure!=null)throw failure;
+        };
+        try{
+            dialog(button(page,"+ Cihaz ekle"),window=>{
+                var macEditor=Visuals(window).OfType<Expander>().Single(e=>Equals(e.Header,"MAC şablonlarını düzenle"));
+                macEditor.IsExpanded=true;window.UpdateLayout();
+                field(window,"Yeni MAC şablon adı").Text="Tezgâh cihazları";
+                field(window,"MAC deseni").Text="02:11:22:33:xx:xx";
+                click(button(window,"MAC şablonunu kaydet"));
+                macEditor.IsExpanded=false;window.UpdateLayout();
+                field(window,"MAC baytı 5").Text="44";field(window,"MAC baytı 6").Text="57";
+                var name=field(window,"Cihaz adı (isteğe bağlı)");
+                var address=field(window,"IPv4 adresi");
+                name.Text="Örnek kalibrasyon cihazı";address.Text="192.0.2.20";
+                capture(window,"01-Cihaz-Ekle-MAC-Sablonu");
+                click(button(window,"Cihazı ekle"));
+                var latest=rows[rows.Count-1];
+                Expect((string)rowType.GetProperty("ExpectedMacDisplay").GetValue(latest,null)=="02:11:22:33:44:57",
+                    "Adding with a MAC template must store the composed address.");
+                rows.Remove(latest);refresh();
+            });
+            grid.SelectedItem=edited;Pump(screen.Dispatcher);
+            var edit=button(page,"Düzenle");
+            Expect(edit.IsEnabled,"The selected device cannot be edited.");
+            dialog(edit,window=>{
+                var name=field(window,"Cihaz adı (isteğe bağlı)");
+                var address=field(window,"IPv4 adresi");
+                var mac=field(window,"MAC adresi (isteğe bağlı)");
+                Expect(name.Text=="Örnek analizör"&&address.Text=="192.0.2.10"&&mac.Text=="02:11:22:33:44:55","Missing prefilled device data.");
+                capture(window,"02-Cihazi-Duzenle");
+                name.Text="Güncellenen analizör";address.Text="192.0.2.11";
+                click(button(window,"Değişiklikleri kaydet"));
+                Expect(window.IsVisible,"Duplicate IPv4 must be rejected.");
+                address.Text="192.0.2.12";mac.Text="02:11:22:33:44:56";
+                click(button(window,"Değişiklikleri kaydet"));
+                Expect(!window.IsVisible,"Valid edit did not save.");
+            });
+            Expect(rows.Contains(edited)&&rows.Contains(other)&&(bool)rowType.GetProperty("IsChecked").GetValue(edited,null)&&
+                (string)rowType.GetProperty("Address").GetValue(edited,null)=="192.0.2.12"&&
+                (string)rowType.GetProperty("ExpectedMacDisplay").GetValue(edited,null)=="02:11:22:33:44:56"&&
+                rowType.GetProperty("ObservedMac").GetValue(edited,null)==null,
+                "Edit must retain the row/checkbox and clear observed results for a changed IP.");
+            var saved=File.ReadAllText(Path.Combine(Path.GetDirectoryName(screenType.Assembly.Location),"ayarlar.json"));
+            Expect(saved.Contains("192.0.2.12")&&saved.Contains("02:11:22:33:xx:xx")&&!saved.Contains("192.0.2.10"),"Edit and MAC template were not persisted.");
+            Console.WriteLine("PASS native device editing, MAC template, IPv4 collision, checked state and persistence");
+        }finally{rows.Remove(edited);rows.Remove(other);refresh();}
     }
 
     static void VerifyToolPaths(Assembly assembly,string folder){

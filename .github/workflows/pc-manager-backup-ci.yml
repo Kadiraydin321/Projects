@@ -46,6 +46,12 @@ jobs:
           path: pc-manager/cable-preview/*.png
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: PC-Manager-Cihaz-Duzenleme
+          path: pc-manager/device-preview/*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Verify the 32-bit WPF process on x64 Windows (WOW64)
         run: |
           dotnet build ui/PCManager.csproj -c Release -p:PlatformTarget=x86 -o dist/x86-smoke

@@ -1,5 +1,7 @@
-# PC Manager v0.7.74
+# PC Manager v0.7.75
 
+- Cihaz İzleme: IPv4 ve MAC şablonları yan yana. Bir satırı seçip düzenleyerek adı, IPv4’ü veya beklenen MAC’i değiştirebilirsin; mevcut kayıt korunur.
+- Cihaz İzleme: kompakt arama ve aynı satırda tablo işlemleri; paralel ping sadece bu sayfa açıkken ve izleme duraklatılmamışken çalışır. Menü kategorileri bağımsız açılır.
 - Kablo kaybı: HAROGIC span komutu üretici biçimiyle gönderilir; -104 ile reddedilirse aynı pencere için alternatif denenir ve merkez/span geri okunur. Bağlan, otomatik doğrulanan cihazları tekrar sorgulamaz.
 - Canlı kablo kaybı ölçümü tamamlanınca sonuç, uygulama dizininin Kablo Kayıpları klasörüne benzersiz adla XML olarak yazılır. Kurulu sürümde uygulama dizinine yazılamazsa kullanıcı veri klasörü kullanılır. Windows bildirimi ve kayıt klasörünü açma düğmesi vardır.
 - Kablo kaybı ölçümü: bağlantı ve tarama ayarları ayrı pencerelerde; ana akış cihaz, referans ve kablo adımlarını gösterir. HAROGIC komut hataları tam komutla bildirilir.
@@ -113,7 +115,7 @@ Arka plan yenilemeleri, cihaz izleme, USB listesi, Keysight mesajları ve ağ ak
 ## Kurulum
 
 - **Çevrimdışı .NET:** Eksikse çalışma zamanı kurucusunu interneti olan bilgisayardan [Microsoft’tan](https://dotnet.microsoft.com/download/dotnet-framework) indirip taşı. “Runtime” paketini seç; uygulamanın ZIP’ine .NET dahil değildir. Sadece denetlemek için komut satırından `PCManager.exe --runtime-check`: 0 uyumlu, 3 uyumsuz, 4 denetim yapılamadı.
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.74-Setup-x86-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.75-Setup-x86-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - 32 bit (x86) veya 64 bit (x64) Windows ve .NET Framework 4.7.2+ gereklidir. 4.8/4.8.1 zaten varsa bir şey kurma. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 

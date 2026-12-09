@@ -83,7 +83,7 @@ namespace PCManager {
             RegisterModule(new WorkspaceModule("ethernet","Ethernet","Adaptörünü seç; kayıtlı ve etkin IP adreslerini ayrı gör.",BuildEthernet,
                 ()=>SelectedEthernet==null?LoadEthernet(null):RefreshEthernetLive(),RefreshEthernetLive));
             RegisterModule(new WorkspaceModule("ping","Cihaz izleme","Cihaz ekle, aramayla bul ve ping durumunu izle.",BuildPing,
-                onActivate:LoopPing,onRefresh:LoopPing,refreshWhenHidden:true));
+                onActivate:LoopPing,onRefresh:LoopPing));
             RegisterModule(new WorkspaceModule("usb","USB Portları","Bağlı aygıtı adına, portuna veya VID:PID değerine göre bul.",BuildUsb,LoadUsb,LoadUsb));
             RegisterModule(new WorkspaceModule("com","COM Portları","Bağlı seri portları ve NPort IP eşleşmelerini gör.",BuildCom,LoadCom,LoadCom,true));
             RegisterModule(new WorkspaceModule("scpi","Keysight simülatörü","Modeli seç, yerelde başlat ve VISA adresini kopyala.",BuildScpi,LoadScpi,LoadScpi));
@@ -119,6 +119,7 @@ namespace PCManager {
         async Task ActivateModule(){
             var tab=tabs.SelectedItem as TabItem;
             var m=ActiveModule;
+            SetPingPageActive(m?.Id=="ping");
             RevealWorkspace(m);
             SetSectionCopy();
             if(!workspaceLoaded||closing||!EnsureWorkspace(tab)||m?.OnActivate==null)return;

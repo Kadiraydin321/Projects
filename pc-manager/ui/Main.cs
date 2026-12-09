@@ -23,6 +23,7 @@ namespace PCManager {
         public string LiveCableLanGeneratorIdentity {get;set;}
         public List<Device> Devices {get;set;} = new List<Device>();
         public List<Ipv4DeviceTemplate> DeviceTemplates {get;set;} = new List<Ipv4DeviceTemplate>();
+        public List<MacTemplate> MacTemplates {get;set;} = new List<MacTemplate>();
     }
     sealed partial class Screen : Window {
         readonly string folder=AppDomain.CurrentDomain.BaseDirectory;
@@ -129,20 +130,23 @@ namespace PCManager {
                 var x=serializer.Deserialize<Config>(File.ReadAllText(p))??new Config();
                 x.Devices=(x.Devices??new List<Device>()).Where(d=>d!=null && !string.IsNullOrEmpty(d.Address)).ToList();
                 x.DeviceTemplates=DevicePackage.NormalizeTemplates(x.DeviceTemplates);
+                x.MacTemplates=MacTemplate.NormalizeTemplates(x.MacTemplates);
                 foreach(var d in x.Devices){d.State="Ölçülmedi";d.Latency=null;d.ObservedMac=null;}
                 return x;
             } catch(Exception) {return new Config();}
         }
-        void SaveConfig(TextBlock msg){
+        bool SaveConfig(TextBlock msg,Device original=null,Device replacement=null){
             try{
-                var save=new Config{Appearance=cfg.Appearance,PingPaused=cfg.PingPaused,LiveCableAutoPaused=cfg.LiveCableAutoPaused,LiveCableLanGeneratorHost=cfg.LiveCableLanGeneratorHost,LiveCableLanGeneratorPort=cfg.LiveCableLanGeneratorPort,LiveCableLanGeneratorIdentity=cfg.LiveCableLanGeneratorIdentity,DeviceTemplates=DevicePackage.NormalizeTemplates(cfg.DeviceTemplates),Devices=cfg.Devices.Select(x=>new Device{Name=x.Name,Address=x.Address,Mac=x.Mac}).ToList()};
+                var save=new Config{Appearance=cfg.Appearance,PingPaused=cfg.PingPaused,LiveCableAutoPaused=cfg.LiveCableAutoPaused,LiveCableLanGeneratorHost=cfg.LiveCableLanGeneratorHost,LiveCableLanGeneratorPort=cfg.LiveCableLanGeneratorPort,LiveCableLanGeneratorIdentity=cfg.LiveCableLanGeneratorIdentity,DeviceTemplates=DevicePackage.NormalizeTemplates(cfg.DeviceTemplates),MacTemplates=MacTemplate.NormalizeTemplates(cfg.MacTemplates),Devices=cfg.Devices.Select(x=>ReferenceEquals(x,original)&&replacement!=null?replacement:x).Select(x=>new Device{Name=x.Name,Address=x.Address,Mac=x.Mac}).ToList()};
                 Directory.CreateDirectory(dataFolder);
                 string p=Path.Combine(dataFolder,"ayarlar.json"),t=p+".tmp";
                 File.WriteAllText(t,serializer.Serialize(save),new UTF8Encoding(false));
                 if(File.Exists(p))File.Replace(t,p,null);else File.Move(t,p);
+                return true;
             }catch(Exception e){
                 if(msg is InlineNotice notice)notice.Error("Ayarlar kaydedilemedi: "+e.Message);
                 else msg.Text="Ayarlar kaydedilemedi: "+e.Message;
+                return false;
             }
         }
     }

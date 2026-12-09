@@ -26,6 +26,19 @@ static class Program {
         Check(!run.TryTake(running,out _)&&run.TryTake(resumed,out var restarted)&&restarted=="saved-a",
               "restart schedules existing devices without reauthorizing previous work");
         Check(run.TryTake(resumed,out var pausedAdd)&&pausedAdd=="added while stopped","restart includes devices added while paused");
+        var due=new DevicePingSchedule<string>();
+        var inflight=new System.Collections.Generic.HashSet<string>();
+        due.Sync(new[]{"a","b","slow"},0);
+        var firstWave=due.Take(0,2000,28,x=>!inflight.Contains(x));
+        Check(firstWave.Length==3,"all due devices can start in one parallel wave");
+        inflight.Add("slow");
+        Check(due.Take(1999,2000,28,x=>!inflight.Contains(x)).Length==0,"per-device interval prevents tight repeat");
+        var next=due.Take(2000,2000,28,x=>!inflight.Contains(x));
+        Check(next.Length==2&&!System.Linq.Enumerable.Contains(next,"slow"),"fast devices repeat without waiting for slow unfinished device");
+        due.Sync(new[]{"a","b","new"},2100);
+        Check(due.Take(2100,2000,28,_=>true)[0]=="new","new row is immediately eligible and removed row drops out");
+        due.Clear();
+        Check(due.Take(5000,2000,28,_=>true).Length==0,"leaving the page discards its due times");
         var manual=new DeviceManualPing<string>();
         run.SetRunning(false);
         var picked=manual.Begin(new[]{"saved-a","saved-a","saved-b"});

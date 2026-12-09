@@ -35,10 +35,6 @@ namespace PCManager {
                 group=new Expander{Header=module.Group,Content=new StackPanel{Margin=new Thickness(4,3,0,4)},
                     HorizontalContentAlignment=HorizontalAlignment.Stretch,Margin=new Thickness(0,0,0,4),IsTabStop=false};
                 AutomationProperties.SetName(group,module.Group);
-                group.Expanded+=(s,e)=>{
-                    if(e.Source!=group)return;
-                    foreach(var peer in workspaceGroups.Values)if(peer!=group)peer.IsExpanded=false;
-                };
                 workspaceGroups.Add(module.Group,group);
                 workspaceGroupList.Children.Add(group);
                 group.IsExpanded=workspaceGroups.Count==1;

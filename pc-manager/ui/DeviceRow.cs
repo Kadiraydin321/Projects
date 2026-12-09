@@ -3,15 +3,23 @@ using System;
 namespace PCManager {
     public sealed class Device : System.ComponentModel.INotifyPropertyChanged {
         bool marked;
-        string state,latency,lastCheck,mac,observedMac;
+        string state,latency,lastCheck,mac,observedMac,name,address;
+        internal int AddressRevision {get;private set;}
         public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
         [System.Web.Script.Serialization.ScriptIgnore]
         public bool IsChecked {
             get=>marked;
             set{if(marked==value)return;marked=value;PropertyChanged?.Invoke(this,new System.ComponentModel.PropertyChangedEventArgs("IsChecked"));}
         }
-        public string Name {get;set;}
-        public string Address {get;set;}
+        public string Name {get=>name;set=>Set(ref name,value,nameof(Name));}
+        public string Address {
+            get=>address;
+            set{
+                if(string.Equals(address,value,StringComparison.Ordinal))return;
+                AddressRevision++;
+                Set(ref address,value,nameof(Address));
+            }
+        }
         public string Mac {
             get=>mac;
             set{

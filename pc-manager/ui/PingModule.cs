@@ -15,7 +15,7 @@ namespace PCManager {
     sealed partial class Screen {
         readonly TextBox name=new TextBox(), address=new TextBox(), mac=new TextBox();
         readonly DataGrid devices=Table(new[]{"Cihaz|Name","IPv4|Address","Beklenen MAC|ExpectedMacDisplay","Ping|State","Gecikme|Latency","Ağdaki MAC|ObservedMacDisplay","Son ölçüm|LastCheck"});
-        readonly TextBox pingFilter=new TextBox{MinWidth=210};
+        readonly TextBox pingFilter=new TextBox{Width=146,MinWidth=100};
         readonly TextBlock pingTotal=new TextBlock(),pingOnline=new TextBlock(),pingNoReply=new TextBlock(),pingPending=new TextBlock();
         readonly TextBlock pingVisibility=new TextBlock{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(10,0,0,0)};
         readonly InlineNotice pingMsg=new InlineNotice(), deviceAddNotice=new InlineNotice(),
@@ -25,11 +25,19 @@ namespace PCManager {
         readonly DevicePingRun<Device> pingRun=new DevicePingRun<Device>();
         ListCollectionView pingDeviceView;
         readonly HashSet<Device> pingInProgress=new HashSet<Device>();
-        readonly SemaphoreSlim pingSlots=new SemaphoreSlim(4);
+        const int AutoPingParallelism=28;
+        readonly SemaphoreSlim pingSlots=new SemaphoreSlim(AutoPingParallelism+4);
+        readonly DevicePingSchedule<Device> pingSchedule=new DevicePingSchedule<Device>();
+        readonly System.Windows.Threading.DispatcherTimer autoPingTimer=new System.Windows.Threading.DispatcherTimer(
+            System.Windows.Threading.DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(225)};
+        bool pingPageActive;
+        int pingPageEpoch;
+        static long PingClock()=>System.Diagnostics.Stopwatch.GetTimestamp();
         Button pingSelected,deviceRemove,pingToggle;
         readonly DeviceManualPing<Device> manualPing=new DeviceManualPing<Device>();
         int pingAutoWorkers;
         bool pingFilterDirty,selectingDeviceRows;
+        Button deviceEdit;
         readonly System.Windows.Threading.DispatcherTimer pingUiTimer=new System.Windows.Threading.DispatcherTimer(
             System.Windows.Threading.DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(125)};
         UIElement BuildPing(){
@@ -44,7 +52,16 @@ namespace PCManager {
             var toolbar=new DockPanel{Margin=new Thickness(0,2,0,10)};
             var addDevice=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};
             var openComposer=Add(addDevice,"+ Cihaz ekle",(s,e)=>ShowDeviceComposer());
-            openComposer.Tag="primary";openComposer.Margin=new Thickness(0,0,12,0);
+            openComposer.Tag="primary";openComposer.Margin=new Thickness(0,0,8,0);
+            devices.SelectionChanged+=(s,e)=>UpdateEditAvailability();
+            devices.MouseDoubleClick+=(s,e)=>{
+                var origin=e.OriginalSource as DependencyObject;
+                if(origin==null||ClickedDeviceCheckBox(origin))return;
+                var clickedRow=ItemsControl.ContainerFromElement(devices,origin) as DataGridRow;
+                if(clickedRow?.Item is Device item){
+                    e.Handled=true;ShowDeviceForm(item);
+                }
+            };
             DockPanel.SetDock(addDevice,Dock.Left);toolbar.Children.Add(addDevice);
             var monitor=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};
             pingToggle=Add(monitor,"Ping’i başlat",(s,e)=>ToggleDevicePing());
@@ -58,30 +75,33 @@ namespace PCManager {
             secondaryBody.Children.Add(BuildDeviceFirewallPanel());secondary.Content=secondaryBody;
             head.Children.Add(secondary);
 
-            var searchBar=new DockPanel{Margin=new Thickness(0,0,0,4)};
-            var count=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-            count.Children.Add(pingVisibility);DockPanel.SetDock(count,Dock.Right);searchBar.Children.Add(count);
-            var searchBox=new DockPanel();
-            var searchLabel=new TextBlock{Text="Cihaz ara",FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,9,0)};
-            DockPanel.SetDock(searchLabel,Dock.Left);searchBox.Children.Add(searchLabel);searchBox.Children.Add(pingFilter);
-            searchBar.Children.Add(searchBox);
+            var toolsRow=new WrapPanel{Margin=new Thickness(0,4,0,3)};
+            var searchLabel=new TextBlock{Text="Ara",FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,7,5)};
+            toolsRow.Children.Add(searchLabel);
+            pingFilter.Margin=new Thickness(0,0,8,5);toolsRow.Children.Add(pingFilter);
             System.Windows.Automation.AutomationProperties.SetName(pingFilter,"Cihaz adı, IPv4, MAC veya durum ile ara");
             pingFilter.ToolTip="Cihaz adı, IPv4, MAC veya durum";
-            pingFilter.MinWidth=110;pingFilter.TextChanged+=(s,e)=>RefreshPingView();
-            head.Children.Add(SectionTitle("Kayıtlı cihazlar"));
-            head.Children.Add(searchBar);
-
-            var selection=new WrapPanel{Margin=new Thickness(0,4,0,3)};
-            var all=Add(selection,"Hepsini seç",(s,e)=>SelectDeviceRows(true));
+            pingFilter.TextChanged+=(s,e)=>RefreshPingView();
+            deviceEdit=Add(toolsRow,"Düzenle",(s,e)=>ShowSelectedDeviceEditor());
+            deviceEdit.IsEnabled=false;
+            deviceEdit.ToolTip="Listeden düzenlemek istediğin satıra tıkla. İşaret kutusu gerekmez.";
+            System.Windows.Automation.AutomationProperties.SetName(deviceEdit,"Seçili cihazı düzenle");
+            var all=Add(toolsRow,"Hepsini seç",(s,e)=>SelectDeviceRows(true));
             all.ToolTip="Arama filtresine bakmadan tüm kayıtlı cihazları işaretler.";
-            Add(selection,"Seçimi kaldır",(s,e)=>SelectDeviceRows(false));
-            pingSelected=Add(selection,"İşaretlilere 4 ping",async(s,e)=>await PingCheckedDevices());
-            pingSelected.ToolTip="Sürekli izleme kapalıyken de tek seferde 4 ping gönderir.";
-            deviceRemove=Add(selection,"İşaretlileri sil",(s,e)=>RemoveCheckedDevices());
+            Add(toolsRow,"Seçimi kaldır",(s,e)=>SelectDeviceRows(false));
+            pingSelected=Add(toolsRow,"4 ping",async(s,e)=>await PingCheckedDevices());
+            pingSelected.ToolTip="Sürekli izleme kapalıyken de işaretli cihazlara bir defa 4 ping gönderir.";
+            System.Windows.Automation.AutomationProperties.SetName(pingSelected,"İşaretlilere 4 ping");
+            deviceRemove=Add(toolsRow,"Sil",(s,e)=>RemoveCheckedDevices());
+            System.Windows.Automation.AutomationProperties.SetName(deviceRemove,"İşaretli cihazları sil");
+            toolsRow.Children.Add(pingVisibility);
+            head.Children.Add(SectionTitle("Kayıtlı cihazlar"));
+            head.Children.Add(toolsRow);
             selectedDeviceCount.Margin=new Thickness(2,0,0,6);
             selectedDeviceCount.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
-            head.Children.Add(selection);head.Children.Add(selectedDeviceCount);head.Children.Add(pingMsg);
-            pingRun.SetRunning(!cfg.PingPaused);
+            head.Children.Add(selectedDeviceCount);head.Children.Add(pingMsg);
+            autoPingTimer.Tick+=(s,e)=>PumpAutoPing();
+            pingRun.SetRunning(pingPageActive&&!cfg.PingPaused);
             UpdatePingRunControls();
             var form=new ScrollViewer{Content=head,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,MaxHeight=450};
@@ -127,8 +147,8 @@ namespace PCManager {
                 pingUiTimer.Stop();
                 if(!closing)RefreshPingView(pingFilterDirty,false);
             };
-            Closed+=(s,e)=>pingUiTimer.Stop();
-            RefreshDevices();return panel;
+            Closed+=(s,e)=>{pingUiTimer.Stop();autoPingTimer.Stop();};
+            RefreshDevices();ApplyPingRunState();return panel;
         }
         static Border PingCard(string label,TextBlock value,string color){
             value.FontSize=23;value.FontWeight=FontWeights.SemiBold;
@@ -191,8 +211,24 @@ namespace PCManager {
             foreach(var d in list){d.PropertyChanged-=DeviceChanged;cfg.Devices.Remove(d);}RefreshDevices();
             pingMsg.Success(list.Count+" cihaz silindi.");SaveConfig(pingMsg);
         }
+        static bool ClickedDeviceCheckBox(DependencyObject source){
+            if(source is FrameworkContentElement content)source=content.Parent;
+            while(source is Visual){
+                if(source is CheckBox)return true;
+                if(source is DataGridRow)return false;
+                source=VisualTreeHelper.GetParent(source);
+            }
+            return false;
+        }
+        void UpdateEditAvailability(){
+            if(deviceEdit!=null)deviceEdit.IsEnabled=devices.SelectedItem is Device row&&cfg.Devices.Contains(row);
+        }
+        void ShowSelectedDeviceEditor(){
+            if(devices.SelectedItem is Device selected)ShowDeviceForm(selected);
+        }
         void AddDevice(){
             deviceAddNotice.Text=deviceNameNotice.Text=deviceIpNotice.Text=deviceMacNotice.Text="";
+            var original=deviceBeingEdited;
             string raw=address.Text;
             if(CurrentDeviceTemplate!=null&&!TryTemplateAddress(out raw)){
                 ShowMissingTemplateOctet();return;
@@ -201,18 +237,35 @@ namespace PCManager {
             if(!DevicePackage.TryDevice(name.Text,raw,"",out _,out string nameError)){
                 deviceNameNotice.FieldError(name,nameError);return;
             }
-            if(!DevicePackage.TryDevice(name.Text,raw,mac.Text,out var d,out string error)){
-                deviceMacNotice.FieldError(mac,error);return;
+            if(!TryCurrentMac(out var macValue)){
+                var first=macParts.FirstOrDefault(part=>part.Text.Length!=2||!part.Text.All(Uri.IsHexDigit));
+                if(first!=null)deviceMacNotice.FieldError(first,"MAC kutularına ikişer hane yaz (0–9 veya A–F).");
+                else deviceMacNotice.Warn("MAC şablonundaki kutuları kontrol et.");return;
             }
-            if(cfg.Devices.Count>=DevicePackage.MaxDevices){deviceAddNotice.Warn("En fazla "+DevicePackage.MaxDevices+" cihaz eklenebilir.");return;}
-            if(cfg.Devices.Any(x=>DevicePackage.TryAddress(x.Address,out var prior)&&prior==d.Address)){
+            if(!DevicePackage.TryDevice(name.Text,raw,macValue,out var d,out string error)){
+                if(selectedMacTemplate==null)deviceMacNotice.FieldError(mac,error);else deviceMacNotice.Error(error);
+                return;
+            }
+            if(original==null&&cfg.Devices.Count>=DevicePackage.MaxDevices){deviceAddNotice.Warn("En fazla "+DevicePackage.MaxDevices+" cihaz eklenebilir.");return;}
+            if(cfg.Devices.Any(x=>!ReferenceEquals(x,original)&&DevicePackage.TryAddress(x.Address,out var prior)&&prior==d.Address)){
                 deviceIpNotice.Error("Bu IPv4 zaten listede.");
                 if(!address.IsReadOnly)address.Focus();
                 deviceIpNotice.BringIntoView();return;
             }
+            if(original!=null){
+                if(!cfg.Devices.Contains(original)){deviceAddNotice.Error("Bu cihaz artık listede yok.");return;}
+                if(!SaveConfig(deviceAddNotice,original,d))return;
+                bool changedAddress=original.Address!=d.Address;
+                original.Name=d.Name;original.Address=d.Address;original.Mac=d.Mac;
+                if(changedAddress){original.State="Ölçülmedi";original.Latency=null;original.ObservedMac=null;original.LastCheck=null;}
+                RefreshDevices();UpdateEditAvailability();
+                pingMsg.Success(original.Name+" güncellendi.");
+                if(changedAddress)QueueNewPingDevices(new[]{original});
+                deviceComposerWindow?.Close();return;
+            }
             // Manual adds keep the existing checkbox behavior; imports never check rows.
             d.IsChecked=true;d.PropertyChanged+=DeviceChanged;cfg.Devices.Add(d);RefreshDevices();
-            name.Clear();mac.Clear();
+            name.Clear();ClearCurrentMac();
             if(CurrentDeviceTemplate==null)address.Clear();else foreach(var box in templateCells.Values)box.Clear();
             deviceAddNotice.Success(d.Name+" listeye eklendi.");SaveConfig(deviceAddNotice);name.Focus();
             QueueNewPingDevices(new[]{d});
@@ -223,71 +276,76 @@ namespace PCManager {
                 devices.ItemsSource=pingDeviceView;
             }
             RefreshPingView();
+            if(pingRun.Running)pingSchedule.Sync(cfg.Devices,PingClock());
         }
         void UpdatePingRunControls(){
-            pingToggle.Content=pingRun.Running?"Ping’i durdur":"Ping’i başlat";
-            pingToggle.Tag=pingRun.Running?null:"primary";
-            pingRunLabel.Text=pingRun.Running?"Sürekli izleme açık":"Sürekli izleme kapalı";
-            pingRunLabel.SetResourceReference(TextBlock.ForegroundProperty,pingRun.Running?"PingGood":"PingMuted");
+            if(pingToggle==null)return;
+            pingToggle.Content=cfg.PingPaused?"Ping’i başlat":"Ping’i durdur";
+            pingToggle.Tag=cfg.PingPaused?"primary":null;
+            pingRunLabel.Text=cfg.PingPaused?"Sürekli izleme kapalı":"Sürekli izleme açık";
+            pingRunLabel.SetResourceReference(TextBlock.ForegroundProperty,cfg.PingPaused?"PingMuted":"PingGood");
             UpdateDeviceSelection();
         }
-        void ToggleDevicePing(){
-            bool running=!pingRun.Running;
-            pingRun.SetRunning(running);cfg.PingPaused=!running;
-            UpdatePingRunControls();if(!manualPing.Active)pingMsg.Text="";
-            SaveConfig(pingMsg);
-            if(running){
-                pingRun.Queue(cfg.Devices);
-                PumpAutoPing();
-            }
+        void SetPingPageActive(bool active){
+            if(pingPageActive==active)return;
+            pingPageActive=active;pingPageEpoch++;
+            ApplyPingRunState();
+            if(!active&&manualPing.Active)pingMsg.Text="Sayfadan çıkıldığı için tek seferlik ping durduruldu.";
         }
-        bool CanProbe(int generation)=>!closing&&pingRun.Allows(generation);
+        void ApplyPingRunState(){
+            bool run=pingPageActive&&!cfg.PingPaused&&!closing;
+            pingRun.SetRunning(run);
+            if(run){pingSchedule.Sync(cfg.Devices,PingClock());autoPingTimer.Start();PumpAutoPing();}
+            else{autoPingTimer.Stop();pingSchedule.Clear();}
+            UpdatePingRunControls();
+        }
+        void ToggleDevicePing(){
+            cfg.PingPaused=!cfg.PingPaused;
+            ApplyPingRunState();if(!manualPing.Active)pingMsg.Text="";
+            SaveConfig(pingMsg);
+        }
+        bool CanProbe(int generation)=>!closing&&pingPageActive&&pingRun.Allows(generation);
         void QueueNewPingDevices(IEnumerable<Device> added){
-            if(closing||!pingRun.Running)return;
-            pingRun.Queue(added,true);
-            PumpAutoPing();
+            if(closing||!pingRun.Running||!pingPageActive)return;
+            pingSchedule.Prioritize(added,PingClock());PumpAutoPing();
         }
         Task LoopPing(){
-            if(closing||!pingRun.Running)return Task.CompletedTask;
-            if(pingRun.Pending==0&&pingAutoWorkers==0)
-                pingRun.Queue(cfg.Devices.Where(d=>!pingInProgress.Contains(d)));
-            PumpAutoPing();
+            if(closing||!pingPageActive||!pingRun.Running)return Task.CompletedTask;
+            pingSchedule.Sync(cfg.Devices,PingClock());PumpAutoPing();
             return Task.CompletedTask;
         }
         void PumpAutoPing(){
-            if(closing||!pingRun.Running)return;
-            while(pingAutoWorkers<4&&pingRun.Pending>0){
+            int generation=pingRun.Generation;
+            if(!CanProbe(generation))return;
+            var due=pingSchedule.Take(PingClock(),2*System.Diagnostics.Stopwatch.Frequency,AutoPingParallelism-pingAutoWorkers,
+                d=>!pingInProgress.Contains(d)&&!manualPing.Allows(d));
+            foreach(var device in due){
                 pingAutoWorkers++;
-                _=AutoPingWorker(pingRun.Generation);
+                _=AutoPingOne(device,generation);
             }
         }
-        async Task AutoPingWorker(int generation){
-            try{
-                while(CanProbe(generation)&&pingRun.TryTake(generation,out var d)){
-                    await ProbeDevice(d,1,()=>CanProbe(generation)&&!manualPing.Allows(d));
-                    if(CanProbe(generation))await Task.Delay(150);
-                }
-            }finally{
-                pingAutoWorkers--;
-                if(!closing&&pingRun.Running)PumpAutoPing();
-            }
+        async Task AutoPingOne(Device device,int generation){
+            try{await ProbeDevice(device,1,()=>CanProbe(generation)&&!manualPing.Allows(device));}
+            finally{pingAutoWorkers--;}
         }
         async Task PingCheckedDevices(){
-            if(closing||manualPing.Active)return;
+            if(closing||!pingPageActive||manualPing.Active)return;
+            int pageEpoch=pingPageEpoch;
+            bool OnPage()=>!closing&&pingPageActive&&pageEpoch==pingPageEpoch;
             var selected=new Queue<Device>(manualPing.Begin(cfg.Devices.Where(d=>d.IsChecked)));
             int total=selected.Count;
             if(total==0){pingMsg.Warn("Ping göndermek için en az bir cihazı işaretle.");return;}
             int ok=0,sent=0,errors=0;
             UpdateDeviceSelection();pingMsg.Text=total+" cihaz için tek seferlik 4 ping gönderiliyor…";
             Func<Task> worker=async()=>{
-                while(!closing&&selected.Count>0){
+                while(OnPage()&&selected.Count>0){
                     var device=selected.Dequeue();
                     // If an automatic packet was already in flight, finish waiting
                     // before starting the four manual probes on this same device.
-                    while(!closing&&cfg.Devices.Contains(device)&&pingInProgress.Contains(device))
+                    while(OnPage()&&cfg.Devices.Contains(device)&&pingInProgress.Contains(device))
                         await Task.Delay(50);
-                    if(closing)return;
-                    var result=await ProbeDevice(device,4,()=>!closing&&manualPing.Allows(device));
+                    if(!OnPage())return;
+                    var result=await ProbeDevice(device,4,()=>OnPage()&&manualPing.Allows(device));
                     if(result==null)continue;
                     ok+=result.Count;sent+=result.Attempted;
                     if(result.Failed)errors++;
@@ -296,7 +354,7 @@ namespace PCManager {
             try{await Task.WhenAll(Enumerable.Range(0,Math.Min(4,total)).Select(_=>worker()));}
             finally{
                 manualPing.End();UpdateDeviceSelection();
-                if(!closing){
+                if(OnPage()){
                     string result="Tek seferlik ping: "+ok+"/"+sent+" yanıt";
                     if(errors>0)pingMsg.Warn(result+" · "+errors+" cihaz ölçülemedi.");
                     else if(sent==0)pingMsg.Warn("Ölçülecek cihaz kalmadı.");
@@ -305,7 +363,8 @@ namespace PCManager {
             }
         }
         async Task<PingCheck> ProbeDevice(Device d,int count,Func<bool> allow){
-            bool Ready()=>allow()&&cfg.Devices.Contains(d);
+            int revision=d.AddressRevision;string target=d.Address;
+            bool Ready()=>allow()&&d.AddressRevision==revision&&cfg.Devices.Contains(d);
             if(!Ready()||!pingInProgress.Add(d))return null;
             bool slot=false;
             PingCheck data=null;
@@ -314,7 +373,7 @@ namespace PCManager {
             try{
                 await pingSlots.WaitAsync();slot=true;
                 if(!Ready())return null;
-                data=await PingPlatform.Check(d.Address,count,Ready);
+                data=await PingPlatform.Check(target,count,Ready);
                 if(data==null||!Ready())return null;
                 oldState=d.State;wasVisible=PingSearchMatch(d);
                 d.State=data.Count>0?"Yanıt var":data.Failed?"Ölçülemedi":"Yanıt yok";
