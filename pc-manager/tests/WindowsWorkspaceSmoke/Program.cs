@@ -186,7 +186,7 @@ internal static class Program {
                 VerifyAreaPalette(screen,screenType,tabs,capture,Path.GetDirectoryName(exe));
                 VerifyTouchstone(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
                 VerifyPrnConversion(screen,tabs,Path.GetDirectoryName(exe));
-                VerifyCableLoss(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
+                VerifyCableLoss(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture,screenshot);
                 VerifyToolPaths(screenType.Assembly,Path.GetDirectoryName(exe));
                 VerifyDeviceMac(screen,tabs,open,capture);
                 open.Invoke(screen,new object[]{"compare"});Pump(screen.Dispatcher);
@@ -441,7 +441,7 @@ internal static class Program {
         }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
         Console.WriteLine("PASS HTRA service scope and path cache, including Beyond Compare paths");
     }
-    static void VerifyCableLoss(Window screen,Type screenType,TabControl tabs,MethodInfo open,string folder,Action<string> capture){
+    static void VerifyCableLoss(Window screen,Type screenType,TabControl tabs,MethodInfo open,string folder,Action<string> capture,string screenshot){
         open.Invoke(screen,new object[]{"cable-loss"});Pump(screen.Dispatcher);
         var page=(FrameworkElement)tabs.SelectedContent;
         var import=(Func<string,Task>)RequiredField(screenType,"cableLossImport").GetValue(screen);
@@ -476,60 +476,86 @@ internal static class Program {
         var paused=config.GetType().GetProperty("LiveCableAutoPaused");
         paused.SetValue(config,true,null); // UI test must never probe the runner's network.
         Exception workflowError=null;
+        Action<Window,string> captureCable=(window,name)=>{
+            if(screenshot==null)return;
+            var dir=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(screenshot)),"cable-preview");
+            Directory.CreateDirectory(dir);
+            var panel=(FrameworkElement)window.Content;
+            panel.SetValue(System.Windows.Controls.Control.BackgroundProperty,window.Background);
+            SavePanels(new[]{Capture(panel)},Path.Combine(dir,name+".png"));
+        };
         screen.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
-            var dialog=screen.OwnedWindows.Cast<Window>().SingleOrDefault(w=>w.Title=="Cihazla kablo kaybı ölç");
+            var dialog=screen.OwnedWindows.Cast<Window>().SingleOrDefault(w=>w.IsVisible);
             try{
-                Expect(dialog!=null,"Cable acquisition dialog missing.");
+                Expect(dialog!=null&&dialog.Title=="Kablo kaybı ölçümü","Cable acquisition dialog missing.");
                 dialog.UpdateLayout();
                 var buttons=Visuals(dialog).OfType<Button>().ToArray();
-                var begin=buttons.Single(b=>Equals(b.Content,"1. Referans ölç"));
+                var begin=buttons.Single(b=>Equals(b.Content,"Referansı ölç"));
                 Expect(!begin.IsEnabled,"Measurement should not start without verified devices.");
-                var setup=buttons.Single(b=>Equals(b.Content,"Bağlantı ayarları…"));
+                Expect(!Visuals(dialog).OfType<TextBox>().Any(t=>t.IsVisible),"Settings should not clutter the main workflow.");
+                captureCable(dialog,"01-Kablo-Kaybi-Olcum");
+                var setup=buttons.Single(b=>Equals(b.Content,"Cihaz bağlantısı…"));
                 Exception nestedError=null;
                 dialog.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
-                    var child=dialog.OwnedWindows.Cast<Window>().SingleOrDefault(w=>w.Title=="Bağlantı ayarları");
+                    var child=dialog.OwnedWindows.Cast<Window>().SingleOrDefault(w=>w.IsVisible);
                     try{
-                        Expect(child!=null,"Connection modal missing.");
+                        Expect(child!=null&&child.Title=="Cihaz bağlantısı","Connection modal missing.");
                         child.UpdateLayout();
                         Expect(Visuals(child).OfType<ComboBox>().Count()==4,"Separate optional brand/model fields missing.");
                         Expect(Visuals(child).OfType<System.Windows.Shapes.Ellipse>().Count()>=2,"Missing connection LEDs.");
-                        Expect(Visuals(child).OfType<TextBlock>().Any(t=>t.Text.Contains("Maks. RF giriş")),"Missing analyzer rating label.");
                         var actions=Visuals(child).OfType<Button>().ToArray();
                         Expect(actions.Any(b=>Equals(b.Content,"Bağlan")&&b.IsEnabled),"Disconnected mode cannot reconnect.");
                         Expect(actions.Any(b=>Equals(b.Content,"Otomatik bul")&&b.IsEnabled),"Automatic discovery unavailable.");
-                        Expect(actions.Any(b=>Equals(b.Content,"Çıkış sınırını oku")&&!b.IsEnabled),"Unverified source must not be queried.");
-                        Expect(Visuals(child).OfType<TextBlock>().Any(t=>t.Text.Contains("yalnızca bir kez")),"Connection screen must describe the one-shot scope.");
+                        captureCable(child,"02-Kablo-Kaybi-Baglanti");
+                        foreach(var detail in Visuals(child).OfType<Expander>().ToArray())detail.IsExpanded=true;
+                        child.UpdateLayout();
+                        Expect(Visuals(child).OfType<TextBlock>().Any(t=>t.Text.Contains("Maks. RF giriş")),"Missing analyzer rating label.");
+                        Expect(Visuals(child).OfType<Button>().Any(b=>Equals(b.Content,"Çıkış sınırını oku")&&!b.IsEnabled),"Unverified source must not be queried.");
                     }catch(Exception e){nestedError=e;}
                     finally{if(child!=null)child.Close();}
                 }));
                 setup.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if(nestedError!=null)throw nestedError;
-                var amp=Visuals(dialog).OfType<TextBox>().Single(tb=>
-                    System.Windows.Automation.AutomationProperties.GetName(tb)=="RF genliği (dBm)");
-                var z=Visuals(dialog).OfType<ComboBox>().Single(cb=>
-                    System.Windows.Automation.AutomationProperties.GetName(cb)=="Hat empedansı");
-                Expect(Visuals(dialog).OfType<TextBox>().Count(tb=>tb.IsVisible)==5&&amp.Text=="-20"&&Equals(z.SelectedItem,"50 Ω"),
-                    "RF controls or conservative defaults missing.");
-                var quality=Visuals(dialog).OfType<ComboBox>().Single(cb=>
-                    System.Windows.Automation.AutomationProperties.GetName(cb)=="Ölçüm kalitesi");
-                Expect(quality.Items.Count==3&&quality.SelectedIndex==1,"Default to three-reading quality mode.");
-                Expect(buttons.Any(b=>Equals(b.Content,"Ölçüm raporu (CSV)…")&&!b.IsEnabled),
-                    "Quality report must require completed paired capture.");
-                Expect(buttons.Any(b=>Equals(b.Content,"Referansı kontrol et…")&&!b.IsEnabled),
-                    "Optional reference audit must require completed paired capture.");
-                amp.Text="+12,75";dialog.UpdateLayout();
-                var safe=Visuals(dialog).OfType<TextBox>().Single(tb=>
-                    System.Windows.Automation.AutomationProperties.GetName(tb)=="Düzeneğin güvenli jeneratör sınırı (dBm)");
-                Expect(safe.IsVisible&&safe.Text=="","Positive RF setup confirmation missing.");
-                amp.Text="-20";dialog.UpdateLayout();
-                Expect(!safe.IsVisible,"Negative level must not require fixture input.");
-                z.SelectedIndex=1;
-                dialog.UpdateLayout();
-                var matched=Visuals(dialog).OfType<CheckBox>().Single(cb=>Equals(cb.Content,"75 Ω hattın fiziksel uyumunu kontrol ettim."));
-                Expect(Equals(z.SelectedItem,"75 Ω")&&matched.IsVisible&&matched.IsChecked==false,
-                    "75 ohm needs an explicit physical match confirmation.");
-                matched.IsChecked=true;z.SelectedIndex=0;z.SelectedIndex=1;
-                Expect(matched.IsChecked==false,"Changing impedance must clear the matching confirmation.");
+                dialog.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
+                    var child=dialog.OwnedWindows.Cast<Window>().SingleOrDefault(w=>w.IsVisible);
+                    try{
+                        Expect(child!=null&&child.Title=="Ölçüm ayarları","Settings modal missing.");
+                        child.UpdateLayout();
+                        captureCable(child,"03-Kablo-Kaybi-Ayarlar");
+                        var amp=Visuals(child).OfType<TextBox>().Single(tb=>
+                            System.Windows.Automation.AutomationProperties.GetName(tb)=="RF genliği (dBm)");
+                        var z=Visuals(child).OfType<ComboBox>().Single(cb=>
+                            System.Windows.Automation.AutomationProperties.GetName(cb)=="Hat empedansı");
+                        Expect(Visuals(child).OfType<TextBox>().Count(tb=>tb.IsVisible)==5&&amp.Text=="-20"&&Equals(z.SelectedItem,"50 Ω"),
+                            "RF controls or conservative defaults missing.");
+                        var quality=Visuals(child).OfType<ComboBox>().Single(cb=>
+                            System.Windows.Automation.AutomationProperties.GetName(cb)=="Ölçüm kalitesi");
+                        Expect(quality.Items.Count==3&&quality.SelectedIndex==1,"Default to three-reading quality mode.");
+                        amp.Text="+12,75";child.UpdateLayout();
+                        var safe=Visuals(child).OfType<TextBox>().Single(tb=>
+                            System.Windows.Automation.AutomationProperties.GetName(tb)=="Düzeneğin güvenli jeneratör sınırı (dBm)");
+                        Expect(safe.IsVisible&&safe.Text=="","Positive RF setup confirmation missing.");
+                        amp.Text="-20";child.UpdateLayout();
+                        Expect(!safe.IsVisible,"Negative level must not require fixture input.");
+                        z.SelectedIndex=1;child.UpdateLayout();
+                        var matched=Visuals(child).OfType<CheckBox>().Single(cb=>Equals(cb.Content,"75 Ω hattın fiziksel uyumunu kontrol ettim."));
+                        Expect(Equals(z.SelectedItem,"75 Ω")&&matched.IsVisible&&matched.IsChecked==false,
+                            "75 ohm needs an explicit physical match confirmation.");
+                        matched.IsChecked=true;z.SelectedIndex=0;z.SelectedIndex=1;
+                        Expect(matched.IsChecked==false,"Changing impedance must clear the matching confirmation.");
+                        z.SelectedIndex=0;
+                        var rbw=Visuals(child).OfType<TextBox>().Single(tb=>tb.Text=="10000");
+                        var done=Visuals(child).OfType<Button>().Single(b=>Equals(b.Content,"Tamam"));
+                        rbw.Text="yanlış";done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Expect(child.IsVisible&&Visuals(child).OfType<TextBlock>().Any(t=>t.Text.Contains("RBW alanına sayı gir.")),
+                            "Invalid RBW must keep the modal open and show its error.");
+                        rbw.Text="10000";done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Expect(!child.IsVisible,"Valid settings did not close.");
+                    }catch(Exception e){nestedError=e;}
+                    finally{if(child!=null&&child.IsVisible)child.Close();}
+                }));
+                buttons.Single(b=>Equals(b.Content,"Ölçüm ayarları…")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(nestedError!=null)throw nestedError;
             }catch(Exception e){workflowError=e;}
             finally{if(dialog!=null)dialog.Close();}
         }));

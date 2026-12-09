@@ -40,10 +40,6 @@ jobs:
           path: pc-manager/PC-Manager-Olcum-Ornegi.png
           if-no-files-found: error
           retention-days: 7
-      - name: Verify and capture the cable loss dialogs in native WPF
-        run: |
-          & powershell.exe -NoProfile -STA -File tests/UiPreview/RenderLiveCable.ps1
-          if ($LASTEXITCODE -ne 0) { throw "Cable preview failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: PC-Manager-Kablo-Kaybi-Ekranlari
