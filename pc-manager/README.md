@@ -1,4 +1,6 @@
-# PC Manager v0.7.76
+# Müdür v0.7.76
+
+Önceki adı PC Manager. Mevcut ayarlarla, kurulum konumuyla ve eski dosyalarla uyumluluk için `PCManager.exe` ve teknik kimlikler değişmedi. GitHub yedek dalındaki Windows testi yalnızca bilinçli olarak `[windows-check]` işaretli bir kaynak değişikliği gönderildiğinde çalışır.
 
 **Ölçüm grafiği çizdir** menüsü, kayıp ve S-parametre grafiklerini aynı sayfada toplar. Cihazla canlı ölçüm **Kablo kaybı ölçümü** sayfasındadır; sonuç istenirse ayrı çizim sayfasına açılır.
 
@@ -37,7 +39,7 @@ HTRA: Harogic için yerel 5025 bağlantısı gerektiğinde kurulu HTRA_SCPI hizm
 
 **RF ve Ölçüm → Kablo kaybı → Cihazla ölç… → Bağlantı ayarları…** Pencere ilk açıldığında tek keşif turu çalışır. Tek uyumlu analizör veya jeneratör otomatik seçilir. Bir rol için birkaç sonuç varsa **Otomatik bul** ile seçim yap; farklı bir adres veya SDK için cihazın yanındaki **Adres / SDK…** düğmesini kullan. Yeşil LED kimliğin doğrulandığını gösterir. Keşif, en fazla 24 adayda salt okunur `*IDN?` kullanır; tüm alt ağı taramaz ve arka planda tekrarlanmaz. **Bağlantıyı kes** açılıştaki keşfi durdurur; **Bağlan** veya **Otomatik bul** yeniden etkinleştirir. Gerçek ölçüm yalnızca seçilmiş iki cihazı açar.
 
-- **HAROGIC NXN-400 ve seçilebilir diğer spektrum analizörleri:** [HAROGIC HTRA Server SCPI kılavuzu](https://www.harogic.com/wp-content/uploads/2026/08/HAROGIC-Spectrum-Analyzer-SCPI-Application-Guide-V4.55.64.pdf) kapsamındaki SWP ve tepe ölçümü kullanılır. HTRA Server cihazla bağlı olmalıdır. PC Manager aynı bilgisayardaysa `127.0.0.1`, ayrı bilgisayardaysa **sunucunun** IPv4 adresi; varsayılan kontrol portu 5025. Bazı HTRA sürümleri ticari model yerine dahili kart kimliği döndürür: HTRA’da doğru cihazı seç.
+- **HAROGIC NXN-400 ve seçilebilir diğer spektrum analizörleri:** [HAROGIC HTRA Server SCPI kılavuzu](https://www.harogic.com/wp-content/uploads/2026/08/HAROGIC-Spectrum-Analyzer-SCPI-Application-Guide-V4.55.64.pdf) kapsamındaki SWP ve tepe ölçümü kullanılır. HTRA Server cihazla bağlı olmalıdır. Müdür aynı bilgisayardaysa `127.0.0.1`, ayrı bilgisayardaysa **sunucunun** IPv4 adresi; varsayılan kontrol portu 5025. Bazı HTRA sürümleri ticari model yerine dahili kart kimliği döndürür: HTRA’da doğru cihazı seç.
 - **Vaunix:** [Resmi Vaunix Windows SDK](https://vaunix.com/software/), uygulamayla aynı bit mimarisi. LMS için `vnx_fmsynth.dll`, LSG için `vnx_fsynth.dll`. Cihaz USB’den bağlanır; yazılım test modu devre dışıdır. Birden çok aynı model varsa seri numarasını yaz. DLL’ler portable pakete dahil değildir.
 - **Keysight ve Rohde & Schwarz:** listelenen model profilleri, Ethernet SCPI TCP Socket ve analizörde spektrum modu gerektirir. VISA INSTR/VXI-11/HiSLIP veya diğer modeller otomatik desteklenmez. Bir komut ya da RBW desteklenmiyorsa işlem sonuç üretmeden durur. Cihazdaki modülasyon/sweep ayarlarını CW ölçümüne uygun hale getir.
 
@@ -73,7 +75,7 @@ Grafik denetimi: Excel’de eksik satırlar PA tekrarlarını kaydırmaz. Touchs
 
 Ölçüm ekranında grafik ana alanı kaplar. Excel ve PNG işlemleri üstte; PA/Darbe ve frekans seçimi tek sırada, aralık ve dinamik alanlar grafiği yeniden boyutlandırmayan Filtreler panelinde. Çok sayıda dinamik alan varsa liste sayfalara bölünür. Test ayarları grafiğin altından açılır.
 
-PC Manager artık .NET Framework 4.7.2, 4.8 veya 4.8.1 üzerinde aynı EXE ile açılır. Açılış denetimi, kurulu çalışma zamanı yeterliyse görünmez; eksikse çevrimdışı kurulum yolunu gösterir. Windows 10 1803 ve 1809’da 4.7.2, 1903 ve sonrasında 4.8 kutudan çıkar. Windows 10 1507/1511 uyumlu .NET’i kuramaz; bu iki sürümde önce Windows güncellenmelidir. Aynı Portable ve Setup dosyası 32 bit (x86) ve 64 bit (x64) Windows ile uyumluluk için hazırlanmıştır.
+Müdür artık .NET Framework 4.7.2, 4.8 veya 4.8.1 üzerinde aynı EXE ile açılır. Açılış denetimi, kurulu çalışma zamanı yeterliyse görünmez; eksikse çevrimdışı kurulum yolunu gösterir. Windows 10 1803 ve 1809’da 4.7.2, 1903 ve sonrasında 4.8 kutudan çıkar. Windows 10 1507/1511 uyumlu .NET’i kuramaz; bu iki sürümde önce Windows güncellenmelidir. Aynı Portable ve Setup dosyası 32 bit (x86) ve 64 bit (x64) Windows ile uyumluluk için hazırlanmıştır.
 
 Hex görünümünde bir bayta tıklayarak tam adresi ve A/B değerlerini gör, ayrıntıları tek tuşla kopyala. Sayfa göstergesi ve ilk/son farka atlama eklendi.
 
@@ -127,7 +129,7 @@ Arka plan yenilemeleri, cihaz izleme, USB listesi, Keysight mesajları ve ağ ak
 ## Kurulum
 
 - **Çevrimdışı .NET:** Eksikse çalışma zamanı kurucusunu interneti olan bilgisayardan [Microsoft’tan](https://dotnet.microsoft.com/download/dotnet-framework) indirip taşı. “Runtime” paketini seç; uygulamanın ZIP’ine .NET dahil değildir. Sadece denetlemek için komut satırından `PCManager.exe --runtime-check`: 0 uyumlu, 3 uyumsuz, 4 denetim yapılamadı.
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.76-Setup-x86-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.76-Setup-x86-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut Müdür’ü ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - 32 bit (x86) veya 64 bit (x64) Windows ve .NET Framework 4.7.2+ gereklidir. 4.8/4.8.1 zaten varsa bir şey kurma. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 
@@ -146,11 +148,11 @@ Arka plan yenilemeleri, cihaz izleme, USB listesi, Keysight mesajları ve ağ ak
 | **Ölçüm grafiği çizdir → S-parametreleri** | Touchstone 1.x `.s1p` ve `.s2p` için S11/S21/S12/S22, büyüklük ve faz. VSWR ve geri dönüş kaybı yalnız S11/S22’de. Grafikten veya frekans kutusundan en yakın gerçek ölçüme gidilir. |
 | **Ölçüm grafiği çizdir → Kayıp grafiği** | `Kablo_Kaybı` XML kökündeki aynı numaralı `FrekansN` ve `KayıpN` alanları eşleştirilir. X ekseni MHz, Y ekseni dB. Eksik çiftler bildirilir, tahmin edilmez. Denemek için `examples/ornek-kablo-kaybi.xml` dosyasını kullan. |
 | **Karşılaştırma** | Klasör görünümünde tarih biçimi **gg.aa.yyyy - ss:dd**. Eşleşen bir dosya çifti seçilip tablo üstündeki düğmeyle Beyond Compare 4/3 açılır; bulunamazsa iç karşılaştırıcı kullanılır. İç araçta eşit satırlar da gösterilir, yalnızca farklara odaklanmak isteğe bağlıdır. Dosyaların kendisi değiştirilmez. |
-| **Ağ paylaşımı** | Aynı yerel IPv4 ağında yayını açık PC Manager ve LocalSend alıcılarını bulur. Dosya gönderimi şifreli ve alıcı onaylıdır; uzak bilgisayarda dosya tarama veya otomatik kabul yoktur. |
+| **Ağ paylaşımı** | Aynı yerel IPv4 ağında yayını açık Müdür ve LocalSend alıcılarını bulur. Dosya gönderimi şifreli ve alıcı onaylıdır; uzak bilgisayarda dosya tarama veya otomatik kabul yoktur. |
 
 ## GitHub’dan güncelleme
 
-**Genel bakış → Hızlı işlemler → Güncellemeyi denetle**. Uygulama [GitHub Releases](https://github.com/Kadiraydin321/Projects/releases) içindeki kararlı `pc-manager-v…` etiketlerini kontrol eder. Yeni sürüm varsa **Paketi indir** ve ardından kurulu sürümde **Kurulumu aç**. Windows onayından sonra güncelleme mevcut kurulumun üzerine yazılır; ayarlar korunur. Kurulum açılmadan önce diğer PC Manager pencerelerini ve çalışan Keysight simülatörlerini kapat. Kurulum paketi imzasızdır; SHA-256, indirilen dosyanın GitHub’da yayımlanan dosyayla aynı olduğunu doğrular.
+**Genel bakış → Hızlı işlemler → Güncellemeyi denetle**. Uygulama [GitHub Releases](https://github.com/Kadiraydin321/Projects/releases) içindeki kararlı `pc-manager-v…` etiketlerini kontrol eder. Yeni sürüm varsa **Paketi indir** ve ardından kurulu sürümde **Kurulumu aç**. Windows onayından sonra güncelleme mevcut kurulumun üzerine yazılır; ayarlar korunur. Kurulum açılmadan önce diğer Müdür pencerelerini ve çalışan Keysight simülatörlerini kapat. Kurulum paketi imzasızdır; SHA-256, indirilen dosyanın GitHub’da yayımlanan dosyayla aynı olduğunu doğrular.
 
 Taşınabilir sürüm güncelse işlem yapmaz; yeni sürüm varsa Portable ZIP’i indirir. Yeni ZIP’i ayrı bir klasöre çıkar ve gerekiyorsa eskisinin yanındaki `ayarlar.json` dosyasını yeni `portable` klasörüne kopyala. Hiçbir sürüm kendiliğinden kurulmaz.
 
@@ -174,7 +176,7 @@ Sürüm yayımlamak için `PC-Manager` dalında proje sürümünü yükselt. Git
 ## NPort INI içe aktarma
 
 1. NPort Administrator’da **COM Mapping → Export COM Mapping** ile eşlemeyi kaydet.
-2. PC Manager’da **COM Portları → INI aç…** ile dosyayı seç veya tek bir INI’yi COM ekranına bırak. Otomatik bulunan dosyalar için **Bulunan INI → Seçili INI’yi içe aktar** seçeneği de var.
+2. Müdür’de **COM Portları → INI aç…** ile dosyayı seç veya tek bir INI’yi COM ekranına bırak. Otomatik bulunan dosyalar için **Bulunan INI → Seçili INI’yi içe aktar** seçeneği de var.
 3. [Summary] / [Server1] düzeni desteklenir. Örneğin Port3=1,4,… satırı COM4 ve fiziksel port 3’tür. IP ve varsa etkin IP2 ayrı sütunlarda gösterilir. x.x.x.x yalnızca örnektir, geçerli IP değildir. Çelişkili COM numaralarında adres tahmin edilmez. Windows’ta bulunmayan eşlemeler bağlı port gibi gösterilmez.
 
 Hızlı arama NPort/MOXA kurulum ve ayar klasörlerine, Masaüstü, Belgeler ve İndirilenler’e bakar. **Yerel disklerde geniş ara** erişilebilir sabit disklerde daha derine bakar; durdurulabilir. Ağ sürücüleri, başka kullanıcı profilleri, çevrimdışı dosyalar ve bağlantılı klasörler taranmaz. Geniş arama, NPort dışındaki klasörlerde bir INI’nin başındaki biçim işaretlerini kontrol eder. Bulunamazsa dosyayı elle seç. Windows kayıtları, NPort ayarları ve INI dosyasının kendisi değiştirilmez.
@@ -203,7 +205,7 @@ Betik sertifika veya güvenlik ayarı kurmaz. İmzayı ve zaman damgasını doğ
 
 **Cihaz izleme → Paketler ve güvenlik duvarı → Güvenlik duvarına izin ekle…** seçeneği, işaret veya arama filtresinden bağımsız olarak tüm kayıtlı cihazların geçerli IPv4 adreslerini alır. Kapsamı onayla ve Windows yönetici onayı ver. Yalnızca **Özel ağ** profilinde, listelenen adreslere giden bağlantılara ve bu adreslerden gelen ping isteklerine izin verilir. Gelen TCP/UDP portları açılmaz. Windows Güvenlik Duvarı'nın açık/kapalı durumu, Genel ve Etki Alanı profilleri ve diğer kurallar değiştirilmez. Açık engel kuralları, kurum ilkesi veya karşı cihazın güvenlik duvarı bağlantıyı hâlâ engelleyebilir.
 
-MAC adresleri cihaz doğrulamasında kalır. Windows Güvenlik Duvarı’nın standart uzak adres kuralı MAC’i desteklemez. Listeyi değiştirince düğmeye tekrar bas; uygulama kendi önceki kapsamını günceller. **İzinleri kaldır…** yalnızca bu özelliğin kurallarını siler. Kurallar bilgisayar genelinde kalıcıdır; istersen uygulamayı kaldırmadan önce temizle. Windows tarafında kural grubu `PC Manager - Device Monitor IPv4` adıyla görünür.
+MAC adresleri cihaz doğrulamasında kalır. Windows Güvenlik Duvarı’nın standart uzak adres kuralı MAC’i desteklemez. Listeyi değiştirince düğmeye tekrar bas; uygulama kendi önceki kapsamını günceller. **İzinleri kaldır…** yalnızca bu özelliğin kurallarını siler. Kurallar bilgisayar genelinde kalıcıdır; istersen uygulamayı kaldırmadan önce temizle. Windows tarafında kural grubu `Müdür - Device Monitor IPv4` adıyla görünür.
 
 ### Yalnızca seçili Ethernet adaptörüne cihaz izni
 
@@ -213,17 +215,17 @@ MAC adresleri cihaz doğrulamasında kalır. Windows Güvenlik Duvarı’nın st
 
 **Cihaz izleme → Paketler ve güvenlik duvarı → FTP için güvenlik duvarı izni** bölümünde etkin Windows profili görünür. Başka bir FTP sunucusuna bu PC'den bağlanacaksan **giden**; bu PC sunucuysa **gelen** seç. Özel, Ortak veya Etki alanı profillerinden yalnızca birini seç. Varsayılan kontrol portu **TCP 21**. Pasif FTP aktarımı gerekiyorsa sunucunun gerçek veri portunu veya aralığını yaz (ör. **50000-50100**). Uygulama FTP sunucusu kurmaz, pasif port ayarını değiştirmez ve aktif FTP için ek gelen port açmaz.
 
-**FTP izni ekle / güncelle…** filtre ve işaret kutularından bağımsız olarak listelenen benzersiz IPv4 adreslerine, seçili profil ve yönde yalnızca bu TCP portlarını açar. Bir uygulama, servis veya kaynak kimliği IP ile doğrulanmış olmaz; listeye yalnızca tanıdığın cihazları koy. FTP iznini değiştirmek önceki PC Manager FTP kurallarının yerini alır. **FTP izinlerini kaldır…** yalnızca bu FTP kurallarını siler. Mevcut ping/Özel ağ izinleri, Windows profilinin durumu ve diğer uygulamaların kuralları değiştirilmez. Açık bir engel kuralı, kurum ilkesi, karşı tarafın güvenlik duvarı veya yanlış pasif port aralığı hâlâ bağlantıyı engelleyebilir. [Pasif FTP veri bağlantısı](https://learn.microsoft.com/en-us/iis/configuration/system.ftpserver/firewallsupport)
+**FTP izni ekle / güncelle…** filtre ve işaret kutularından bağımsız olarak listelenen benzersiz IPv4 adreslerine, seçili profil ve yönde yalnızca bu TCP portlarını açar. Bir uygulama, servis veya kaynak kimliği IP ile doğrulanmış olmaz; listeye yalnızca tanıdığın cihazları koy. FTP iznini değiştirmek önceki Müdür FTP kurallarının yerini alır. **FTP izinlerini kaldır…** yalnızca bu FTP kurallarını siler. Mevcut ping/Özel ağ izinleri, Windows profilinin durumu ve diğer uygulamaların kuralları değiştirilmez. Açık bir engel kuralı, kurum ilkesi, karşı tarafın güvenlik duvarı veya yanlış pasif port aralığı hâlâ bağlantıyı engelleyebilir. [Pasif FTP veri bağlantısı](https://learn.microsoft.com/en-us/iis/configuration/system.ftpserver/firewallsupport)
 
 ## Ağ paylaşımı
 
-**Telefon → PC:** PC Manager’da **Ağ paylaşımı → Al → Alımı aç**. Telefonda LocalSend’in **Gönder** ekranından PC adını seç. Gelen isteği PC’de **Kabul et**. LocalSend’de davet kodu gerekmez; dosya Al ekranındaki klasöre kaydedilir.
+**Telefon → PC:** Müdür’de **Ağ paylaşımı → Al → Alımı aç**. Telefonda LocalSend’in **Gönder** ekranından PC adını seç. Gelen isteği PC’de **Kabul et**. LocalSend’de davet kodu gerekmez; dosya Al ekranındaki klasöre kaydedilir.
 
-**PC → Telefon:** Telefonda LocalSend’i açık bırak. PC Manager’da **Ağ paylaşımı → Gönder → LocalSend’i aç** (zaten açıksa **Yenile**) seçeneğini kullan. Dosyayı seç, **LocalSend** etiketli cihaz kartına tıkla ve **Gönder**. Telefon PIN istiyorsa alım PIN’ini yaz; ardından telefonda isteği kabul et.
+**PC → Telefon:** Telefonda LocalSend’i açık bırak. Müdür’de **Ağ paylaşımı → Gönder → LocalSend’i aç** (zaten açıksa **Yenile**) seçeneğini kullan. Dosyayı seç, **LocalSend** etiketli cihaz kartına tıkla ve **Gönder**. Telefon PIN istiyorsa alım PIN’ini yaz; ardından telefonda isteği kabul et.
 
 İki cihaz aynı güvenilir yerel IPv4 ağında olmalı. Ethernet ve Wi-Fi kullanılabilir; misafir ağı bunları birbirinden ayırabilir. Telefonun LocalSend şifrelemesi açık kalsın. LocalSend, [v2 protokolü](https://github.com/localsend/protocol) üzerinden TCP/UDP 53317 kullanır. Uygulama güvenlik duvarını değiştirmez; Windows izin isterse yalnız güvenilen özel ağda izin ver. Telefon listede yoksa aynı ağa bağlı olduklarını kontrol et ve **Yenile**’ye bas. Misafir Wi‑Fi veya kurum ağı cihazlar arası bağlantıyı engelleyebilir. PC’de ayrıca LocalSend açıksa aynı port için çakışabilir.
 
-**PC Manager → PC Manager:** Önceki yöntem de duruyor. **PC Manager** etiketli kartı seç ve alıcının davet kodunu kullan. Bu yöntemin portları TCP 49731, UDP 49732. Gelen dosyalar otomatik açılmaz veya var olan dosyanın üzerine yazılmaz. Yalnızca beklediğin dosya isteklerini kabul et; ağda görünen cihaz adı tek başına güvenilir kimlik kanıtı değildir.
+**Müdür → Müdür:** Önceki yöntem de duruyor. **Müdür** etiketli kartı seç ve alıcının davet kodunu kullan. Bu yöntemin portları TCP 49731, UDP 49732. Gelen dosyalar otomatik açılmaz veya var olan dosyanın üzerine yazılmaz. Yalnızca beklediğin dosya isteklerini kabul et; ağda görünen cihaz adı tek başına güvenilir kimlik kanıtı değildir.
 
 ## Arayüz
 
@@ -231,13 +233,13 @@ Sağ üstteki **Tema** seçicisinde **Açık tema** ve **Koyu tema** var. Koyu t
 
 ## Yönetici izni
 
-Temanın yanındaki **Yönetici izni iste** düğmesi Windows’un normal UAC onayını açar. Onaydan sonra, bu pencere kapanana kadar Ethernet ve USB yönetim düğmeleri için tekrar UAC istenmez. **(Yönetici)** etiketi bu işlemleri gösterir; her işlemin kendi onayı korunur. Yalnızca gerekli işlemleri yapan PC Manager yardımcı süreci yükseltilir. Ana pencere, Keysight ve harici karşılaştırma uygulamaları bununla birlikte yönetici olarak başlatılmaz. Düğmeyi kullanmazsan Windows gereken işlemlerde ayrı ayrı izin ister.
+Temanın yanındaki **Yönetici izni iste** düğmesi Windows’un normal UAC onayını açar. Onaydan sonra, bu pencere kapanana kadar Ethernet ve USB yönetim düğmeleri için tekrar UAC istenmez. **(Yönetici)** etiketi bu işlemleri gösterir; her işlemin kendi onayı korunur. Yalnızca gerekli işlemleri yapan Müdür yardımcı süreci yükseltilir. Ana pencere, Keysight ve harici karşılaştırma uygulamaları bununla birlikte yönetici olarak başlatılmaz. Düğmeyi kullanmazsan Windows gereken işlemlerde ayrı ayrı izin ister.
 
 Hız/dupleks değeri seçilen adaptörün kimliği doğrulandıktan sonra uygulanır. Adaptör geçici olarak devre dışı bırakılırsa Windows’tan tekrar bulunur. İşlem bağlantıyı kısa süre kesebilir.
 
 ## Dashboard
 
-**Genel bakış** ekranı Windows oturumunu, anlık işlemci/bellek kullanım yüzdelerini ve depolama durumunu ayrı kartlarda gösterir. **Windows hesap yetkisi**, oturum açan hesabın yerel Yöneticiler grubunda olup olmadığını gösterir; PC Manager’ı yönetici olarak açmak bu değeri değiştirmez. Yönetici grubundaki hesaplarda Windows yine UAC onayı isteyebilir. Windows oturumu güvenle doğrulanamazsa ekranda “Yetki doğrulanamadı” görülür. Uzak Masaüstü (RDP) göstergesi Windows ayarını ve yerel TCP dinleme durumunu gösterir; başka bir bilgisayarın gerçekten bağlanabildiğini veya kullanıcının oturum açma yetkisini doğrulamaz. IP alanı salt okunurdur. Disk göstergesi boş alanı/doluluğu gösterir, disk trafiğini ölçmez.
+**Genel bakış** ekranı Windows oturumunu, anlık işlemci/bellek kullanım yüzdelerini ve depolama durumunu ayrı kartlarda gösterir. **Windows hesap yetkisi**, oturum açan hesabın yerel Yöneticiler grubunda olup olmadığını gösterir; Müdür’ü yönetici olarak açmak bu değeri değiştirmez. Yönetici grubundaki hesaplarda Windows yine UAC onayı isteyebilir. Windows oturumu güvenle doğrulanamazsa ekranda “Yetki doğrulanamadı” görülür. Uzak Masaüstü (RDP) göstergesi Windows ayarını ve yerel TCP dinleme durumunu gösterir; başka bir bilgisayarın gerçekten bağlanabildiğini veya kullanıcının oturum açma yetkisini doğrulamaz. IP alanı salt okunurdur. Disk göstergesi boş alanı/doluluğu gösterir, disk trafiğini ölçmez.
 
 Herhangi bir güvenlik duvarı profili kapalıysa, uygulamanın üst kısmında uyarı görünür. Genel bakış her üç Windows güvenlik duvarı profilini ayrı gösterir. **Özel güvenlik duvarı** düğmesi yalnızca Özel ağı değiştirir. **Üç profili kapat…** seçeneği, yalnızca izole test ağı için ayrı onay ve Windows yönetici izni ister; Wi‑Fi etkinse çalışmaz. Profiller, program kapansa veya bilgisayar yeniden başlasa bile **Üç profili aç** düğmesine basılana ya da Windows’tan etkinleştirilene kadar kapalı kalabilir. Kurum ilkesi atlanmaz. Ağ paylaşımı için güvenlik duvarını kapatmayın; seçili adaptöre izin vermek daha dar kapsamlıdır.
 
@@ -256,7 +258,7 @@ IP ve port seçimi gerekmez. Program cihazı **127.0.0.1** üzerinde boş bir po
 
 Model türleri İngilizce gösterilir: **Network Analyzer**, **Spectrum Analyzer**, **Signal Generator**, **Waveform Generator**. Modeller, türlerine göre ortak bir SCPI komut kümesini simüle eder; birebir cihaz yazılımı değildir. [Resmî Keysight model referansı](https://helpfiles.keysight.com/kmsic/English/keysight_mcp_for_instrument_control/Content/supported-instruments.html)
 
-PC Manager penceresi kapanınca çalışan simülatörler açık kalır; Windows oturumu kapandığında dururlar. **Bağlantı testi ve mesajlar** altında *IDN? testi ve son mesajlar görülebilir. Gerçek cihaz veya RF çıkışı kontrol edilmez.
+Müdür penceresi kapanınca çalışan simülatörler açık kalır; Windows oturumu kapandığında dururlar. **Bağlantı testi ve mesajlar** altında *IDN? testi ve son mesajlar görülebilir. Gerçek cihaz veya RF çıkışı kontrol edilmez.
 
 ## Derleme
 

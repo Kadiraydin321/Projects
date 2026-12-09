@@ -76,7 +76,7 @@ namespace PCManager {
         internal static string SafeAlias(string value) {
             var clean=new string((value??"").Where(c=>!char.IsControl(c)&&!char.IsSurrogate(c)
                 &&CharUnicodeInfo.GetUnicodeCategory(c)!=UnicodeCategory.Format).Take(60).ToArray()).Trim();
-            return clean.Length==0?"PC Manager":clean;
+            return clean.Length==0?"Müdür":clean;
         }
         internal static string CheckedName(string name) {
             if(string.IsNullOrWhiteSpace(name)||name.Length>180||name=="."||name==".."

@@ -168,7 +168,7 @@ namespace PCManager {
         }
         static string ExePath(){
             var exe=Assembly.GetEntryAssembly()?.Location;
-            if(string.IsNullOrWhiteSpace(exe)||!File.Exists(exe))throw new IOException("PC Manager çalıştırılabilir dosyası bulunamadı.");
+            if(string.IsNullOrWhiteSpace(exe)||!File.Exists(exe))throw new IOException("Müdür çalıştırılabilir dosyası bulunamadı.");
             return exe;
         }
         static int LastPort(Scope scope,string host){

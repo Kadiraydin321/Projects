@@ -107,7 +107,7 @@ try {
     $final.Render($visual)
     $encoder=New-Object System.Windows.Media.Imaging.PngBitmapEncoder
     $encoder.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($final))
-    $dest=[IO.File]::Create((Join-Path $outDir 'PC-Manager-Olcum-Grafigi.png'))
+    $dest=[IO.File]::Create((Join-Path $outDir 'Mudur-Olcum-Grafigi.png'))
     try { $encoder.Save($dest) } finally { $dest.Dispose() }
 } finally {
     $screen.Close(); $app.Shutdown()

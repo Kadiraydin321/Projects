@@ -261,7 +261,7 @@ static class Program {
         LiveCableScpi.Verify("HTRA,NXN400,SN001,V1","Harogic","NXN-400");
         Fails<InvalidDataException>(()=>LiveCableScpi.Verify("HTRA,NXN60,SN002,V1","Harogic","NXN-400"),"reject wrong Harogic");
         Fails<InvalidDataException>(()=>LiveCableScpi.Verify("Keysight Technologies,N5222B,SN,V1","Keysight","N9020B"),"reject wrong Keysight");
-        Fails<InvalidDataException>(()=>LiveCableScpi.Verify("Keysight Technologies,N9020B,SIM0001,PCMANAGER-1.0","Keysight","N9020B"),"reject PC Manager simulator");
+        Fails<InvalidDataException>(()=>LiveCableScpi.Verify("Keysight Technologies,N9020B,SIM0001,PCMANAGER-1.0","Keysight","N9020B"),"reject Müdür simulator");
         var aId=LiveCableIdentity.Classify("HTRA,Hardware,SN567,V4","127.0.0.1",5025);
         Check(aId!=null&&!aId.Source&&aId.Model=="Hardware","HTRA board label accepted without inventing instrument model");
         var sId=LiveCableIdentity.Classify("Keysight Technologies,N5182B,MY123,V1","192.168.20.1",5025);

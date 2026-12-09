@@ -62,7 +62,7 @@ namespace PCManager {
             var brand=new StackPanel {Orientation=Orientation.Horizontal};
             brand.Children.Add(new Image{Source=Icon,Width=44,Height=44,Margin=new Thickness(0,0,11,0),VerticalAlignment=VerticalAlignment.Center});
             var brandWords=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
-            brandName=new TextBlock {Text="PC Manager",FontSize=19,FontWeight=FontWeights.Bold};
+            brandName=new TextBlock {Text="Müdür",FontSize=19,FontWeight=FontWeights.Bold};
             brandCaption=new TextBlock {Text="Ağ ve cihaz araçları",FontSize=11,Margin=new Thickness(0,2,0,0)};
             brandWords.Children.Add(brandName);brandWords.Children.Add(brandCaption);brand.Children.Add(brandWords);app.Children.Add(brand);
             appBar=new Border {Padding=new Thickness(15,8,15,8),Margin=new Thickness(0,0,0,10),Child=app};
@@ -97,7 +97,7 @@ namespace PCManager {
         }
         void SetSectionCopy(){
             var m=ActiveModule;
-            workTitle.Text=m?.Title??"PC Manager";
+            workTitle.Text=m?.Title??"Müdür";
             sectionIcon.Children.Clear();
             var icon=WorkspaceIcon(m?.Id,21);
             icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"PingAccent");

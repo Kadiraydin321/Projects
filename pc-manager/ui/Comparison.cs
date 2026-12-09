@@ -549,7 +549,7 @@ namespace PCManager {
                 if(match!=null){
                     bool allowed=!match.Confirm||MessageBox.Show(this,
                         "Beyond Compare bu konumda bulundu, ancak otomatik çalıştırma için doğrulanamadı:\n"+match.Path+
-                        "\n\nBu dosyaya güveniyorsan aç. Hayır dersen PC Manager karşılaştırmasına geçilir.",
+                        "\n\nBu dosyaya güveniyorsan aç. Hayır dersen Müdür karşılaştırmasına geçilir.",
                         "Beyond Compare",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
                     if(allowed){
                         BeyondCompare.Launch(match,left,right);
@@ -559,7 +559,7 @@ namespace PCManager {
                     reason="Beyond Compare açılmadı; dahili karşılaştırma açıldı.";
                 }
             }catch(OperationCanceledException){folderPairNotice.Text="Beyond Compare araması iptal edildi.";return;}
-            catch(Exception ex){fallbackFailed=true;reason="Beyond Compare açılamadı; PC Manager karşılaştırması kullanıldı. "+ex.Message;}
+            catch(Exception ex){fallbackFailed=true;reason="Beyond Compare açılamadı; Müdür karşılaştırması kullanıldı. "+ex.Message;}
             if(closing)return;
             fileA.Text=left;fileB.Text=right;
             cmpTabs.SelectedIndex=1;await CompareFiles();
@@ -568,7 +568,7 @@ namespace PCManager {
                 if(fallbackFailed)beyondFallbackNotice.Warn(reason);else beyondFallbackNotice.Text=reason;
             }
         }
-        // Keep ordinary differences, invalid input and canceled operations in PC Manager.
+        // Keep ordinary differences, invalid input and canceled operations in Müdür.
         internal static bool CanTryHexBeyond(Exception error)=>
             (error is IOException&&!(error is FileNotFoundException)&&!(error is DirectoryNotFoundException)&&!(error is PathTooLongException))||
             error is UnauthorizedAccessException;

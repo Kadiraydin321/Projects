@@ -164,7 +164,7 @@ namespace PCManager {
             switch(args.Length>0?args[0]:""){
                 case "eth-apply":case "eth-restore":case "eth-speed":EthernetPlatform.RunElevated(args);break;
                 case "usb-reset":case "usb-disable":case "usb-enable":PortsPlatform.RunElevated(args);break;
-                default:throw new ArgumentException("Bu yönetici işlemi PC Manager’da desteklenmiyor.");
+                default:throw new ArgumentException("Bu yönetici işlemi Müdür’de desteklenmiyor.");
             }
         }
         public void Dispose(){
@@ -183,7 +183,7 @@ namespace PCManager {
         void SetupAdminButton(){
             System.Windows.Automation.AutomationProperties.SetName(adminButton,"Yönetici izni iste");
             adminButton.ToolTip="Ethernet ve USB yönetim işlemleri için bu pencere kapanana kadar Windows onayı alır.";
-            System.Windows.Automation.AutomationProperties.SetHelpText(adminButton,"Windows yönetici onayı yalnızca bu PC Manager oturumu için.");
+            System.Windows.Automation.AutomationProperties.SetHelpText(adminButton,"Windows yönetici onayı yalnızca bu Müdür oturumu için.");
             var state=new StackPanel{Orientation=Orientation.Horizontal};
             var mark=new TextBlock{Text="✓",Margin=new Thickness(0,0,6,0),VerticalAlignment=VerticalAlignment.Center,
                 FontWeight=FontWeights.Bold};

@@ -70,7 +70,7 @@ try {
         Call RenderDashboardFirewall @($warning) | Out-Null
     }
     $screen.Content.Background = $screen.Background
-    Save-Visual $screen.Content 'PC-Manager-Cihaz-Izleme.png'
+    Save-Visual $screen.Content 'Mudur-Cihaz-Izleme.png'
 
     $templateType = $assembly.GetType('PCManager.Ipv4DeviceTemplate', $true)
     $template = [Activator]::CreateInstance($templateType)
@@ -86,7 +86,7 @@ try {
     $cells = Field 'templateCells'
     foreach ($cell in $cells.Values) { $cell.Text = '25' }
     $dialog.Content.Background = $dialog.Background
-    Save-Visual $dialog.Content 'PC-Manager-Cihaz-Ekle.png'
+    Save-Visual $dialog.Content 'Mudur-Cihaz-Ekle.png'
 } finally {
     if($dialog) { $dialog.Close() }
     $screen.Close()

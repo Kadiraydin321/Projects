@@ -234,7 +234,7 @@ namespace PCManager {
         void RenderLanPeers(LanShareService.Peer[] peers,LocalSendDiscovery.Peer[] phones) {
             lanDeviceCards.Children.Clear();
             foreach(var peer in phones)AddLanPeerCard(peer.Alias,peer.Address,"LocalSend",peer);
-            foreach(var peer in peers)AddLanPeerCard(peer.Name,peer.Address,"PC Manager",null);
+            foreach(var peer in peers)AddLanPeerCard(peer.Name,peer.Address,"Müdür",null);
         }
         void AddLanPeerCard(string alias,string address,string type,LocalSendDiscovery.Peer phone){
             var details=new StackPanel{Margin=new Thickness(4,1,4,1)};
@@ -297,8 +297,8 @@ namespace PCManager {
                 lanCopy.IsEnabled=lanReceiver!=null;lanCopy.Tag=lanReceiver==null?null:"lan-primary";
                 lanAlias.IsEnabled=!active;
                 string listen=(lanMobileReceiver!=null?"Alım açık · LocalSend’de görünür":
-                    active?"PC Manager alımı açık · LocalSend kapalı":"Alım başlatılamadı.")+
-                    (phoneError==null?"":"\nLocalSend: "+phoneError)+(nativeError==null?"":"\nPC Manager: "+nativeError);
+                    active?"Müdür alımı açık · LocalSend kapalı":"Alım başlatılamadı.")+
+                    (phoneError==null?"":"\nLocalSend: "+phoneError)+(nativeError==null?"":"\nMüdür: "+nativeError);
                 if(phoneError!=null||nativeError!=null)lanListenState.Warn(listen);
                 else lanListenState.Text=listen;
                 var addresses=lanReceiver?.Addresses??lanMobileReceiver?.Addresses;
@@ -353,7 +353,7 @@ namespace PCManager {
                     decision.TrySetResult(null);return;
                 }
                 bool ownerVisible=IsVisible&&WindowState!=WindowState.Minimized;
-                var prompt=new Window{Title="PC Manager · Dosya isteği",Width=495,SizeToContent=SizeToContent.Height,
+                var prompt=new Window{Title="Müdür · Dosya isteği",Width=495,SizeToContent=SizeToContent.Height,
                     ResizeMode=ResizeMode.NoResize,WindowStartupLocation=ownerVisible?WindowStartupLocation.CenterOwner:
                         WindowStartupLocation.CenterScreen,ShowInTaskbar=!ownerVisible,
                     Background=Background,Foreground=Foreground};

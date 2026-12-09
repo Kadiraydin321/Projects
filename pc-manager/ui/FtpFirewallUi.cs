@@ -46,7 +46,7 @@ namespace PCManager {
             ftpApply=Add(actions,"FTP izni ekle / güncelle…",async(s,e)=>await SetFtpFirewall(false));
             ftpClear=Add(actions,"FTP izinlerini kaldır…",async(s,e)=>await SetFtpFirewall(true));
             AdminHint(ftpApply,"Tüm kaydedilmiş geçerli IPv4’leri kullanır. Windows yönetici onayı gerekir.");
-            AdminHint(ftpClear,"Yalnızca PC Manager’ın FTP izinlerini kaldırır. Windows yönetici onayı gerekir.");
+            AdminHint(ftpClear,"Yalnızca Müdür’ün FTP izinlerini kaldırır. Windows yönetici onayı gerekir.");
             contents.Children.Add(actions);contents.Children.Add(ftpResult);
             ftpControlNotice.ClearOnEdit(ftpControl);ftpPassiveNotice.ClearOnEdit(ftpPassive);
             var view=new Expander{Header="FTP için güvenlik duvarı izni",Content=contents,Margin=new Thickness(0,4,0,7)};
@@ -88,10 +88,10 @@ namespace PCManager {
                     ftpPassiveNotice.FieldError(ftpPassive,"Sunucudaki pasif portu veya en fazla 1024 portluk aralığını yaz. Örnek: 50000-50100.");return;
                 }
             }
-            string scope=clear?"Yalnızca PC Manager’ın FTP kuralları kaldırılsın mı? Diğer izinler ve güvenlik duvarı değişmez.":
+            string scope=clear?"Yalnızca Müdür’ün FTP kuralları kaldırılsın mı? Diğer izinler ve güvenlik duvarı değişmez.":
                 ProfileLabel(profile)+" · "+(direction==Outbound?"Giden FTP":"Gelen FTP")+"\n"+
                 "TCP: "+ports+" · "+addresses.Length+" kayıtlı IPv4"+(skipped>0?" · "+skipped+" geçersiz kayıt atlandı":"")+".\n\n"+
-                "Önceki PC Manager FTP izinleri bu kuralla değiştirilir. Yalnızca güvendiğin cihazlar listede olmalı. "+
+                "Önceki Müdür FTP izinleri bu kuralla değiştirilir. Yalnızca güvendiğin cihazlar listede olmalı. "+
                 (profile==Public?"Ortak ağda da bu IP’lere izin verilmiş olur. ":"")+"Güvenlik duvarı ve diğer kurallar değiştirilmez.";
             if(MessageBox.Show(this,scope,"FTP izni",MessageBoxButton.YesNo,
                 profile==Public&&!clear?MessageBoxImage.Warning:MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
@@ -112,7 +112,7 @@ namespace PCManager {
                 if(closing)return;
                 switch(code){
                     case DeviceFirewall.Done:
-                        ftpResult.Success(clear?"PC Manager’ın FTP izinleri kaldırıldı.":
+                        ftpResult.Success(clear?"Müdür’ün FTP izinleri kaldırıldı.":
                             "FTP izni kaydedildi: "+ProfileLabel(profile)+" · "+addresses.Length+" IPv4 · TCP "+ports+".");
                         break;
                     case FtpFirewallPlatform.ProfileOff:
@@ -120,7 +120,7 @@ namespace PCManager {
                     case DeviceFirewall.Managed:
                         ftpResult.Error("Windows veya kurum ilkesi yerel kurala izin vermedi. Kurum cihazında BT’ye danış.");break;
                     case DeviceFirewall.Partial:
-                        ftpResult.Error("Önceki FTP kuralları tam olarak geri alınamadı. Windows Güvenlik Duvarı’nda PC Manager FTP kurallarını kontrol et.");break;
+                        ftpResult.Error("Önceki FTP kuralları tam olarak geri alınamadı. Windows Güvenlik Duvarı’nda Müdür FTP kurallarını kontrol et.");break;
                     case DeviceFirewall.Conflict:
                         ftpResult.Error("Aynı adlı kural çakışıyor veya elle değiştirilmiş. Var olan kurallar korunuyor.");break;
                     case DeviceFirewall.Busy:

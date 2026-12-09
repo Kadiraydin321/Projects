@@ -300,7 +300,7 @@ namespace PCManager {
                 if(!export.IsEnabled)return;
                 var picker=new Microsoft.Win32.SaveFileDialog{Title="Ölçüm grafiğini kaydet",
                     Filter="PNG görüntüsü (*.png)|*.png",DefaultExt=".png",AddExtension=true,OverwritePrompt=true,
-                    FileName=showPulse?"PC-Manager-Darbe-Olcumleri.png":showDelta?"PC-Manager-PA-Farki.png":"PC-Manager-PA-Grafigi.png"};
+                    FileName=showPulse?"Mudur-Darbe-Olcumleri.png":showDelta?"Mudur-PA-Farki.png":"Mudur-PA-Grafigi.png"};
                 try{if(picker.ShowDialog(Window.GetWindow(plots)??this)!=true)return;}
                 catch(SystemException){
                     exportNotice.Error("Dosya kaydetme penceresi açılamadı.");

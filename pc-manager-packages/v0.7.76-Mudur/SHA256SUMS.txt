@@ -1,0 +1,2 @@
+05839a79b5494653fa1380bdf2becf5f11b2a9d5aaf43929667a8915da807ee8  Mudur-v0.7.76-Portable-x64.zip
+449820d2176fdf9aeaabdad22db7fb6f315e4ab2a19271750009924fcd0c2cff  Mudur-v0.7.76-Portable-x86.zip

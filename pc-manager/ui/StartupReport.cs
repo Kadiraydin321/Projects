@@ -24,8 +24,8 @@ namespace PCManager {
         }
         internal static void Show(Exception error){
             var path=Record("startup",error);
-            MessageBox.Show("PC Manager başlatılamadı. Hata kodu: 0x"+error.HResult.ToString("X8")+
-                (path==null?"":"\nTanı dosyası: "+path),"PC Manager",MessageBoxButton.OK,MessageBoxImage.Error);
+            MessageBox.Show("Müdür başlatılamadı. Hata kodu: 0x"+error.HResult.ToString("X8")+
+                (path==null?"":"\nTanı dosyası: "+path),"Müdür",MessageBoxButton.OK,MessageBoxImage.Error);
         }
     }
 }

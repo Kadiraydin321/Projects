@@ -99,8 +99,8 @@ internal static class Program {
                         var name=new StringBuilder(256);
                         GetClassName(window,name,name.Capacity);
                         // Both the application and a fatal native MessageBox use
-                        // the title PC Manager. Require the real WPF window class.
-                        if(string.Equals(process.MainWindowTitle,"PC Manager",StringComparison.Ordinal)&&
+                        // the title Müdür. Require the real WPF window class.
+                        if(string.Equals(process.MainWindowTitle,"Müdür",StringComparison.Ordinal)&&
                             name.ToString().StartsWith("HwndWrapper[",StringComparison.Ordinal)&&process.Responding) {
                             ready=true;break;
                         }
@@ -108,7 +108,7 @@ internal static class Program {
                     Thread.Sleep(100);
                 }
                 if(!ready&&process.HasExited)throw new InvalidOperationException("Portable exited before a WPF window appeared: "+process.ExitCode);
-                Expect(ready,"No responsive PC Manager WPF window appeared within 25 seconds.");
+                Expect(ready,"No responsive Müdür WPF window appeared within 25 seconds.");
                 Console.WriteLine("PASS clean Portable startup ({0} ms)",clock.ElapsedMilliseconds);
                 Expect(process.CloseMainWindow()&&process.WaitForExit(7000),"Portable did not close normally.");
                 Expect(process.ExitCode==0,"Portable returned a nonzero exit code: "+process.ExitCode);
@@ -122,7 +122,7 @@ internal static class Program {
         var assembly=Assembly.LoadFrom(exe);
         var screenType=assembly.GetType("PCManager.Screen",true);
         var ctor=screenType.GetConstructor(Instance,null,new[]{typeof(bool)},null);
-        Expect(ctor!=null,"PC Manager window constructor was not found.");
+        Expect(ctor!=null,"Müdür window constructor was not found.");
         var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         app.DispatcherUnhandledException+=(sender,eventArgs)=>{
             dispatcherFailure=eventArgs.Exception;
@@ -722,7 +722,7 @@ internal static class Program {
                     sampleText("CableMeasurementStatus","5 nokta doğrulandı. · Örnek veri");
                     sampleText("CableResultSummary","En düşük kayıp: 1,18 dB @ 1000 MHz   |   En yüksek: 1,34 dB @ 1100 MHz\n"+
                         "En dar sinyal payı: 33,2 dB @ 1100 MHz   |   En büyük okuma yayılımı: 0,12 dB\nÖlçüm sonrası referans kontrolü yapılmadı.");
-                    sampleText("CableArchiveStatus",@"Otomatik kaydedildi: C:\PC Manager\Kablo Kayıpları\Kablo Kaybı - 2026-12-09 17-30-10-001.xml");
+                    sampleText("CableArchiveStatus",@"Otomatik kaydedildi: C:\Müdür\Kablo Kayıpları\Kablo Kaybı - 2026-12-09 17-30-10-001.xml");
                     begin.Content="Kabloyu yeniden ölç";begin.IsEnabled=true;
                     foreach(var action in Visuals(output).OfType<Button>().ToArray())action.IsEnabled=true;
                     Expect(Visuals(output).OfType<Button>().Any(v=>Equals(v.Content,"Kayıt klasörünü aç")&&v.IsEnabled),

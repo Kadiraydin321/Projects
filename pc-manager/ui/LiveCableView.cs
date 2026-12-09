@@ -169,8 +169,8 @@ namespace PCManager {
             }
             void NotifyCable(string title,string message){
                 try{
-                    if(tray==null)tray=new System.Windows.Forms.NotifyIcon{Icon=System.Drawing.SystemIcons.Information,Text="PC Manager · Kablo kaybı",Visible=true};
-                    tray.ShowBalloonTip(4500,"PC Manager · "+title,message,System.Windows.Forms.ToolTipIcon.Info);
+                    if(tray==null)tray=new System.Windows.Forms.NotifyIcon{Icon=System.Drawing.SystemIcons.Information,Text="Müdür · Kablo kaybı",Visible=true};
+                    tray.ShowBalloonTip(4500,"Müdür · "+title,message,System.Windows.Forms.ToolTipIcon.Info);
                 }catch(System.ComponentModel.Win32Exception){}
             }
             var guide=Note("");

@@ -38,7 +38,7 @@ namespace PCManager {
         readonly DockPanel root=new DockPanel {Margin=new Thickness(15)};
         bool closing=false;
         public Screen(bool openUpdate=false){
-            Title="PC Manager"; Icon=Brand.Icon(); Width=1110; Height=720; MinWidth=750; MinHeight=540;
+            Title="Müdür"; Icon=Brand.Icon(); Width=1110; Height=720; MinWidth=750; MinHeight=540;
             dataFolder=File.Exists(Path.Combine(folder,".pcmanager-installed"))
                 ?Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,Environment.SpecialFolderOption.Create),"PC Manager")
                 :folder;

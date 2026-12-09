@@ -1,4 +1,4 @@
-name: PC Manager backup Windows check
+name: Müdür backup Windows check
 on:
   push:
     branches: [pc-manager-backup]
@@ -12,6 +12,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   test:
+    # Routine backup pushes must not enqueue a Windows runner.
+    if: contains(github.event.head_commit.message, '[windows-check]')
     runs-on: windows-2022
     timeout-minutes: 12
     defaults:
@@ -33,29 +35,29 @@ jobs:
             Write-Warning 'NSIS is not installed on this runner; skipped the installer build.'
           }
       - name: Check clean startup, menus and synthetic Excel in native WPF
-        run: ./tests/WindowsWorkspaceSmoke/Run.ps1 -Executable ./portable/PCManager.exe -Screenshot ./PC-Manager-Olcum-Ornegi.png
+        run: ./tests/WindowsWorkspaceSmoke/Run.ps1 -Executable ./portable/PCManager.exe -Screenshot ./Mudur-Olcum-Ornegi.png
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: PC-Manager-076-PRN-Ekranlar
+          name: Mudur-Ekranlar
           path: pc-manager/all-screen-preview/*.png
           if-no-files-found: warn
           retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: PC-Manager-Windows-Sentetik-Ornek
-          path: pc-manager/PC-Manager-Olcum-Ornegi.png
+          name: Mudur-Windows-Sentetik-Ornek
+          path: pc-manager/Mudur-Olcum-Ornegi.png
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: PC-Manager-Kablo-Kaybi-Ekranlari
+          name: Mudur-Kablo-Kaybi-Ekranlari
           path: pc-manager/cable-preview/*.png
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: PC-Manager-Cihaz-Duzenleme
+          name: Mudur-Cihaz-Duzenleme
           path: pc-manager/device-preview/*.png
           if-no-files-found: error
           retention-days: 7

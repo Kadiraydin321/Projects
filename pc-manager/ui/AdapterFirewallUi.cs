@@ -20,7 +20,7 @@ namespace PCManager {
             adapterFirewallApply=Add(actions,"Bu adaptöre cihaz izni ver…",async(s,e)=>await SetAdapterFirewall(false));
             adapterFirewallClear=Add(actions,"Adaptör izinlerini kaldır…",async(s,e)=>await SetAdapterFirewall(true));
             AdminHint(adapterFirewallApply,"Cihaz İzleme’deki tüm geçerli IPv4’leri kullanır. Windows yönetici onayı gerekir.");
-            AdminHint(adapterFirewallClear,"Sadece PC Manager’ın adaptöre özel kurallarını kaldırır. Yönetici onayı gerekir.");
+            AdminHint(adapterFirewallClear,"Sadece Müdür’ün adaptöre özel kurallarını kaldırır. Yönetici onayı gerekir.");
             content.Children.Add(actions);content.Children.Add(adapterFirewallStatus);
             RefreshAdapterFirewall();
             return new Expander{Header="Adaptöre özel güvenlik duvarı izni",Content=content,Margin=new Thickness(0,6,0,5)};
@@ -42,7 +42,7 @@ namespace PCManager {
                 return;
             }
             string prompt=clear?
-                "PC Manager’ın oluşturduğu adaptöre özel cihaz izinleri kaldırılsın mı? FTP kuralları ve diğer güvenlik duvarı ayarları korunur.":
+                "Müdür’ün oluşturduğu adaptöre özel cihaz izinleri kaldırılsın mı? FTP kuralları ve diğer güvenlik duvarı ayarları korunur.":
                 "Adaptör: "+adapter.Name+"\nListeden "+addresses.Length+" geçerli uzak IPv4"+(skipped>0?" ("+skipped+" geçersiz kayıt atlandı)":"")+".\n\n"+
                 "Bu IP’lere yalnızca seçili adaptörde tüm ağ profillerinde, her iki yönde ve tüm portlarda izin verilir. "+
                 "Yalnızca güvendiğin cihazları ekle. Varsa önceki adaptör izinlerinin yerini alır; Wi‑Fi, diğer adaptörler ve güvenlik duvarı durumu değiştirilmez.";
@@ -75,9 +75,9 @@ namespace PCManager {
                     case DeviceFirewall.NoAdmin:
                         adapterFirewallStatus.Error("Bu işlem Windows yönetici izni gerektirir.");break;
                     case DeviceFirewall.Conflict:
-                        adapterFirewallStatus.Error("PC Manager’ın kural adı çakışıyor veya kural elle değiştirilmiş. Var olan ayarlar korunuyor.");break;
+                        adapterFirewallStatus.Error("Müdür’ün kural adı çakışıyor veya kural elle değiştirilmiş. Var olan ayarlar korunuyor.");break;
                     case DeviceFirewall.Partial:
-                        adapterFirewallStatus.Error("İşlem kısmen tamamlandı. Windows Güvenlik Duvarı’nda PC Manager’ın Ethernet cihaz izinlerini kontrol et.");break;
+                        adapterFirewallStatus.Error("İşlem kısmen tamamlandı. Windows Güvenlik Duvarı’nda Müdür’ün Ethernet cihaz izinlerini kontrol et.");break;
                     case DeviceFirewall.Busy:
                         adapterFirewallStatus.Warn("Başka bir adaptör izin işlemi sürüyor. Tamamlanınca yeniden dene.");break;
                     default:

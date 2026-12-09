@@ -120,7 +120,7 @@ namespace PCManager {
                 dynamic rule=Open("HNetCfg.FwRule");
                 try{
                     rule.Name=Name(slot);rule.Grouping=Group;
-                    rule.Description="PC Manager FTP exception: one profile, TCP service ports, listed remote IPv4 hosts only.";
+                    rule.Description="Müdür FTP exception: one profile, TCP service ports, listed remote IPv4 hosts only.";
                     rule.Profiles=next.Profile;rule.Direction=next.Direction;rule.Action=1;rule.Protocol=Tcp;
                     if(next.Direction==Inbound){rule.LocalPorts=next.Ports;rule.EdgeTraversal=false;}
                     else rule.RemotePorts=next.Ports;

@@ -55,7 +55,7 @@ namespace PCManager {
         internal static string Bytes(ulong number)=>(number/(1024d*1024*1024)).ToString("0.##",Turkish)+" GiB";
         internal static string Text(IEnumerable<InventoryRow> items,DateTimeOffset capturedAt){
             var report=new StringBuilder();
-            report.AppendLine("PC Manager · Sistem envanteri");
+            report.AppendLine("Müdür · Sistem envanteri");
             report.AppendLine("Ölçüm: "+capturedAt.ToString("yyyy-MM-dd HH:mm:ss zzz",CultureInfo.InvariantCulture));
             report.AppendLine();
             foreach(var section in items.GroupBy(i=>i.Category)){

@@ -69,6 +69,6 @@ namespace PCManager {
         }
     }
     internal sealed class NoUpdateReleaseException : Exception {
-        internal NoUpdateReleaseException():base("GitHub’da henüz PC Manager sürümü yayımlanmamış."){}
+        internal NoUpdateReleaseException():base("GitHub’da henüz Müdür sürümü yayımlanmamış."){}
     }
 }

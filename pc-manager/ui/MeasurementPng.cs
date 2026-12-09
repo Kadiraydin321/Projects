@@ -47,7 +47,7 @@ namespace PCManager {
                 if(failure!=null)done.TrySetException(failure);
                 else if(canceled)done.TrySetCanceled();
                 else done.TrySetResult(true);
-            }){IsBackground=true,Name="PC Manager PNG",Priority=ThreadPriority.BelowNormal};
+            }){IsBackground=true,Name="Müdür PNG",Priority=ThreadPriority.BelowNormal};
             thread.SetApartmentState(ApartmentState.STA);thread.Start();
             return done.Task;
         }

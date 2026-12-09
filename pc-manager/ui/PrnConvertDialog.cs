@@ -37,7 +37,7 @@ namespace PCManager {
         internal PrnConvertDialog(Window owner,bool plotMode,string input){
             if(owner==null)throw new ArgumentNullException(nameof(owner));
             this.plotMode=plotMode;
-            Owner=owner;Title=plotMode?"PC Manager · PRN grafiği":"PC Manager · PRN → S2P";Icon=owner.Icon;
+            Owner=owner;Title=plotMode?"Müdür · PRN grafiği":"Müdür · PRN → S2P";Icon=owner.Icon;
             if(plotMode)save.Content="Grafiği çiz";
             Width=656;MinWidth=465;MaxHeight=Math.Max(400,SystemParameters.WorkArea.Height-40);
             SizeToContent=SizeToContent.Height;WindowStartupLocation=WindowStartupLocation.CenterOwner;

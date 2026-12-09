@@ -1,4 +1,4 @@
-name: PC Manager measurement preview
+name: Müdür measurement preview
 on:
   push:
     branches: [PC-Manager]
@@ -23,7 +23,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Preview failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: PC-Manager-Olcum-Grafigi
-          path: pc-manager/preview/PC-Manager-Olcum-Grafigi.png
+          name: Mudur-Olcum-Grafigi
+          path: pc-manager/preview/Mudur-Olcum-Grafigi.png
           if-no-files-found: error
           retention-days: 7

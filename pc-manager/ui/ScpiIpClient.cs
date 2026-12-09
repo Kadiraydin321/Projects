@@ -72,7 +72,7 @@ namespace PCManager {
                     !parts[2].Trim().Equals("SIM0000001",StringComparison.OrdinalIgnoreCase)||
                     !parts[3].Trim().Equals("PCMANAGER-1.0",StringComparison.OrdinalIgnoreCase)||
                     !ScpiPlatform.Models.Any(m=>m.Id.Equals(model,StringComparison.OrdinalIgnoreCase)))
-                    throw new InvalidDataException("TCP "+port+" yanıt verdi ama PC Manager simülatörü doğrulanamadı.");
+                    throw new InvalidDataException("TCP "+port+" yanıt verdi ama Müdür simülatörü doğrulanamadı.");
                 if(expectedModel!=null&&!model.Equals(expectedModel,StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Seçilen cihaz yerine "+model+" yanıt verdi. Listeyi yenile.");
                 connection.Identity=id;connection.Model=model;return connection;

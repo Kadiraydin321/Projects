@@ -220,7 +220,7 @@ namespace PCManager {
             string confirmation=restore?"Bu adaptörün önceki IPv4 ayarı geri yüklensin mi?":"Bu adaptörün IPv4 ayarları uygulansın mı?";
             string warning=!restore&&ethMode.SelectedIndex==1&&adapter.Snapshot.Addresses.Length>1?
                 "\nTekli mod, kayıtlı diğer IPv4 adreslerini kaldırır.":"";
-            if(MessageBox.Show(this,confirmation+warning+"\nAğ bağlantısı kısa süreli kesilebilir.","PC Manager",MessageBoxButton.YesNo,MessageBoxImage.Warning,
+            if(MessageBox.Show(this,confirmation+warning+"\nAğ bağlantısı kısa süreli kesilebilir.","Müdür",MessageBoxButton.YesNo,MessageBoxImage.Warning,
                 MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             await RunEthernetChange(adapter,args,ethApplyNotice,restore?"Önceki kayıtlı IPv4 ayarları geri yüklendi ve doğrulandı.":"IPv4 ayarları kalıcı olarak kaydedildi ve doğrulandı.");
         }
@@ -228,7 +228,7 @@ namespace PCManager {
             var adapter=SelectedEthernet;
             if(ethV5Busy||adapter==null||!(ethV5Speed.SelectedItem is SpeedSetting speed)||!ethV5SpeedApply.IsEnabled)return;
             if(MessageBox.Show(this,adapter.Name+" için «"+speed.Label+"» ayarı uygulansın mı?\nEtkin adaptör yeniden başlatılır; bağlantı kesilebilir.",
-                "PC Manager",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                "Müdür",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             await RunEthernetChange(adapter,new[]{"eth-speed",adapter.Id.ToString("D"),speed.Key},ethSpeedNotice,
                 adapter.Enabled==true?"Sürücü hız ayarı uygulandı.":"Hız ayarı kaydedildi; adaptör etkinleştirildiğinde uygulanır.");
         }

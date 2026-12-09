@@ -38,7 +38,7 @@ namespace PCManager {
         }
         internal static Version ThreeParts(Version v)=>new Version(v.Major,v.Minor,Math.Max(0,v.Build));
 
-        // Choose the highest stable PC Manager version, not the newest release of
+        // Choose the highest stable Müdür version, not the newest release of
         // some other project in the same repository.
         internal static UpdateRelease Latest(IEnumerable<UpdateRelease> releases){
             return releases.Where(x=>x!=null&&!x.draft&&!x.prerelease)
@@ -53,7 +53,7 @@ namespace PCManager {
         internal static UpdatePackage Package(UpdateRelease release,bool installed,bool os64){
             var version=StableVersion(release?.tag_name);
             if(version==null||release.draft||release.prerelease)
-                throw new InvalidOperationException("GitHub sürümü kararlı PC Manager etiketi taşımıyor.");
+                throw new InvalidOperationException("GitHub sürüm etiketi Müdür ile uyumlu değil.");
             string stem="PC-Manager-v"+version.ToString(3)+(installed?"-Setup-":"-Portable-");
             string ext=installed?".exe":".zip";
             string asset=stem+"x86-x64"+ext;

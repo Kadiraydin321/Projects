@@ -60,7 +60,7 @@ namespace PCManager {
         // Shared with the Windows preview harness; the production dialog is unchanged.
         Window MakeDeviceComposerWindow(){
             var screenHeight=SystemParameters.WorkArea.Height;
-            var view=new Window{Owner=this,Title=deviceBeingEdited==null?"PC Manager · Cihaz ekle":"PC Manager · Cihazı düzenle",Icon=Icon,
+            var view=new Window{Owner=this,Title=deviceBeingEdited==null?"Müdür · Cihaz ekle":"Müdür · Cihazı düzenle",Icon=Icon,
                 Width=630,MinWidth=480,SizeToContent=SizeToContent.Height,MaxHeight=Math.Max(370,screenHeight-36),
                 WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,
                 Background=SystemParameters.HighContrast?SystemColors.WindowBrush:Surface,

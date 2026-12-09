@@ -171,7 +171,7 @@ namespace PCManager {
         }
         async Task ImportDevicePackage(){
             if(deviceFileBusy)return;
-            var picker=new Microsoft.Win32.OpenFileDialog{Title="PC Manager cihaz paketini aç",Filter="PC Manager cihaz paketi (*.json)|*.json",CheckFileExists=true};
+            var picker=new Microsoft.Win32.OpenFileDialog{Title="Müdür cihaz paketini aç",Filter="Müdür cihaz paketi (*.json)|*.json",CheckFileExists=true};
             if(picker.ShowDialog(this)!=true)return;
             DeviceFileBusy(true);packageNotice.Text="Paket okunuyor…";
             try {
@@ -201,7 +201,7 @@ namespace PCManager {
         async Task ExportDevicePackage(){
             if(deviceFileBusy)return;
             var picker=new Microsoft.Win32.SaveFileDialog{Title="Cihaz listesini ve IPv4 şablonlarını kaydet",
-                Filter="PC Manager cihaz paketi (*.json)|*.json",FileName="PC-Manager-cihaz-paketi.json",DefaultExt=".json",AddExtension=true,OverwritePrompt=true};
+                Filter="Müdür cihaz paketi (*.json)|*.json",FileName="Mudur-cihaz-paketi.json",DefaultExt=".json",AddExtension=true,OverwritePrompt=true};
             if(picker.ShowDialog(this)!=true)return;
             var rows=cfg.Devices.Select(d=>new Device{Name=d.Name,Address=d.Address,Mac=d.Mac}).ToList();
             var patterns=cfg.DeviceTemplates.Select(t=>new Ipv4DeviceTemplate{Name=t.Name,Pattern=t.Pattern}).ToList();

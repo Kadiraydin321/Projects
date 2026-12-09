@@ -43,8 +43,8 @@ namespace PCManager {
                 text="Kurulu .NET Framework sürümü doğrulanamadı. Windows ayarlarını veya kurum BT yöneticini kontrol et.";
             else if(OlderWindows10(Environment.OSVersion.Version))
                 text="Bu eski Windows 10 sürümü .NET Framework 4.7.2’yi desteklemiyor. Önce Windows’u güncelle veya daha yeni bir bilgisayar kullan.";
-            else text="PC Manager için .NET Framework 4.7.2 veya daha yenisi gerekli. Microsoft’un çevrimdışı çalışma zamanı paketini kurup uygulamayı yeniden aç.\r\n\r\n"+Downloads;
-            Message(IntPtr.Zero,text,"PC Manager · Uyumluluk",0x30u);
+            else text="Müdür için .NET Framework 4.7.2 veya daha yenisi gerekli. Microsoft’un çevrimdışı çalışma zamanı paketini kurup uygulamayı yeniden aç.\r\n\r\n"+Downloads;
+            Message(IntPtr.Zero,text,"Müdür · Uyumluluk",0x30u);
         }
     }
 }

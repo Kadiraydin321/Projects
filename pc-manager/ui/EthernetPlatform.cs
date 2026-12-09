@@ -250,7 +250,7 @@ namespace PCManager {
             }
             if(restoring) {
                 try{WriteBackup(row.Id,before);}
-                catch(Exception){System.Windows.MessageBox.Show("Önceki ayar geri yüklendi, ancak yeni geri alma yedeği yazılamadı.","PC Manager");}
+                catch(Exception){System.Windows.MessageBox.Show("Önceki ayar geri yüklendi, ancak yeni geri alma yedeği yazılamadı.","Müdür");}
             }
         }
         sealed class AdapterIdentity {

@@ -45,7 +45,7 @@ namespace PCManager {
                 return;
             }
             int withMac=cfg.Devices.Count(d=>!string.IsNullOrWhiteSpace(d.Mac));
-            string prompt=clear?"PC Manager’ın Cihaz İzleme için oluşturduğu izinler kaldırılsın mı? Diğer kurallar ve güvenlik duvarının açık/kapalı durumu değişmez.":
+            string prompt=clear?"Müdür’ün Cihaz İzleme için oluşturduğu izinler kaldırılsın mı? Diğer kurallar ve güvenlik duvarının açık/kapalı durumu değişmez.":
                 addresses.Length+" farklı IPv4 için yalnızca Özel ağda izin verilsin mi? Arama ve işaretlemeler dikkate alınmaz.\n\n"+
                 "Bu bilgisayardan listelenen cihazlara giden bağlantılara ve bu cihazlardan gelen ping isteklerine izin verilir. Gelen uygulama portları açılmaz. "+
                 "Önceki Cihaz İzleme kural listesi bununla değiştirilir. Yalnızca güvendiğin cihazlara izin ver.\n\n"+
@@ -80,7 +80,7 @@ namespace PCManager {
                     case DeviceFirewall.Managed:
                         deviceFirewallMessage.Error("Değişiklik yapılamadı. Windows izinleri veya kurumun güvenlik duvarı ilkesi engelliyor.");break;
                     case DeviceFirewall.Partial:
-                        deviceFirewallMessage.Error("İşlem tamamlanmadı ve önceki durum doğrulanamadı. Windows Güvenlik Duvarı’ndaki PC Manager Cihaz İzleme kurallarını kontrol et.");break;
+                        deviceFirewallMessage.Error("İşlem tamamlanmadı ve önceki durum doğrulanamadı. Windows Güvenlik Duvarı’ndaki Müdür Cihaz İzleme kurallarını kontrol et.");break;
                     case DeviceFirewall.Conflict:
                         deviceFirewallMessage.Error("Aynı adlı bir kural değiştirilmiş veya başka bir kurala ait. Güvenlik duvarını kontrol et.");break;
                     case DeviceFirewall.Busy:

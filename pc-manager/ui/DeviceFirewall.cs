@@ -121,7 +121,7 @@ namespace PCManager {
                 dynamic rule=Create("HNetCfg.FwRule");
                 try{
                     rule.Name=Name(direction,slot);
-                    rule.Description="Managed from PC Manager Device Monitor. Private profile; individual IPv4 hosts only.";
+                    rule.Description="Managed from Müdür Device Monitor. Private profile; individual IPv4 hosts only.";
                     rule.Grouping=Group;
                     rule.Profiles=Private;
                     rule.Direction=direction;

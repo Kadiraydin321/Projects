@@ -13,7 +13,7 @@ namespace PCManager {
         internal UpdateTransfer(HttpMessageHandler handler=null){
             client=new HttpClient(handler??new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,
                 AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate});
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("PC-Manager-Windows");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Mudur-Windows");
             client.Timeout=TimeSpan.FromSeconds(20);
         }
         internal async Task<string> ReleasePage(int page,CancellationToken token){

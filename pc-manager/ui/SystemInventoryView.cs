@@ -102,7 +102,7 @@ namespace PCManager {
                 try{
                     var dialog=new Microsoft.Win32.SaveFileDialog{Title="Sistem envanterini kaydet",
                         Filter="Metin dosyası (*.txt)|*.txt",DefaultExt=".txt",AddExtension=true,
-                        OverwritePrompt=true,FileName="PC-Manager-Sistem-Envanteri.txt"};
+                        OverwritePrompt=true,FileName="Mudur-Sistem-Envanteri.txt"};
                     if(dialog.ShowDialog(this)!=true)return;
                     save.ToolTip="Arama filtresinden bağımsız olarak güncel envanterin tamamını kaydeder. Paylaşmadan önce raporu gözden geçir.";
             save.IsEnabled=false;reload.IsEnabled=false;busy=true;

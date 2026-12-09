@@ -28,7 +28,7 @@ static class Program {
         var preview=Release("pc-manager-v0.8.0");preview.prerelease=true;
         var draft=Release("pc-manager-v0.9.0");draft.draft=true;
         var releases=new[]{Release("v9.9.9"),preview,draft,Release("pc-manager-v0.07.13"),stable,Release("pc-manager-v0.7.9")};
-        Check(UpdateCatalog.Latest(releases)==stable,"only highest stable PC Manager tag selected, numerically");
+        Check(UpdateCatalog.Latest(releases)==stable,"only highest stable Müdür tag selected, numerically");
         Check(UpdateCatalog.IsCurrent(new Version(0,7,11),new Version(0,7,11,0))&&
               UpdateCatalog.IsCurrent(new Version(0,7,9),new Version(0,7,11,0)), "same version and downgrade ignored");
 

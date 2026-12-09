@@ -12,7 +12,7 @@ namespace PCManager {
     sealed partial class Screen {
         void OpenUpdater(){
             if(closing)return;
-            var view=new Window{Owner=this,Title="PC Manager güncellemesi",Icon=Icon,Width=520,MinWidth=420,
+            var view=new Window{Owner=this,Title="Müdür güncellemesi",Icon=Icon,Width=520,MinWidth=420,
                 SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,
                 WindowStartupLocation=WindowStartupLocation.CenterOwner,
                 Background=SystemParameters.HighContrast?SystemColors.WindowBrush:Surface,
@@ -47,10 +47,10 @@ namespace PCManager {
                     var result=await UpdatePlatform.Check(scope.Token);
                     if(ended)return;
                     package=result;
-                    if(result==null)feedback.Success("PC Manager güncel.");
+                    if(result==null)feedback.Success("Müdür güncel.");
                     else{
                         feedback.Success("Yeni sürüm hazır: v"+result.Version.ToString(3));
-                        detail.Text="Paket doğrulanmadan açılmaz. PC Manager güncellemeleri kendiliğinden kurmaz.";
+                        detail.Text="Paket doğrulanmadan açılmaz. Müdür güncellemeleri kendiliğinden kurmaz.";
                         detail.Visibility=Visibility.Visible;
                     }
                 }catch(NoUpdateReleaseException e){if(!ended)feedback.Text=e.Message;}
@@ -68,7 +68,7 @@ namespace PCManager {
                     if(ended)return;
                     path=file;feedback.Success("v"+package.Version.ToString(3)+" indirildi ve SHA-256 ile doğrulandı.");
                     detail.Text=UpdatePlatform.Installed
-                        ?"“Kurulumu aç” dediğinde PC Manager kapanır. Windows kurulum için yönetici onayı isteyebilir."
+                        ?"“Kurulumu aç” dediğinde Müdür kapanır. Windows kurulum için yönetici onayı isteyebilir."
                         :"ZIP’i yeni bir klasöre çıkar. Ayarlarını taşımak istersen eski uygulamanın yanındaki ayarlar.json dosyasını yeni portable klasörüne kopyala.";
                     detail.Visibility=Visibility.Visible;
                 }catch(Exception e){if(!ended)feedback.Error(e is OperationCanceledException?
@@ -78,10 +78,10 @@ namespace PCManager {
             void Install(){
                 if(path==null||package==null||pending!=null||ended)return;
                 if(UpdatePlatform.OtherInstancesRunning()){
-                    feedback.Warn("Başka bir PC Manager penceresi veya Keysight simülatörü çalışıyor. Diğer pencereleri kapat, çalışan simülatörleri durdur ve yeniden dene.");
+                    feedback.Warn("Başka bir Müdür penceresi veya Keysight simülatörü çalışıyor. Diğer pencereleri kapat, çalışan simülatörleri durdur ve yeniden dene.");
                     return;
                 }
-                if(MessageBox.Show(view,"Kurulum penceresi açıldığında PC Manager kapanacak. Güncelleme ayarlarını silmez. Windows yayıncı ve yönetici izni bilgilerini gösterebilir; onay vermeden önce kontrol et.",
+                if(MessageBox.Show(view,"Kurulum penceresi açıldığında Müdür kapanacak. Güncelleme ayarlarını silmez. Windows yayıncı ve yönetici izni bilgilerini gösterebilir; onay vermeden önce kontrol et.",
                     "Kurulumu aç",MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
                 try{UpdatePlatform.LaunchSetup(path,package);setupStarted=true;view.Close();}
                 catch(Win32Exception e) when(e.NativeErrorCode==1223){feedback.Text="Windows onayı iptal edildi. Kurulum açılmadı.";}

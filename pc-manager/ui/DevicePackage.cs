@@ -148,7 +148,7 @@ namespace PCManager {
                 ||!fields.TryGetValue("version",out var version)||!Type(version,"number")||version.InnerText!="1"
                 ||!fields.TryGetValue("devices",out var devices)||!Type(devices,"array")
                 ||fields.TryGetValue("templates",out var templates)&&!Type(templates,"array"))
-                throw new InvalidDataException("Geçersiz PC Manager cihaz paketi (şema v1 bekleniyor).");
+                throw new InvalidDataException("Geçersiz Müdür cihaz paketi (şema v1 bekleniyor).");
             var data=new Import();int counter=0;
             foreach(var child in Children(devices)){
                 if(++counter>MaxDevices)throw new InvalidDataException("Paket en fazla "+MaxDevices+" cihaz içerebilir.");

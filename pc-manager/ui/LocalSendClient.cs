@@ -42,7 +42,7 @@ namespace PCManager {
         }
         internal static Dictionary<string,object> Info(string alias,int port,X509Certificate2 cert) =>
             new Dictionary<string,object>{
-                ["alias"]=LanShareProtocol.SafeAlias(alias),["version"]="2.2",["deviceModel"]="PC Manager / Windows",
+                ["alias"]=LanShareProtocol.SafeAlias(alias),["version"]="2.2",["deviceModel"]="Müdür / Windows",
                 ["deviceType"]="desktop",["fingerprint"]=Fingerprint(cert),["port"]=port,["protocol"]="https",["download"]=false
             };
         internal static JavaScriptSerializer Json()=>new JavaScriptSerializer{MaxJsonLength=65536,RecursionLimit=12};

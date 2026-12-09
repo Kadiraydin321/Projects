@@ -1,4 +1,4 @@
-Unicode true
+﻿Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"
@@ -14,7 +14,7 @@ Unicode true
   !define SETUP_OUT "PC-Manager-Setup-x86-x64.exe"
 !endif
 
-!define PRODUCT "PC Manager"
+!define PRODUCT "Müdür"
 !define ARP_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PC Manager"
 !define NET_KEY "SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full"
 
@@ -26,20 +26,20 @@ SetCompressor /SOLID lzma
 SetOverwrite on
 ShowInstDetails show
 ShowUninstDetails show
-BrandingText "PC Manager ${VERSION}"
+BrandingText "Müdür ${VERSION}"
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "PC Manager"
-VIAddVersionKey "FileDescription" "PC Manager Windows x86/x64 kurulumu"
+VIAddVersionKey "ProductName" "Müdür"
+VIAddVersionKey "FileDescription" "Müdür Windows x86/x64 kurulumu"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}.0"
-VIAddVersionKey "LegalCopyright" "PC Manager"
+VIAddVersionKey "LegalCopyright" "Müdür"
 
 !define MUI_ICON "..\ui\Assets\PCManager.ico"
 !define MUI_UNICON "..\ui\Assets\PCManager.ico"
 !define MUI_ABORTWARNING
 !define MUI_UNABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "PC Manager kurulumu"
-!define MUI_WELCOMEPAGE_TEXT "PC Manager 32 ve 64 bit Windows için Program Files klasörüne kurulacak. Var olan ayarlar ve ağ yedekleri silinmez."
+!define MUI_WELCOMEPAGE_TITLE "Müdür kurulumu"
+!define MUI_WELCOMEPAGE_TEXT "Müdür 32 ve 64 bit Windows için Program Files klasörüne kurulacak. Var olan ayarlar ve ağ yedekleri silinmez."
 !define MUI_COMPONENTSPAGE_TEXT_TOP "Masaüstü kısayolunu istersen ekleyebilirsin. Başlat menüsü kısayolu her zaman oluşturulur."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
@@ -66,8 +66,8 @@ VIAddVersionKey "LegalCopyright" "PC Manager"
 !macroend
 
 !macro CheckExecutables
-  !insertmacro CheckUnlocked "$INSTDIR\PCManager.exe" "PC Manager kullanılıyor veya yazılamıyor. Keysight sunucusunu durdur, uygulamayı kapat ve tekrar dene."
-  !insertmacro CheckUnlocked "$INSTDIR\pc-manager-backend.exe" "Arka uç dosyası kullanılıyor veya yazılamıyor. Keysight sekmesinden sunucuyu durdur, PC Manager'ı kapat ve tekrar dene."
+  !insertmacro CheckUnlocked "$INSTDIR\PCManager.exe" "Müdür kullanılıyor veya yazılamıyor. Keysight sunucusunu durdur, uygulamayı kapat ve tekrar dene."
+  !insertmacro CheckUnlocked "$INSTDIR\pc-manager-backend.exe" "Arka uç dosyası kullanılıyor veya yazılamıyor. Keysight sekmesinden sunucuyu durdur, Müdür'ü kapat ve tekrar dene."
 !macroend
 
 ; Use only the native Program Files location and registry view on both OS types.
@@ -114,7 +114,7 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-Section "PC Manager ve Başlat menüsü kısayolu" Main
+Section "Müdür ve Başlat menüsü kısayolu" Main
   SectionIn RO
   !insertmacro CheckExecutables
   ClearErrors
@@ -130,11 +130,11 @@ Section "PC Manager ve Başlat menüsü kısayolu" Main
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors install_error
-  CreateShortCut "$SMPROGRAMS\PC Manager.lnk" "$INSTDIR\PCManager.exe" "" "$INSTDIR\PCManager.exe" 0
+  CreateShortCut "$SMPROGRAMS\Müdür.lnk" "$INSTDIR\PCManager.exe" "" "$INSTDIR\PCManager.exe" 0
   IfErrors install_error
-  WriteRegStr HKLM "${ARP_KEY}" "DisplayName" "PC Manager"
+  WriteRegStr HKLM "${ARP_KEY}" "DisplayName" "Müdür"
   WriteRegStr HKLM "${ARP_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKLM "${ARP_KEY}" "Publisher" "PC Manager"
+  WriteRegStr HKLM "${ARP_KEY}" "Publisher" "Müdür"
   WriteRegStr HKLM "${ARP_KEY}" "DisplayIcon" "$INSTDIR\PCManager.exe"
   WriteRegStr HKLM "${ARP_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${ARP_KEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
@@ -144,16 +144,23 @@ Section "PC Manager ve Başlat menüsü kısayolu" Main
   IfErrors install_error
   ; Remove the obsolete Rust executable only after the new version is installed.
   Delete "$INSTDIR\pc-manager-backend.exe"
+  Delete "$SMPROGRAMS\PC Manager.lnk"
+  IfFileExists "$DESKTOP\Müdür.lnk" clean_old_desktop
+  ClearErrors
+  Rename "$DESKTOP\PC Manager.lnk" "$DESKTOP\Müdür.lnk"
+  Goto install_done
+  clean_old_desktop:
+  Delete "$DESKTOP\PC Manager.lnk"
   Goto install_done
   install_error:
-    MessageBox MB_OK|MB_ICONSTOP "Kurulum tamamlanamadı. PC Manager ve arka plan sunucusunun kapalı olduğunu ve Program Files'a yazılabildiğini kontrol et." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "Kurulum tamamlanamadı. Müdür ve arka plan sunucusunun kapalı olduğunu ve Program Files'a yazılabildiğini kontrol et." /SD IDOK
     SetErrorLevel 2
     Abort
   install_done:
 SectionEnd
 
 Section /o "Masaüstü kısayolu" Desktop
-  CreateShortCut "$DESKTOP\PC Manager.lnk" "$INSTDIR\PCManager.exe" "" "$INSTDIR\PCManager.exe" 0
+  CreateShortCut "$DESKTOP\Müdür.lnk" "$INSTDIR\PCManager.exe" "" "$INSTDIR\PCManager.exe" 0
 SectionEnd
 
 Function un.onInit
@@ -168,6 +175,8 @@ Section Uninstall
   Delete "$INSTDIR\pc-manager-backend.exe"
   IfErrors uninstall_error
   Delete "$INSTDIR\.pcmanager-installed"
+  Delete "$SMPROGRAMS\Müdür.lnk"
+  Delete "$DESKTOP\Müdür.lnk"
   Delete "$SMPROGRAMS\PC Manager.lnk"
   Delete "$DESKTOP\PC Manager.lnk"
   Delete "$INSTDIR\lisanslar\LICENSE-APACHE"
@@ -181,7 +190,7 @@ Section Uninstall
   RMDir "$INSTDIR"
   Goto uninstall_done
   uninstall_error:
-    MessageBox MB_OK|MB_ICONSTOP "PC Manager tamamen kaldırılamadı. Uygulamayı ve sunucuyu kapatıp tekrar dene." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "Müdür tamamen kaldırılamadı. Uygulamayı ve sunucuyu kapatıp tekrar dene." /SD IDOK
     SetErrorLevel 2
     Abort
   uninstall_done:

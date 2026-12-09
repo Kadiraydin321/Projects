@@ -36,7 +36,7 @@ $ts = $TimestampUrl.AbsoluteUri
 $machineArgs = @()
 if ($MachineStore) { $machineArgs += '/sm' }
 function Sign-AndVerify([string]$Path) {
-    & $SignTool sign @machineArgs /s My /sha1 $SigningThumbprint /fd SHA256 /tr $ts /td SHA256 /d 'PC Manager' $Path
+    & $SignTool sign @machineArgs /s My /sha1 $SigningThumbprint /fd SHA256 /tr $ts /td SHA256 /d 'Müdür' $Path
     if ($LASTEXITCODE -ne 0) { throw "Kod imzası atılamadı: $Path" }
     & $SignTool verify /pa /tw $Path
     if ($LASTEXITCODE -ne 0) { throw "Windows imzayı veya zaman damgasını doğrulamadı: $Path" }

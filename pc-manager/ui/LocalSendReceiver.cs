@@ -34,7 +34,7 @@ namespace PCManager {
         [DataContract] internal sealed class Info {
             [DataMember(Name="alias")] public string Alias;
             [DataMember(Name="version")] public string Version="2.2";
-            [DataMember(Name="deviceModel")] public string DeviceModel="PC Manager";
+            [DataMember(Name="deviceModel")] public string DeviceModel="Müdür";
             [DataMember(Name="deviceType")] public string DeviceType="desktop";
             [DataMember(Name="fingerprint")] public string Fingerprint;
             [DataMember(Name="port")] public int Port=LocalSendReceiver.Port;
