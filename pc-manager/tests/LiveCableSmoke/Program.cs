@@ -322,17 +322,23 @@ static class Program {
             cancelled.Cancel();
             Fails<OperationCanceledException>(()=>LiveCableIdentity.Discover(new[]{Tuple.Create("127.0.0.1",detectionPort)},cancelled.Token),"cancelled discovery");
         }
-        foreach(bool haro in new[]{true,false}){
+        foreach(bool haro in new[]{true,false})foreach(bool rejectRbw in haro?new[]{false,true}:new[]{false}){
             var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
             var task=Task.Run(()=>{
                 using(var client=listener.AcceptTcpClient())
                 using(var reader=new StreamReader(client.GetStream(),Encoding.ASCII))
                 using(var writer=new StreamWriter(client.GetStream(),Encoding.ASCII){NewLine="\n",AutoFlush=true}){
-                    string q;
+                    string q;bool tuneError=false;int tuneCount=0;
+                    var values=new[]{"FREQ:CENT 1000000000","FREQ:SPAN 120000","BAND:RES 10000"};
                     while((q=reader.ReadLine())!=null){
+                        if(q.StartsWith("FREQ:CENT ",StringComparison.Ordinal)||q.StartsWith("FREQ:SPAN ",StringComparison.Ordinal)||q.StartsWith("BAND:RES ",StringComparison.Ordinal)){
+                            string expected=values[tuneCount]+(haro?"":" Hz");
+                            tuneError=q!=expected||rejectRbw&&tuneCount==2;tuneCount++;continue;
+                        }
                         switch(q){
                             case "*IDN?":writer.WriteLine(haro?"HTRA,NXN400,123,A":"Keysight Technologies,N9020B,123,A");break;
-                            case "SYST:ERR?":writer.WriteLine("0,No error");break;
+                            case "SYST:ERR?":writer.WriteLine(tuneError?"\"-104, Data type error\"":"\"0, No error\"");tuneError=false;break;
+                            case "FREQ:SPAN?":writer.WriteLine("120000");break;
                             case "DISP:GRAP:UNIT?":case ":UNIT:POW?":writer.WriteLine("DBM");break;
                             case "BAND:RES?":writer.WriteLine("10000");break;
                             case "FREQ:CENT?":writer.WriteLine("1000000000");break;
@@ -344,15 +350,22 @@ static class Program {
                             default:if(q.EndsWith("?"))throw new Exception("unexpected query "+q);break;
                         }
                     }
+                    if(tuneCount!=3)throw new Exception("missing tune commands");
                 }
             });
             using(var link=new LiveCableScpi("127.0.0.1",((IPEndPoint)listener.LocalEndpoint).Port,t)){
                 var id=link.Ask("*IDN?",t);
                 LiveCableScpi.Verify(id,haro?"Harogic":"Keysight",haro?"NXN-400":"N9020B");
                 using(var inst=new LiveScpiAnalyzer(link,id,haro)){
-                    inst.Configure(p,t);inst.Tune(1000000000,10000,t);
-                    var reading=inst.Read(t);
-                    Check(reading.Hz==1000000000&&reading.Dbm==-22.35,"SCPI socket");
+                    inst.Configure(p,t);
+                    if(rejectRbw){
+                        try{inst.Tune(1000000000,10000,t);throw new Exception("expected rejected RBW");}
+                        catch(InvalidDataException e){Check(e.Message.Contains("HAROGIC")&&e.Message.Contains("BAND:RES 10000")&&e.Message.Contains("-104"),"identify failing HAROGIC command");}
+                    }else{
+                        inst.Tune(1000000000,10000,t);
+                        var reading=inst.Read(t);
+                        Check(reading.Hz==1000000000&&reading.Dbm==-22.35,haro?"HAROGIC bare-Hz profile":"standard suffix profile unchanged");
+                    }
                 }
             }
             task.GetAwaiter().GetResult();listener.Stop();

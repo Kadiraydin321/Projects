@@ -48,10 +48,10 @@ namespace PCManager {
             }
             throw new IOException("Cihaz yanıt vermedi: "+command);
         }
-        internal void Check(CancellationToken t){
+        internal void Check(CancellationToken t,string context=null){
             string s=Ask("SYST:ERR?",t);int comma=s.IndexOf(',');
             if(comma<0||LiveCableSweep.Parse(s.Substring(0,comma))!=0)
-                throw new InvalidDataException("Cihaz komutu kabul etmedi: "+s);
+                throw new InvalidDataException((context==null?"Cihaz komutu kabul etmedi":context)+": "+s);
         }
         internal static string N(double number)=>number.ToString("0.########",CultureInfo.InvariantCulture);
         internal static string Label(string id){var fields=id.Trim('"').Split(',');if(fields.Length<3||string.IsNullOrWhiteSpace(fields[2]))throw new InvalidDataException("Cihazın model/seri bilgisi okunamadı.");return fields[0].Trim()+" "+fields[1].Trim();}
@@ -174,17 +174,30 @@ namespace PCManager {
         public void Tune(long hz,int rbw,CancellationToken t){
             double span=Math.Min(12.0*rbw,2.0*(hz-1));
             if(span<2.0*rbw)throw new InvalidDataException("Bu frekans için RBW çok geniş.");
-            scpi.Set("FREQ:CENT "+LiveCableScpi.N(hz)+" Hz",t);
-            scpi.Set("FREQ:SPAN "+LiveCableScpi.N(span)+" Hz",t);
-            scpi.Set("BAND:RES "+LiveCableScpi.N(rbw)+" Hz",t);
-            scpi.Check(t);
+            // SAStudio4's numeric parameter parser can enqueue -104 for a separate
+            // unit token even when the setting shown in the UI reflects the number.
+            // The HAROGIC guide defines Hz as the default for all three parameters.
+            string unitSuffix=harogic?"":" Hz";
+            void TuneValue(string header,double value){
+                string command=header+" "+LiveCableScpi.N(value)+unitSuffix;
+                scpi.Set(command,t);
+                if(harogic)scpi.Check(t,"HAROGIC • "+command);
+            }
+            TuneValue("FREQ:CENT",hz);
+            TuneValue("FREQ:SPAN",span);
+            TuneValue("BAND:RES",rbw);
+            if(!harogic)scpi.Check(t,"Analizör • merkez frekansı / span / RBW");
             double actual=LiveCableSweep.Parse(scpi.Ask("BAND:RES?",t));
             if(Math.Abs(actual-rbw)>Math.Max(1,rbw*.02))
                 throw new InvalidDataException("Cihaz seçilen RBW’yi desteklemiyor. Cihazın bildirdiği değer: "+LiveCableScpi.N(actual)+" Hz.");
             var center=LiveCableSweep.Parse(scpi.Ask("FREQ:CENT?",t));
             if(Math.Abs(center-hz)>Math.Max(1,rbw*.05))throw new InvalidDataException("Analizör istenen merkez frekansına ayarlanamadı.");
             if(harogic){
+                var actualSpan=LiveCableSweep.Parse(scpi.Ask("FREQ:SPAN?",t));
+                if(Math.Abs(actualSpan-span)>Math.Max(1,span*.001))
+                    throw new InvalidDataException("HAROGIC istenen spanı doğrulamadı: "+LiveCableScpi.N(actualSpan)+" Hz.");
                 double seconds=LiveCableSweep.Parse(scpi.Ask("SWE:TIME?",t));
+                scpi.Check(t,"HAROGIC • tarama ayarlarının geri okuması");
                 if(seconds<=0||seconds>8)throw new InvalidDataException("HAROGIC tarama süresi doğrulanamadı. BW’yi artır veya cihazda tarama süresini kontrol et.");
                 pause=(int)Math.Ceiling(2*seconds*1000)+160;
             }
