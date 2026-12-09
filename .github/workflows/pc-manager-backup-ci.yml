@@ -35,6 +35,13 @@ jobs:
       - name: Check clean startup, menus and synthetic Excel in native WPF
         run: ./tests/WindowsWorkspaceSmoke/Run.ps1 -Executable ./portable/PCManager.exe -Screenshot ./PC-Manager-Olcum-Ornegi.png
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: PC-Manager-076-PRN-Ekranlar
+          path: pc-manager/all-screen-preview/*.png
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: PC-Manager-Windows-Sentetik-Ornek
           path: pc-manager/PC-Manager-Olcum-Ornegi.png

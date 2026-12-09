@@ -147,6 +147,11 @@ internal static class Program {
             Expect(ensure!=null&&open!=null,"The workspace navigation entry points are missing.");
             VerifyWorkspaceAccordion(screen,screenType,tabs,open);
             var seen=new HashSet<string>(StringComparer.Ordinal);
+            string allScreens=null;
+            if(screenshot!=null){
+                allScreens=Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(screenshot),"all-screen-preview")).FullName;
+                screen.Width=1250;screen.Height=840;Pump(app.Dispatcher);
+            }
             foreach(TabItem tab in tabs.Items) {
                 var item=tab.Tag;
                 Expect(item!=null,"Navigation item is missing module metadata.");
@@ -167,6 +172,20 @@ internal static class Program {
                 image.Render(content);
                 if(dispatcherFailure!=null)throw new InvalidOperationException("WPF error while rendering "+id,dispatcherFailure);
                 Console.WriteLine("PASS workspace {0} ({1}x{2})",id,w,h);
+                if(allScreens!=null){
+                    SaveScreen((FrameworkElement)screen.Content,allScreens,seen.Count.ToString("D2")+"-"+id);
+                    if(id=="vna-cal"||id=="rf-calculator"||id=="touchstone"){
+                        var sections=Visuals(content).OfType<TabControl>().FirstOrDefault();
+                        if(sections!=null){
+                            int previous=sections.SelectedIndex;
+                            for(int i=0;i<sections.Items.Count;i++){
+                                sections.SelectedIndex=i;Pump(app.Dispatcher);
+                                SaveScreen((FrameworkElement)screen.Content,allScreens,seen.Count.ToString("D2")+"-"+id+"-"+(i+1));
+                            }
+                            sections.SelectedIndex=previous;
+                        }
+                    }
+                }
             }
             var priorContext=SynchronizationContext.Current;
             try {
@@ -177,8 +196,10 @@ internal static class Program {
                 Action<string> capture=screenshot==null?(Action<string>)null:name=>{
                     var shot=Capture((FrameworkElement)screen.Content);
                     samples.Add(shot);
+                    if(allScreens!=null)SaveScreen((FrameworkElement)screen.Content,allScreens,"Ornek-"+name);
                     Console.WriteLine("SAMPLE PANEL "+name+" "+shot.PixelWidth+" "+shot.PixelHeight);
                 };
+                if(allScreens!=null)CapturePrnDialog(screen,allScreens,Path.GetDirectoryName(exe));
                 // The PNG tests require a usable chart canvas even without a screenshot.
                 screen.Width=1250;screen.Height=850;Pump(screen.Dispatcher);
                 VerifyDashboardUsage(screen,tabs,open);
@@ -1183,6 +1204,8 @@ internal static class Program {
             // The navigation sweep already opened this page before the fixture existed.
             var route=tabs.Items.Cast<TabItem>().Single(x=>Equals(x.Tag.GetType().GetProperty("Id",Instance).GetValue(x.Tag,null),"folder-templates"));
             route.Content=null;
+            var ensure=screenType.GetMethod("EnsureWorkspace",Instance);
+            Expect((bool)ensure.Invoke(screen,new object[]{route}),"Reload folder template fixture workspace.");
             open.Invoke(screen,new object[]{"folder-templates"});Pump(screen.Dispatcher);
             var page=(FrameworkElement)tabs.SelectedContent;
             var picker=PlotControl<ComboBox>(page,"Kayıtlı klasör şablonu");
@@ -1657,6 +1680,41 @@ internal static class Program {
             db.DrawRectangle(new VisualBrush(page){Stretch=Stretch.None,AlignmentX=AlignmentX.Left,AlignmentY=AlignmentY.Top},null,bounds);
         }
         image.Render(drawing);return image;
+    }
+    static void SaveScreen(FrameworkElement element,string folder,string name) {
+        var encoder=new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(Capture(element)));
+        using(var stream=File.Create(Path.Combine(folder,name+".png")))encoder.Save(stream);
+    }
+    static void CapturePrnDialog(Window screen,string folder,string temp){
+        var type=screen.GetType().Assembly.GetType("PCManager.PrnConvertDialog",true);
+        var dialog=(Window)type.GetConstructor(Instance,null,new[]{typeof(Window),typeof(bool),typeof(string)},null)
+            .Invoke(new object[]{screen,true,null});
+        try{
+            string prn=Path.Combine(temp,"Ornek-S21.prn");
+            File.WriteAllText(prn,"Frequency (MHz);S21 (dB)\n1000;-2\n1025;-2.4\n1050;-2.8\n1075;-2.1\n1100;-2.2\n");
+            dialog.ShowActivated=false;dialog.Show();Pump(screen.Dispatcher);
+            var task=(Task<bool>)type.GetMethod("LoadAsync",Instance).Invoke(dialog,new object[]{prn});
+            WaitFor(screen.Dispatcher,()=>task.IsCompleted,"PRN screenshot fixture");
+            Expect(task.GetAwaiter().GetResult(),"PRN fixture could not be mapped.");
+            SaveScreen((FrameworkElement)dialog.Content,folder,"PRN-Sutun-Esleme");
+            var plot=(Task<bool>)type.GetMethod("PlotAsync",Instance).Invoke(dialog,null);
+            WaitFor(screen.Dispatcher,()=>plot.IsCompleted,"PRN screenshot data");
+            Expect(plot.GetAwaiter().GetResult(),"The PRN screenshot fixture did not produce a graph.");
+            var result=type.GetProperty("PlotResult",Instance).GetValue(dialog,null);
+            var sweep=RequiredField(result.GetType(),"Sweep").GetValue(result);
+            var chartType=screen.GetType().Assembly.GetType("PCManager.TouchstoneChart",true);
+            var chart=(FrameworkElement)Activator.CreateInstance(chartType,true);
+            var parameter=screen.GetType().Assembly.GetType("PCManager.TouchstoneReader+Parameter",true);
+            chartType.GetMethod("SetSweep",Instance).Invoke(chart,new object[]{sweep,false});
+            chartType.GetMethod("SetMetric",Instance).Invoke(chart,new object[]{Enum.Parse(parameter,"S21"),false});
+            var wrapper=new Border{Padding=new Thickness(18),Child=chart,Background=Brushes.White};
+            var graphWindow=new Window{Owner=screen,ShowActivated=false,ShowInTaskbar=false,Title="PRN grafiği • Örnek S21",
+                Width=915,Height=505,Content=wrapper};
+            foreach(var dictionary in screen.Resources.MergedDictionaries)graphWindow.Resources.MergedDictionaries.Add(dictionary);
+            try{graphWindow.Show();Pump(screen.Dispatcher);SaveScreen(wrapper,folder,"PRN-Okunan-S21-Grafigi");}
+            finally{graphWindow.Close();}
+        }finally{dialog.Close();}
     }
     static void SavePanels(BitmapSource[] panels,string path) {
         const int gap=12;
