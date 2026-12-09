@@ -88,7 +88,8 @@ namespace PCManager {
                 LiveCableScpi.Verify(id,brand,model);
                 string key=brand+" "+model+" · "+id+" · "+end.Host+":"+end.Port;
                 if(generator)return new LiveScpiSource(scpi,key,end.Host,int.Parse(end.Port),id,brand=="Keysight");
-                return new LiveScpiAnalyzer(scpi,key,brand=="Harogic",brand=="Rohde & Schwarz");
+                return new LiveScpiAnalyzer(scpi,key,brand=="Harogic",brand=="Rohde & Schwarz",
+                    brand=="Harogic"?LiveCableIdentity.Classify(id,end.Host,int.Parse(end.Port))?.Model:null);
             }catch{scpi.Dispose();throw;}
         }
         static decimal CableNumber(TextBox field,string label){
@@ -248,7 +249,14 @@ namespace PCManager {
             System.Windows.Automation.AutomationProperties.SetName(fixtureLimit,"Düzeneğin güvenli jeneratör sınırı (dBm)");
             Field(fixture,"Düzeneğin güvenli jeneratör sınırı (dBm)",fixtureLimit);
             fixture.Children.Add(Note("Bu değer jeneratör çıkışındaki güvenli sınırdır. Analizörün portu, bant, preamp ve referansta da bağlı kalacak fiziksel zayıflatıcıları hesaba kat. Hasar sınırını ölçüm hedefi olarak kullanma."));
+            var pad=CableEntry("0");
+            System.Windows.Automation.AutomationProperties.SetName(pad,"Sabit harici zayıflatma (dB)");
+            var padGroup=new StackPanel();
+            Field(padGroup,"Sabit harici zayıflatma (dB)",pad);
+            padGroup.Children.Add(Note("Yalnız HAROGIC ön kontrolünde kullanılır. Referans ve kablo ölçümünde, tüm bantta doğruladığın en düşük sabit harici değeri yaz. Yoksa 0 bırak."));
+            fixture.Children.Add(padGroup);
             configuration.Children.Add(fixture);
+            pad.TextChanged+=(s,e)=>Clear();
             void ShowFixture(){
                 var value=power.Text.Trim().Replace('−','-').Replace(',','.');
                 fixture.Visibility=decimal.TryParse(value,NumberStyles.AllowDecimalPoint|NumberStyles.AllowLeadingSign,
@@ -482,7 +490,7 @@ namespace PCManager {
                 var tokenSource=new CancellationTokenSource();active=tokenSource;var token=tokenSource.Token;
                 string sourceBrand=(string)sb.SelectedItem,sourceModel=(string)sm.SelectedItem,anaBrand=(string)ab.SelectedItem,anaModel=(string)am.SelectedItem;
                 var a=settings[0].Copy();var b=settings[1].Copy();
-                var old=reference;string expectedSource=identities[0];Refresh();
+                var old=reference;string expectedSource=identities[0],expectedAnalyzer=identities[1];Refresh();
                 try{
                     ValidateCableEndpoint(sourceBrand,a);ValidateCableEndpoint(anaBrand,b);
                     if(sourceBrand!="Vaunix"&&a.Host==b.Host&&a.Port==b.Port)throw new InvalidDataException("Jeneratör ve analizör için farklı cihaz adresleri kullan.");
@@ -491,7 +499,8 @@ namespace PCManager {
                         decimal? safe=level>0&&fixtureLimit.Text.Trim().Length>0?
                             CableNumber(fixtureLimit,"Düzeneğin güvenli jeneratör sınırı"):(decimal?)null;
                         plan=new LiveCableSweep.Plan(CableNumber(first,"Başlangıç"),CableNumber(last,"Bitiş"),CableNumber(step,"Adım"),CableNumber(rbw,"RBW"),
-                            level,lineOhms,matchingBox.IsChecked==true,safe);
+                            level,lineOhms,matchingBox.IsChecked==true,safe,
+                            level>0&&anaBrand=="Harogic"?CableNumber(pad,"Sabit harici zayıflatma"):0m);
                     }
                     result=null;
                     var request=plan;
@@ -499,11 +508,12 @@ namespace PCManager {
                     progress.Maximum=request.Hz.Length;progress.Value=0;
                     IProgress<int> tick=new Progress<int>(x=>{if(active==tokenSource)progress.Value=x;});
                     var taken=await Task.Run(()=>{
-                        using(var analyzer=(LiveCableSweep.Analyzer)CableConnect(false,anaBrand,anaModel,b,true,token))
-                        using(var source=(LiveCableSweep.Source)CableConnect(true,sourceBrand,sourceModel,a,true,token)){
-                            if(source is LiveScpiSource&&source.Identity!=expectedSource)
-                                throw new InvalidDataException("Jeneratörün kimliği değişti. Ölçüm başlatılmadı; Bağlantı Ayarları’ndan yeniden doğrula.");
-                            return LiveCableSweep.Run(request,source,analyzer,old,(x,n)=>tick.Report(x),token);
+                        using(var analyzer=(LiveCableSweep.Analyzer)CableConnect(false,anaBrand,anaModel,b,true,token)){
+                            LiveCableSweep.VerifySelectedIdentity(expectedAnalyzer,analyzer.Identity,"Analizör");
+                            using(var source=(LiveCableSweep.Source)CableConnect(true,sourceBrand,sourceModel,a,true,token)){
+                                LiveCableSweep.VerifySelectedIdentity(expectedSource,source.Identity,"Jeneratör");
+                                return LiveCableSweep.Run(request,source,analyzer,old,(x,n)=>tick.Report(x),token);
+                            }
                         }
                     },token);
                     token.ThrowIfCancellationRequested();
@@ -545,6 +555,7 @@ namespace PCManager {
                 };
                 Refresh();
                 popup.ShowDialog();
+                padGroup.Visibility=Equals(ab.SelectedItem,"Harogic")?Visibility.Visible:Visibility.Collapsed;
             });
             disconnect=Add(entryBar,"Bağlantıyı kes",(s,e)=>Disconnect());
             run=Add(bar,"Referans ölç",async(s,e)=>{if(active==null&&!monitoring&&automatic&&connected[0]&&connected[1])await Act();});run.Tag="primary";

@@ -10,10 +10,10 @@ namespace PCManager {
         internal sealed class Plan {
             internal readonly long[] Hz;
             internal readonly int Rbw, ImpedanceOhms;
-            internal readonly decimal PowerDbm;
+            internal readonly decimal PowerDbm, ExternalPadDb;
             internal int PowerQuarterDbm => (int)(PowerDbm*4m);
             internal Plan(decimal start,decimal stop,decimal step,decimal rbw,decimal powerDbm=DefaultPowerDbm,
-                int impedanceOhms=50,bool matchingConfirmed=false,decimal? fixtureMaxDbm=null) {
+                int impedanceOhms=50,bool matchingConfirmed=false,decimal? fixtureMaxDbm=null,decimal externalPadDb=0) {
                 if(powerDbm<MinPowerDbm||powerDbm>MaxPowerDbm||powerDbm*4m!=decimal.Truncate(powerDbm*4m))
                     throw new InvalidDataException("RF genliği −100 ile +40 dBm arasında ve 0,25 dB adımlı olmalı.");
                 if(powerDbm>0&&(!fixtureMaxDbm.HasValue||fixtureMaxDbm.Value<powerDbm||fixtureMaxDbm.Value>MaxPowerDbm))
@@ -21,7 +21,8 @@ namespace PCManager {
                 if(impedanceOhms!=50&&impedanceOhms!=75)throw new InvalidDataException("Hat empedansını 50 veya 75 Ω seç.");
                 if(impedanceOhms==75&&!matchingConfirmed)
                     throw new InvalidDataException("75 Ω ölçümden önce hattın fiziksel empedans uyumunu doğrula.");
-                PowerDbm=powerDbm;ImpedanceOhms=impedanceOhms;
+                if(externalPadDb<0||externalPadDb>100)throw new InvalidDataException("Sabit harici zayıflatma 0–100 dB olmalı.");
+                PowerDbm=powerDbm;ImpedanceOhms=impedanceOhms;ExternalPadDb=externalPadDb;
                 if(start<0.001m||stop<start||stop>44000||step<=0||step>44000||rbw<1||rbw>10000000||rbw!=decimal.Truncate(rbw))
                     throw new InvalidDataException("Frekansları MHz, bant genişliğini tam sayı Hz olarak gir. Bitiş başlangıçtan küçük olamaz.");
                 decimal first=start*1000000m, last=stop*1000000m, stride=step*1000000m;
@@ -50,10 +51,39 @@ namespace PCManager {
             void Tune(long hz,int rbw,CancellationToken token);
             Reading Read(CancellationToken token);
         }
+        internal interface InputGuard {
+            string CheckBeforeRf(Plan plan,long hz,CancellationToken token);
+        }
+        internal static void VerifySelectedIdentity(string selected,string actual,string role){
+            if(string.IsNullOrEmpty(selected)||!string.Equals(selected,actual,StringComparison.Ordinal))
+                throw new InvalidDataException(role+" kimliği değişti. Ölçüm başlatılmadı; Bağlantı Ayarları’ndan yeniden doğrula.");
+        }
+        internal static string CheckHarogicInput(Plan plan,long hz,string model,string preamp,double attenuation,double referenceLevel){
+            if(!string.Equals(preamp.Trim().Trim('"'),"OFF",StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Pozitif RF için HAROGIC preamp kapalı olmalı; AUTO kapalı sayılmaz.");
+            if(attenuation<0||attenuation>100||double.IsNaN(attenuation))
+                throw new InvalidDataException("Pozitif RF için HAROGIC giriş zayıflatması sabit olmalı; AUTO kullanma.");
+            if(referenceLevel< -180||referenceLevel>40||double.IsNaN(referenceLevel))
+                throw new InvalidDataException("HAROGIC referans seviyesi doğrulanamadı.");
+            bool wide=model=="NXN-400"||model=="SAN-400";
+            bool lowerBreak=model=="NXN-45"||model=="NXN-60"||model=="NXM-60"||model=="NXM-80"||model=="SAM-80";
+            // Internal attenuation earns no credit. Allow the higher rating only for a known model
+            // and when the entire tuned analyzer span stays above the band boundary.
+            long lower=hz-6L*plan.Rbw;
+            bool higher=wide&&lower>50000000&&hz+6L*plan.Rbw<=40000000000L ||
+                        lowerBreak&&lower>30000000&&hz+6L*plan.Rbw<=(model=="NXN-45"?4500000000L:
+                            model=="NXN-60"||model=="NXM-60"?6300000000L:8500000000L);
+            double estimated=(double)(plan.PowerDbm-plan.ExternalPadDb);
+            double checkMax=(higher?23:10)-6;
+            if(estimated>checkMax||estimated>referenceLevel-3)
+                throw new InvalidDataException("HAROGIC giriş tahmini kontrol sınırını aşıyor. RF açılmadı. Jeneratör seviyesini düşür veya fiziksel düzeneği doğrula.");
+            return attenuation.ToString("R",CultureInfo.InvariantCulture)+"/"+referenceLevel.ToString("R",CultureInfo.InvariantCulture);
+        }
         internal sealed class Capture {
             internal readonly Plan Plan;
             internal readonly string Source,Analyzer;
             internal readonly double[] Power,Noise;
+            internal string InputState;
             internal Capture(Plan plan,string source,string analyzer){
                 Plan=plan;Source=source;Analyzer=analyzer;Power=new double[plan.Hz.Length];Noise=new double[plan.Hz.Length];
             }
@@ -72,6 +102,12 @@ namespace PCManager {
                     source.Tune(hz,token);
                     analyzer.Tune(hz,plan.Rbw,token);
                     result.Noise[i]=analyzer.Read(token).Dbm;
+                    if(plan.PowerDbm>0&&analyzer is InputGuard guard){
+                        string state=guard.CheckBeforeRf(plan,hz,token);
+                        if(reference!=null&&reference.InputState!=state||i>0&&result.InputState!=state)
+                            throw new InvalidDataException("Analizörün giriş ayarları değişti. RF açılmadı; yeni referans al.");
+                        result.InputState=state;
+                    }
                     source.Output(true,token);
                     if(token.WaitHandle.WaitOne(100))token.ThrowIfCancellationRequested();
                     var r=analyzer.Read(token);

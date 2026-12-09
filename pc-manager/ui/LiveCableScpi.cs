@@ -139,10 +139,19 @@ namespace PCManager {
         }
         public void Dispose()=>scpi.Dispose();
     }
-    internal sealed class LiveScpiAnalyzer:LiveCableSweep.Analyzer {
+    internal sealed class LiveScpiAnalyzer:LiveCableSweep.Analyzer,LiveCableSweep.InputGuard {
         readonly LiveCableScpi scpi;readonly bool harogic,rohde;
         int pause;
-        internal LiveScpiAnalyzer(LiveCableScpi connection,string identity,bool h,bool r=false){scpi=connection;Identity=identity;harogic=h;rohde=r;}
+        readonly string verifiedModel;
+        internal LiveScpiAnalyzer(LiveCableScpi connection,string identity,bool h,bool r=false,string model=null){scpi=connection;Identity=identity;harogic=h;rohde=r;verifiedModel=model;}
+        public string CheckBeforeRf(LiveCableSweep.Plan plan,long hz,CancellationToken t){
+            if(!harogic)return null; // No unverified vendor-specific queries or inferred ratings.
+            var preamp=scpi.Ask("INP:GAIN:STAT?",t,1500);
+            double attenuation=LiveCableSweep.Parse(scpi.Ask("INP:ATT?",t,1500));
+            double reference=LiveCableSweep.Parse(scpi.Ask("DISP:TRAC:Y:SCAL:RLEV?",t,1500));
+            scpi.Check(t);
+            return LiveCableSweep.CheckHarogicInput(plan,hz,verifiedModel,preamp,attenuation,reference);
+        }
         public string Identity{get;}
         public void Configure(LiveCableSweep.Plan p,CancellationToken t){
             if(harogic){

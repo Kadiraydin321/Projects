@@ -16,13 +16,13 @@ static class Program {
     sealed class Source:LiveCableSweep.Source {
         internal long Frequency;
         internal bool On,FailOff;
-        internal int TuneCount;
+        internal int TuneCount, OnCount;
         public string Identity{get;set;}="source_serial1";
         public void Configure(LiveCableSweep.Plan p,CancellationToken t){t.ThrowIfCancellationRequested();}
         public void Tune(long f,CancellationToken t){t.ThrowIfCancellationRequested();if(On)throw new Exception("tuned while on");Frequency=f;TuneCount++;}
         public void Output(bool on,CancellationToken t){
             if(!on&&FailOff)throw new IOException("offline");
-            t.ThrowIfCancellationRequested();On=on;
+            t.ThrowIfCancellationRequested();On=on;if(on)OnCount++;
         }
         public void Dispose(){}
     }
@@ -38,6 +38,21 @@ static class Program {
         public LiveCableSweep.Reading Read(CancellationToken t){
             if(source.On&&CancelOnSignal){Cancel.Cancel();t.ThrowIfCancellationRequested();}
             return new LiveCableSweep.Reading(source.Frequency+(source.On?Offset:0),source.On?-23-Loss:Noise);
+        }
+        public void Dispose(){}
+    }
+    sealed class GuardedAnalyzer:LiveCableSweep.Analyzer,LiveCableSweep.InputGuard {
+        readonly Source source;
+        public string Identity=>"guarded";
+        internal string Preamp="OFF";
+        internal double Attenuation=10, Ref=20;
+        internal GuardedAnalyzer(Source s){source=s;}
+        public void Configure(LiveCableSweep.Plan p,CancellationToken t){}
+        public void Tune(long hz,int bw,CancellationToken t){}
+        public LiveCableSweep.Reading Read(CancellationToken t)=>new LiveCableSweep.Reading(source.Frequency,source.On?-23:-100);
+        public string CheckBeforeRf(LiveCableSweep.Plan p,long hz,CancellationToken t){
+            if(source.On)throw new Exception("guard queried after RF on");
+            return LiveCableSweep.CheckHarogicInput(p,hz,"NXN-400",Preamp,Attenuation,Ref);
         }
         public void Dispose(){}
     }
@@ -60,6 +75,26 @@ static class Program {
             LiveCableIdentity.InputRating("Harogic","NXN-45",50).Contains("30 MHz"),"input specs show scoped frequency");
         Check(!LiveCableIdentity.InputRating("Keysight","N9000B",75).Contains("+30 dBm"),"do not reuse main input rating for optional 75 ohm port");
         Check(LiveCableIdentity.InputRating("Rohde & Schwarz","FSVR",50).Contains("kılavuzdan"),"unknown ratings not invented");
+        var gs=new Source();var ga=new GuardedAnalyzer(gs);
+        LiveCableSweep.VerifySelectedIdentity("vendor,model,serial-A","vendor,model,serial-A","Analizör");
+        Fails<InvalidDataException>(()=>LiveCableSweep.VerifySelectedIdentity("vendor,model,serial-A","vendor,model,serial-B","Analizör"),"analyzer swapped at same address");
+        ga.Preamp="AUTO";
+        Fails<InvalidDataException>(()=>LiveCableSweep.Run(positive,gs,ga,null,null,t),"AUTO never means disabled");
+        Check(gs.OnCount==0&&!gs.On,"invalid configuration never enables RF");
+        ga.Preamp="OFF";ga.Attenuation=-1;
+        Fails<InvalidDataException>(()=>LiveCableSweep.Run(positive,gs,ga,null,null,t),"AUTO attenuation rejected");
+        ga.Attenuation=10;ga.Ref=15;
+        Fails<InvalidDataException>(()=>LiveCableSweep.Run(positive,gs,ga,null,null,t),"headroom checked");
+        ga.Ref=20;
+        var gr=LiveCableSweep.Run(positive,gs,ga,null,null,t);
+        Check(gr.InputState=="10/20"&&gs.OnCount==1&&!gs.On,"verified guard precedes RF");
+        ga.Attenuation=15;
+        Fails<InvalidDataException>(()=>LiveCableSweep.Run(positive,gs,ga,gr,null,t),"input settings changed from reference");
+        Check(gs.OnCount==1&&!gs.On,"settings change does not key RF");
+        Fails<InvalidDataException>(()=>LiveCableSweep.CheckHarogicInput(positive,50000000,"NXN-400","OFF",10,20),"conservative boundary");
+        Fails<InvalidDataException>(()=>LiveCableSweep.CheckHarogicInput(positive,1000000000,"Hardware","OFF",10,20),"generic identity not trusted for higher limit");
+        var pp=new LiveCableSweep.Plan(50,50,25,10000,12.75m,50,false,15,10);
+        Check(LiveCableSweep.CheckHarogicInput(pp,50000000,"NXN-400","OFF",10,20)=="10/20","declared fixed external pad");
         Check(p.Hz.Length==3&&p.Hz[1]==1025000000&&p.Hz[2]==1050000000,"grid");
         Check(new LiveCableSweep.Plan(1,1,25,1).Hz.Length==1,"single");
         Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1,4,2,10000),"off grid");
