@@ -9,16 +9,16 @@ namespace PCManager {
         internal PlotZoomBar(PlotViewport viewport){
             if(viewport==null)throw new ArgumentNullException(nameof(viewport));
             Margin=new Thickness(0,0,0,4);
-            var label=new TextBlock{Text="Grafik yakınlığı",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,9,4)};
+            var label=new TextBlock{Text="Alan seçmek için sürükle",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,9,4)};
             label.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
             var more=Button("+","Grafiği yakınlaştır","Ctrl + fare tekerleğiyle de yakınlaştırabilirsin.");
-            var less=Button("−","Grafiği uzaklaştır","Grafiği uzaklaştır");
+            var less=Button("Geri al","Grafiği uzaklaştır","Bir önceki yakınlaştırmaya dön");
             var reset=Button("Sığdır","Yakınlaştırmayı sıfırla","Seçili ölçüm aralığının tamamını göster");
             Actions=new[]{more,less,reset};
             Children.Add(label);Children.Add(more);Children.Add(less);Children.Add(reset);
-            more.Click+=(s,e)=>viewport.Zoom(1);less.Click+=(s,e)=>viewport.Zoom(-1);
+            more.Click+=(s,e)=>viewport.Zoom(1);less.Click+=(s,e)=>viewport.Undo();
             reset.Click+=(s,e)=>viewport.Reset();
-            void Refresh(){more.IsEnabled=viewport.CanZoomIn;less.IsEnabled=reset.IsEnabled=viewport.IsZoomed;}
+            void Refresh(){more.IsEnabled=viewport.CanZoomIn;less.IsEnabled=viewport.CanUndo;reset.IsEnabled=viewport.IsZoomed||viewport.CanUndo;}
             viewport.Changed+=Refresh;Refresh();
         }
         static Button Button(string text,string name,string hint){

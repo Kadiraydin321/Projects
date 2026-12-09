@@ -50,7 +50,36 @@ static class Program {
             Check(CableLossReader.Read(first,CancellationToken.None).Points.Single().Loss==2.25,"manual confirmed replacement remains available");
         }finally{Directory.Delete(root,true);}
     }
+    static void PlotAnalysisCases(){
+        var points=new[]{new CableLossReader.Point(1,1000.25,-8.125),new CableLossReader.Point(2,1000.25,double.NegativeInfinity),
+            new CableLossReader.Point(3,1050,-4.625)};
+        var stats=CablePlotAnalysis.Summarize(points);
+        Check(stats.MinIndex==0&&stats.MaxIndex==2&&stats.FiniteCount==2&&stats.Mean==-6.375&&stats.Spread==3.5,
+            "signed range stats ignore infinity without removing original measurements");
+        var none=CablePlotAnalysis.Summarize(new[]{points[1]});
+        Check(none.FiniteCount==0&&none.MinIndex<0&&double.IsNaN(none.Mean),"no finite measurement is not zero loss");
+        string dir=Path.Combine(Path.GetTempPath(),"pcm-csv-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
+        string path=Path.Combine(dir,"range.csv");
+        try{
+            CablePlotAnalysis.SaveCsv(path,points,"S21 (dB)",false,CancellationToken.None);
+            Check(File.ReadAllLines(path).SequenceEqual(new[]{"Ölçüm;Frekans (MHz);S21 (dB)","1;1000,25;-8,125","2;1000,25;−∞","3;1050;-4,625"})
+                &&File.ReadAllBytes(path).Take(3).SequenceEqual(new byte[]{0xEF,0xBB,0xBF}),
+                "Turkish CSV preserves channel, signs, duplicated frequencies and special values");
+            bool raced=false;
+            try{CablePlotAnalysis.SaveCsv(path,points,"S12 (dB)",false,CancellationToken.None);}
+            catch(IOException){raced=true;}
+            Check(raced&&File.ReadAllText(path).Contains("S21 (dB)")&&Directory.GetFiles(dir).Length==1,"unapproved replacement preserves existing CSV");
+            bool canceled=false;
+            try{CablePlotAnalysis.SaveCsv(path,points,"S12 (dB)",true,new CancellationToken(true));}
+            catch(OperationCanceledException){canceled=true;}
+            Check(canceled&&File.ReadAllText(path).Contains("S21 (dB)")&&Directory.GetFiles(dir).Length==1,
+                "canceled export leaves existing target and no temporary file");
+            CablePlotAnalysis.SaveCsv(path,new[]{points[2]},"S12 (dB)",true,CancellationToken.None);
+            Check(File.ReadAllLines(path).SequenceEqual(new[]{"Ölçüm;Frekans (MHz);S12 (dB)","3;1050;-4,625"}),"approved replacement uses just the selected range");
+        }finally{Directory.Delete(dir,true);}
+    }
     static void Main(){
+        PlotAnalysisCases();
         ArchiveCases();
         string path=Path.Combine(Path.GetTempPath(),"pcm-cable-"+Guid.NewGuid().ToString("N")+".xml");
         try{

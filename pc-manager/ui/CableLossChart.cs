@@ -9,6 +9,7 @@ namespace PCManager {
         static readonly Typeface Face=new Typeface("Segoe UI");
         readonly DrawingVisual marker=new DrawingVisual(),hoverLayer=new DrawingVisual();
         readonly DispatcherTimer hoverTimer;
+        readonly PlotRectangleDrag drag;
         internal readonly PlotViewport Viewport=new PlotViewport();
         System.Windows.Point pendingHover;
         int hoverIndex=-1,firstVisible,endVisible;
@@ -26,16 +27,19 @@ namespace PCManager {
         internal event Action<int> Picked;
         internal CableLossChart(){
             AddVisualChild(marker);AddVisualChild(hoverLayer);ClipToBounds=true;
+            drag=new PlotRectangleDrag(this,()=>plot,ClearHover,ZoomToRectangle,PickPoint);
+            AddVisualChild(drag.Layer);
             hoverTimer=new DispatcherTimer(DispatcherPriority.Background,Dispatcher){Interval=TimeSpan.FromMilliseconds(24)};
             hoverTimer.Tick+=(s,e)=>{hoverTimer.Stop();UpdateHover(pendingHover);};
             Viewport.Changed+=()=>{ClearHover();plot=Rect.Empty;DrawMarker();Restyle();};
             Unloaded+=(s,e)=>ClearHover();
             System.Windows.Automation.AutomationProperties.SetName(this,"Kablo kaybı grafiği");
         }
-        protected override int VisualChildrenCount=>marker==null?0:2;
+        protected override int VisualChildrenCount=>marker==null?0:drag==null?2:3;
         protected override Visual GetVisualChild(int index){
             if(index==0&&marker!=null)return marker;
             if(index==1&&hoverLayer!=null)return hoverLayer;
+            if(index==2&&drag!=null)return drag.Layer;
             throw new ArgumentOutOfRangeException(nameof(index));
         }
         static bool Finite(double value)=>!double.IsInfinity(value)&&!double.IsNaN(value);
@@ -53,7 +57,7 @@ namespace PCManager {
             Viewport.SetDomain(points.Length==0?0:points[0].Frequency,points.Length==0?0:points[points.Length-1].Frequency);
             DrawMarker();Restyle();
         }
-        internal void Restyle(){ClearHover();layer=null;InvalidateVisual();}
+        internal void Restyle(){drag.Cancel();ClearHover();layer=null;InvalidateVisual();}
         internal void Select(int index){selected=index;DrawMarker();}
         Brush GetBrush(string key,Brush fallback)=>TryFindResource(key) as Brush??fallback;
         double X(double value)=>plot.Left+plot.Width*((value-start)/(end-start));
@@ -94,8 +98,8 @@ namespace PCManager {
                 return;
             }
             plot=new Rect(70,36,ActualWidth-90,ActualHeight-81);
-            start=Viewport.IsZoomed?Viewport.Min:data[0].Frequency;
-            end=Viewport.IsZoomed?Viewport.Max:data[data.Length-1].Frequency;
+            start=Viewport.IsXZoomed?Viewport.Min:data[0].Frequency;
+            end=Viewport.IsXZoomed?Viewport.Max:data[data.Length-1].Frequency;
             firstVisible=CableLossReader.Bound(data,start);endVisible=CableLossReader.Bound(data,end,true);
             bool single=start==end;
             if(single){start-=1;end+=1;}
@@ -107,7 +111,7 @@ namespace PCManager {
                 }
                 if(!Finite(floor)){floor=min;ceiling=max;}
             }
-            yAxis=IntegerYAxis.Fit(floor,ceiling,plot.Height,.08);
+            yAxis=Viewport.Low.HasValue?IntegerYAxis.Exact(Viewport.Low.Value,Viewport.High.Value,plot.Height):IntegerYAxis.Fit(floor,ceiling,plot.Height,.08);
             Title(yAxis.Exponent==0?"":" · dB"+yAxis.ScaleSuffix);
             for(int i=0;i<yAxis.Count;i++){
                 double y=plot.Bottom-yAxis.TickFraction(i)*plot.Height;
@@ -154,6 +158,7 @@ namespace PCManager {
         void DrawMarker(){
             using(var dc=marker.RenderOpen()){
                 if(plot.IsEmpty||selected<firstVisible||selected>=endVisible||!Finite(data[selected].Loss))return;
+                if(Viewport.Low.HasValue&&!yAxis.Contains(data[selected].Loss))return;
                 var accent=GetBrush("PingAccent",SystemColors.HighlightBrush);
                 dc.DrawEllipse(null,new Pen(accent,1.5),XY(data[selected]),5,5);
             }
@@ -199,7 +204,7 @@ namespace PCManager {
             var fill=GetBrush("PingSoft",SystemColors.WindowBrush);
             using(var dc=hoverLayer.RenderOpen()){
                 dc.DrawLine(new Pen(edge,1){DashStyle=DashStyles.Dot},new System.Windows.Point(x,plot.Top),new System.Windows.Point(x,plot.Bottom));
-                if(Finite(sample.Loss))dc.DrawEllipse(accent,null,XY(sample),3,3);
+                if(Finite(sample.Loss)&&yAxis.Contains(sample.Loss))dc.DrawEllipse(accent,null,XY(sample),3,3);
                 var note=Text("#"+sample.Measurement+" · "+sample.Mhz+" MHz · "+sample.Db+" dB",ink,dpi,11);
                 note.MaxTextWidth=Math.Max(1,Math.Min(290,ActualWidth-26));
                 note.MaxLineCount=1;note.Trimming=TextTrimming.CharacterEllipsis;
@@ -212,11 +217,14 @@ namespace PCManager {
             base.OnMouseWheel(e);
             if(e.Delta==0||(Keyboard.Modifiers&ModifierKeys.Control)==0||!Viewport.CanZoom)return;
             var p=e.GetPosition(this);if(!plot.Contains(p))return;
-            e.Handled=true;Viewport.Zoom(Math.Sign(e.Delta),AtX(p));
+            drag.Cancel();e.Handled=true;Viewport.Zoom(Math.Sign(e.Delta),AtX(p));
         }
-        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e){
-            base.OnMouseLeftButtonDown(e);
-            var p=e.GetPosition(this);if(!plot.Contains(p))return;
+        internal void ZoomToRectangle(Rect box){
+            if(plot.IsEmpty||plot.Width<=0||plot.Height<=0)return;
+            var area=PlotRectangleDrag.ToValues(box,plot,Viewport.Min,Viewport.Max,yAxis);
+            Viewport.Select(area.Left,area.Right,area.Low,area.High);
+        }
+        void PickPoint(Point p){
             int index=AtPoint(p,true);
             if(index>=0)Picked?.Invoke(index);
         }

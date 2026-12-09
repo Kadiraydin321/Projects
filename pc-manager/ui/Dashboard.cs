@@ -1,6 +1,5 @@
 using System;
 using System.ComponentModel;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
@@ -9,7 +8,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
-using System.Windows.Input;
 using System.Windows.Automation;
 
 namespace PCManager {
@@ -23,13 +21,11 @@ namespace PCManager {
         readonly TextBox dashIp=new TextBox {IsReadOnly=true,TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto,MaxHeight=108,MinHeight=40};
         readonly StackPanel dashDisks=new StackPanel();
-        readonly DashTrend dashCpuTrend=new DashTrend(),dashRamTrend=new DashTrend();
         Button dashFirewallButton,dashFirewallAllOn,dashFirewallAllOff,dashIpCopy,dashGrant;
         DashboardSessionReading dashSession;
         DashboardReading dashLast;
         bool dashChanging,dashReading,dashReadingSession,dashGrantBusy,dashGrantApplied;
         DateTime dashNextSession;
-        long? dashLastSample;
         string dashDisksKey;
         readonly CultureInfo dashboardCulture=CultureInfo.GetCultureInfo("tr-TR");
 
@@ -66,38 +62,9 @@ namespace PCManager {
             DockPanel.SetDock(dashUpdated,Dock.Right);title.Children.Add(dashUpdated);
             title.Children.Add(DashText("Kaynak kullanımı",17,true));panel.Children.Add(title);
             var meters=DashGrid();
-            DashAddTile(meters,DashResourceCard("\uE950","İşlemci",dashCpuValue,dashCpuDetails,dashCpuTrend));
-            DashAddTile(meters,DashResourceCard("\uE964","Bellek",dashRamValue,dashRamDetails,dashRamTrend));
+            DashAddTile(meters,DashResourceCard("\uE950","İşlemci",dashCpuValue,dashCpuDetails));
+            DashAddTile(meters,DashResourceCard("\uE964","Bellek",dashRamValue,dashRamDetails));
             panel.Children.Add(meters);
-            var trendActions=Buttons();
-            var trendSpan=DashText("Son 24 örnek",12);
-            trendSpan.VerticalAlignment=VerticalAlignment.Center;
-            trendSpan.Margin=new Thickness(0,0,10,3);
-            trendSpan.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
-            trendActions.Children.Add(trendSpan);
-            var near=Add(trendActions,"+",(s,e)=>dashCpuTrend.RequestZoom(1));
-            var far=Add(trendActions,"−",(s,e)=>dashCpuTrend.RequestZoom(-1));
-            var full=Add(trendActions,"Sığdır",(s,e)=>dashCpuTrend.RequestZoom(0));
-            AutomationProperties.SetName(near,"Kaynak grafiğini yakınlaştır");
-            AutomationProperties.SetName(far,"Kaynak grafiğini uzaklaştır");
-            AutomationProperties.SetName(full,"Kaynak grafiğini sığdır");
-            near.ToolTip="Son örneklerin sayısını azaltır. Ctrl + fare tekerleği de kullanılabilir.";
-            far.ToolTip="Daha fazla geçmiş örnek gösterir.";
-            full.ToolTip="İşlemci ve bellek grafiklerinde son 24 örneği gösterir.";
-            void UpdateTrendButtons(){
-                int count=dashCpuTrend.Slots;
-                trendSpan.Text="Son "+count+" örnek";
-                near.IsEnabled=count>3;far.IsEnabled=full.IsEnabled=count<DashboardTrendHistory.Capacity;
-            }
-            void SetTrendZoom(int direction){
-                int count=direction==0?DashboardTrendHistory.Capacity:
-                    DashboardTrendHistory.ZoomSlots(dashCpuTrend.Slots,direction);
-                dashCpuTrend.SetSlots(count);dashRamTrend.SetSlots(count);UpdateTrendButtons();
-            }
-            dashCpuTrend.ZoomRequested+=SetTrendZoom;dashRamTrend.ZoomRequested+=SetTrendZoom;
-            trendActions.Children.Add(PlotFullscreen.Entry(this,"Kaynak kullanımı",new[]{dashCpuTrend,dashRamTrend},
-                new[]{near,far,full},new[]{"İşlemci","Bellek"}));
-            UpdateTrendButtons();panel.Children.Add(trendActions);
             var storage=new StackPanel();storage.Children.Add(DashHeader("\uEDA2","Yerel depolama"));
             dashDisks.Children.Add(DashText("Disk bilgisi okunuyor…",13));storage.Children.Add(dashDisks);
             panel.Children.Add(DashCard(storage));
@@ -183,25 +150,13 @@ namespace PCManager {
             grid.SizeChanged+=(s,e)=>tile.Margin=e.NewSize.Width<455?new Thickness(0,0,0,8):
                 index==0?new Thickness(0,0,5,8):new Thickness(5,0,0,8);
         }
-        static Border DashResourceCard(string icon,string title,TextBlock value,TextBlock info,DashTrend trend){
+        static Border DashResourceCard(string icon,string title,TextBlock value,TextBlock info){
             var body=new StackPanel();body.Children.Add(DashHeader(icon,title));
-            value.FontWeight=FontWeights.SemiBold;body.Children.Add(value);
+            value.FontWeight=FontWeights.SemiBold;
+            AutomationProperties.SetName(value,title+" anlık kullanım yüzdesi");
+            body.Children.Add(value);
             info.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");body.Children.Add(info);
-            trend.Height=66;trend.Margin=new Thickness(0,6,0,0);
-            trend.SetResourceReference(DashTrend.StrokeProperty,"PingAccent");
-            trend.SetResourceReference(DashTrend.TrackProperty,"PingEdge");
-            trend.SetResourceReference(DashTrend.TickInkProperty,"PingMuted");
-            AutomationProperties.SetName(trend,title+" kullanım grafiği");
-            body.Children.Add(trend);
-            var details=DashText("Ayrıntı için grafiğin üzerine gel.",11);
-            details.TextWrapping=TextWrapping.NoWrap;
-            details.TextTrimming=TextTrimming.CharacterEllipsis;
-            details.Margin=new Thickness(0,3,0,0);
-            details.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");
-            trend.Inspected+=(reading,ago)=>details.Text=ago<0?"Ayrıntı için grafiğin üzerine gel.":
-                (ago==0?"En yeni örnek":ago+" örnek önce")+"  ·  "+
-                (reading.HasValue?"%"+reading.Value.ToString("0.0",CultureInfo.GetCultureInfo("tr-TR")):"Ölçüm yok");
-            body.Children.Add(details);return DashCard(body);
+            return DashCard(body);
         }
         static StackPanel DashDrive(DashboardDisk disk,string usedTotal,string free,CultureInfo culture){
             var item=new StackPanel{Margin=new Thickness(0,3,0,6)};
@@ -217,121 +172,6 @@ namespace PCManager {
             var caption=DashText(free+" boş",12);caption.Margin=new Thickness(0,3,0,0);
             caption.SetResourceReference(TextBlock.ForegroundProperty,"PingMuted");item.Children.Add(caption);
             return item;
-        }
-        sealed class DashTrend:FrameworkElement {
-            internal static readonly DependencyProperty StrokeProperty=DependencyProperty.Register("Stroke",typeof(Brush),typeof(DashTrend),
-                new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
-            internal static readonly DependencyProperty TrackProperty=DependencyProperty.Register("Track",typeof(Brush),typeof(DashTrend),
-                new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
-            internal static readonly DependencyProperty TickInkProperty=DependencyProperty.Register("TickInk",typeof(Brush),typeof(DashTrend),
-                new FrameworkPropertyMetadata(null,FrameworkPropertyMetadataOptions.AffectsRender));
-            static readonly Typeface TickFont=new Typeface("Segoe UI");
-            static readonly CultureInfo TickCulture=CultureInfo.GetCultureInfo("tr-TR");
-            const double PlotLeft=33,PlotTop=7;
-            readonly DashboardTrendHistory history=new DashboardTrendHistory();
-            readonly DrawingVisual marker=new DrawingVisual();
-            double?[] visible=Array.Empty<double?>();
-            Point? pointer;
-            int picked=-1;
-            internal int Slots{get;private set;}=DashboardTrendHistory.Capacity;
-            internal event Action<int> ZoomRequested;
-            internal event Action<double?,int> Inspected;
-            internal DashTrend(){
-                ClipToBounds=true;
-                AddVisualChild(marker);
-                Unloaded+=(s,e)=>{pointer=null;RefreshInspection(true);};
-                SizeChanged+=(s,e)=>RefreshInspection(true);
-            }
-            protected override int VisualChildrenCount=>1;
-            protected override Visual GetVisualChild(int index)=>index==0?marker:throw new ArgumentOutOfRangeException(nameof(index));
-            internal void RequestZoom(int direction)=>ZoomRequested?.Invoke(direction);
-            internal void SetSlots(int slots){
-                if(Slots==slots)return;
-                Slots=DashboardTrendHistory.ClampSlots(slots);Refresh();
-            }
-            internal void Add(double? percent,bool reset){
-                history.Add(percent,reset);Refresh();
-            }
-            void Refresh(){
-                visible=history.Snapshot(Slots);
-                RefreshInspection(true);
-                InvalidateVisual();
-            }
-            double PlotWidth=>Math.Max(0,ActualWidth-PlotLeft-3);
-            double PlotHeight=>Math.Max(0,ActualHeight-2*PlotTop);
-            Point Coordinates(int count,int index,double value)=>new Point(
-                PlotLeft+PlotWidth*DashboardTrendHistory.X(count,index,Slots),PlotTop+PlotHeight*(1-value/100));
-            protected override void OnMouseMove(MouseEventArgs e){
-                base.OnMouseMove(e);pointer=e.GetPosition(this);RefreshInspection(false);
-            }
-            protected override void OnMouseLeave(MouseEventArgs e){
-                base.OnMouseLeave(e);pointer=null;RefreshInspection(false);
-            }
-            protected override void OnMouseWheel(MouseWheelEventArgs e){
-                base.OnMouseWheel(e);
-                if((Keyboard.Modifiers&ModifierKeys.Control)==0||e.Delta==0)return;
-                RequestZoom(e.Delta>0?1:-1);e.Handled=true;
-            }
-            void RefreshInspection(bool force){
-                int index=pointer.HasValue&&PlotWidth>0?
-                    DashboardTrendHistory.PickIndex(visible.Length,Slots,Math.Max(0,Math.Min(1,(pointer.Value.X-PlotLeft)/PlotWidth))):-1;
-                if(!force&&picked==index)return;
-                picked=index;
-                using(var dc=marker.RenderOpen()){
-                    if(index>=0){
-                        var stroke=(Brush)GetValue(StrokeProperty);
-                        var sample=visible[index];
-                        var point=Coordinates(visible.Length,index,sample??0);
-                        if(stroke!=null){
-                            dc.DrawLine(new Pen(stroke,1){DashStyle=DashStyles.Dot},new Point(point.X,PlotTop),new Point(point.X,PlotTop+PlotHeight));
-                            if(sample.HasValue)dc.DrawEllipse(stroke,null,point,3,3);
-                        }
-                    }
-                }
-                Inspected?.Invoke(index<0?null:visible[index],index<0?-1:visible.Length-1-index);
-            }
-            protected override void OnRender(DrawingContext drawing){
-                base.OnRender(drawing);
-                double w=PlotWidth,h=PlotHeight;
-                if(w<1||h<2)return;
-                drawing.DrawRectangle(Brushes.Transparent,null,new Rect(0,0,ActualWidth,ActualHeight));
-                var track=(Brush)GetValue(TrackProperty);
-                var labels=(Brush)GetValue(TickInkProperty)??SystemColors.ControlTextBrush;
-                var dpi=VisualTreeHelper.GetDpi(this).PixelsPerDip;
-                int ticks=h>=46?4:h>=26?2:1;
-                var pen=track==null?null:new Pen(track,1);
-                for(int i=0;i<=ticks;i++){
-                    var y=PlotTop+h*i/ticks;
-                    if(pen!=null)drawing.DrawLine(pen,new Point(PlotLeft,y),new Point(w+PlotLeft,y));
-                    var label=new FormattedText("%"+(100-i*(100/ticks)).ToString(TickCulture),TickCulture,
-                        FlowDirection.LeftToRight,TickFont,9,labels,dpi);
-                    drawing.DrawText(label,new Point(PlotLeft-label.Width-5,y-label.Height/2));
-                }
-                var stroke=(Brush)GetValue(StrokeProperty);
-                var values=visible;
-                if(stroke==null||values.Length==0)return;
-                var geometry=new StreamGeometry();
-                var dots=new List<Point>();
-                Point? last=null,previous=null;
-                bool single=false;
-                using(var shape=geometry.Open()){
-                    for(int i=0;i<values.Length;i++){
-                        if(!values[i].HasValue){
-                            if(single&&previous.HasValue)dots.Add(previous.Value);
-                            previous=null;single=false;continue;
-                        }
-                        var point=Coordinates(values.Length,i,values[i].Value);
-                        if(!previous.HasValue){shape.BeginFigure(point,false,false);single=true;}
-                        else{shape.LineTo(point,true,true);single=false;}
-                        previous=point;
-                        if(i==values.Length-1)last=point;
-                    }
-                    if(single&&previous.HasValue&&!last.HasValue)dots.Add(previous.Value);
-                }
-                drawing.DrawGeometry(null,new Pen(stroke,1.7),geometry);
-                foreach(var point in dots)drawing.DrawEllipse(stroke,null,point,1.7,1.7);
-                if(last.HasValue)drawing.DrawEllipse(stroke,null,last.Value,2.3,2.3);
-            }
         }
         string DashboardSize(ulong bytes)=>((double)bytes/(1024*1024*1024)).ToString("0.0",dashboardCulture)+" GB";
         string DashboardPercent(double? percent)=>percent.HasValue?"%"+percent.Value.ToString("0.0",dashboardCulture):"—";
@@ -416,9 +256,7 @@ namespace PCManager {
             if(dashReading)return;
             dashReading=true;
             try{
-                long now=Stopwatch.GetTimestamp();
-                bool reset=DashboardTrendHistory.IsStale(dashLastSample,now,Stopwatch.Frequency);
-                var d=await Task.Run(()=>dashboardPlatform.Read(reset));
+                var d=await Task.Run(dashboardPlatform.Read);
                 if(closing)return;
                 dashLast=d;
                 dashRdp.Text=d.Remote;
@@ -427,7 +265,6 @@ namespace PCManager {
                 dashCpuValue.Text=DashboardPercent(d.Cpu);dashRamValue.Text=DashboardPercent(d.Ram);
                 dashCpuDetails.Text=d.Cpu.HasValue?"Canlı kullanım":"Ölçüm bekleniyor";
                 dashRamDetails.Text=d.Ram.HasValue?DashboardSize(d.RamUsed)+" / "+DashboardSize(d.RamTotal)+" kullanılıyor":"Ölçüm bekleniyor";
-                dashCpuTrend.Add(d.Cpu,reset);dashRamTrend.Add(d.Ram,reset);dashLastSample=now;
                 string diskKey=string.Join("|",d.Disks.Select(x=>x.Name+":"+DashboardSize((ulong)x.Used)+":"+
                     DashboardSize((ulong)x.Total)+":"+((double)x.Used/x.Total).ToString("0.000",dashboardCulture)));
                 if(dashDisksKey!=diskKey){

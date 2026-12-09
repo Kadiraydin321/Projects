@@ -16,8 +16,8 @@ namespace PCManager {
             internal string Name=>Kind==Channel.PA1?"PA 1":Kind==Channel.PA2?"PA 2":Kind==Channel.Difference?"PA 1 − PA 2":"";
             internal bool Dashed=>Kind==Channel.PA2;
             internal double Read(MeasurementWorkbook.Point p){
-                switch(Kind){case Channel.PA1:return p.PA1;case Channel.PA2:return p.PA2;
-                    case Channel.Difference:return p.PA1-p.PA2; // NaN if either measurement is missing
+                switch(Kind){case Channel.PA1:return p.PA1;case Channel.PA2:return MeasurementWorkbook.UsablePa2(p.PA2)?p.PA2:double.NaN;
+                    case Channel.Difference:return MeasurementWorkbook.UsablePa2(p.PA2)?p.PA1-p.PA2:double.NaN;
                     case Channel.PulseWidth:return p.PulseWidth;default:return p.PRI;}
             }
         }
@@ -34,6 +34,10 @@ namespace PCManager {
             if(end.HasValue)MeasurementWorkbook.FrequencyRange(points,end.Value,out _,out afterLast);
             else afterLast=points.Count;
             if(afterLast<first)afterLast=first;
+        }
+        internal static bool HasUsablePa2(MeasurementWorkbook.Group group,double? frequency,double? start,double? end){
+            PointRange(group.Points,frequency,start,end,out int first,out int afterLast);
+            return group.HasUsablePa2(first,afterLast);
         }
         internal static bool TryBound(string text,out double? bound){
             bound=null;
@@ -55,7 +59,9 @@ namespace PCManager {
             internal long EstimatedBytes {get;private set;}
             internal Overlay(MeasurementWorkbook.Group group,Channel channel,CancellationToken token){
                 var req=new Request(group,0,channel);
-                var trace=MeasurementWorkbook.FrequencyTrace.Build(group,req.Read,token,channel!=Channel.Difference);
+                Func<MeasurementWorkbook.Point,bool> rejected=channel==Channel.PA2?
+                    (Func<MeasurementWorkbook.Point,bool>)(p=>MeasurementWorkbook.MissingPa2Code(p.PA2)):null;
+                var trace=MeasurementWorkbook.FrequencyTrace.Build(group,req.Read,token,channel!=Channel.Difference,rejected);
                 Expected=trace.Expected;Blocks=trace.Blocks;
                 var bins=new Dictionary<int,List<MeasurementWorkbook.FrequencyTrace.Step>>();
                 foreach(var edge in trace.Steps(token)){
@@ -69,7 +75,7 @@ namespace PCManager {
                 long size=1024L+64L*EdgeCount+64L*Tracks.Length;
                 foreach(var block in Blocks.Values){
                     token.ThrowIfCancellationRequested();
-                    size+=256L+8L*(block.Raw.Capacity+block.Samples.Capacity);
+                    size+=256L+8L*(block.Raw.Capacity+block.Samples.Capacity)+48L*block.ExcludedCount;
                     if(block.Estimate.HasValue)estimated.Add(block);
                 }
                 Estimates=estimated.ToArray();
@@ -206,11 +212,13 @@ namespace PCManager {
             }
             if(end<first)end=first;
         }
-        internal static PreviewColumn[] ScreenColumns(Series series,double from,double to,bool oneFrequency,int columns){
+        internal static PreviewColumn[] ScreenColumns(Series series,double from,double to,bool oneFrequency,int columns,CancellationToken token=default){
+            token.ThrowIfCancellationRequested();
             var result=new PreviewColumn[columns];
             int Column(double x)=>Math.Max(0,Math.Min(columns-1,(int)((x-from)/(to-from)*columns)));
             if(series.Sweep!=null){
                 foreach(var block in series.Sweep.Blocks.Values){
+                    token.ThrowIfCancellationRequested();
                     if(block.Frequency<from)continue;
                     if(block.Frequency>to)break;
                     int col=Column(block.Frequency);
@@ -221,6 +229,7 @@ namespace PCManager {
                 var rows=series.Request.Group.Points;
                 ViewRows(series,from,to,oneFrequency,out int first,out int end);
                 for(int i=first;i<end;i++){
+                    if((i&1023)==0)token.ThrowIfCancellationRequested();
                     var x=series.Request.Read(rows[i]);
                     double horizontal=oneFrequency?i-series.First+1:rows[i].Frequency;
                     if(horizontal>=from&&horizontal<=to&&!double.IsNaN(x))result[Column(horizontal)].Add(x,x);
@@ -237,7 +246,8 @@ namespace PCManager {
         }
         // Dense previews still show genuine connected traces. Keep each selected
         // repeat independent; do not join across missing rows or estimate modes.
-        internal static List<PreviewPoint> ConnectedPreview(Series series,double from,double to,bool oneFrequency,int budget){
+        internal static List<PreviewPoint> ConnectedPreview(Series series,double from,double to,bool oneFrequency,int budget,CancellationToken token=default){
+            token.ThrowIfCancellationRequested();
             var vertices=new List<PreviewPoint>();
             if(budget<4)return vertices;
             if(series.Sweep!=null){
@@ -248,7 +258,7 @@ namespace PCManager {
                 for(int lane=0;lane<lanes;lane++){
                     int index=lanes==1?0:(int)((long)lane*(tracks.Length-1)/(lanes-1));
                     var track=tracks[index];
-                    AddReduced(TrackPoints(track,from,to),track.Length+1,perLane,vertices);
+                    AddReduced(TrackPoints(track,from,to,token),track.Length+1,perLane,vertices,token);
                 }
                 return vertices;
             }
@@ -260,25 +270,27 @@ namespace PCManager {
                 // Draw corresponding ordinal lanes rather than a vertical zigzag.
                 int lanes=Math.Max(1,Math.Min(12,budget/48));
                 for(int lane=0;lane<lanes;lane++)
-                    AddReduced(PulseLane(series,first,end,lane),Math.Max(1,(end-first)/(lane+1)),budget/lanes,vertices);
+                    AddReduced(PulseLane(series,first,end,lane,token),Math.Max(1,(end-first)/(lane+1)),budget/lanes,vertices,token);
             }else{
                 IEnumerable<PreviewPoint> Points(){
                     bool gap=true;
                     for(int i=first;i<end;i++){
+                        if((i&1023)==0)token.ThrowIfCancellationRequested();
                         double y=series.Request.Read(rows[i]),x=oneFrequency?i-series.First+1:rows[i].Frequency;
                         if(double.IsNaN(y)){gap=true;continue;}
                         if(x<from||x>to)continue;
                         yield return new PreviewPoint(x,y,gap);gap=false;
                     }
                 }
-                AddReduced(Points(),end-first,budget,vertices);
+                AddReduced(Points(),end-first,budget,vertices,token);
             }
             return vertices;
         }
-        static IEnumerable<PreviewPoint> TrackPoints(MeasurementWorkbook.FrequencyTrace.Step[] track,double from,double to){
+        static IEnumerable<PreviewPoint> TrackPoints(MeasurementWorkbook.FrequencyTrace.Step[] track,double from,double to,CancellationToken token){
             double previous=double.NaN;
             bool wasEstimated=false;
             foreach(var edge in track){
+                token.ThrowIfCancellationRequested();
                 if(edge.RightFrequency<from)continue;
                 if(edge.LeftFrequency>to)break;
                 bool estimated=edge.StartEstimated||edge.EndEstimated;
@@ -288,10 +300,11 @@ namespace PCManager {
                 previous=edge.RightFrequency;wasEstimated=estimated;
             }
         }
-        static IEnumerable<PreviewPoint> PulseLane(Series series,int first,int end,int ordinal){
+        static IEnumerable<PreviewPoint> PulseLane(Series series,int first,int end,int ordinal,CancellationToken token){
             var rows=series.Request.Group.Points;
             double previous=double.NaN;
             for(int i=first;i<end;){
+                token.ThrowIfCancellationRequested();
                 var f=rows[i].Frequency;
                 int j=i+1;while(j<end&&rows[j].Frequency==f)j++;
                 double y=i+ordinal<j?series.Request.Read(rows[i+ordinal]):double.NaN;
@@ -301,7 +314,7 @@ namespace PCManager {
                 i=j;
             }
         }
-        static void AddReduced(IEnumerable<PreviewPoint> input,int expected,int limit,List<PreviewPoint> output){
+        static void AddReduced(IEnumerable<PreviewPoint> input,int expected,int limit,List<PreviewPoint> output,CancellationToken token){
             if(limit<4)return;
             int cap=output.Count+limit;
             int stride=Math.Max(1,(int)Math.Ceiling(expected/(double)Math.Max(1,limit/4)));
@@ -322,6 +335,7 @@ namespace PCManager {
                 n=0;
             }
             foreach(var point in input){
+                token.ThrowIfCancellationRequested();
                 if(point.Start||n==stride)Flush();
                 if(output.Count>=cap)break;
                 if(n==0){head=min=max=point;minOrder=maxOrder=0;}
@@ -341,6 +355,8 @@ namespace PCManager {
                 ct.ThrowIfCancellationRequested();
                 var points=req.Group.Points;
                 PointRange(points,frequency,start,end,out int first,out int afterLast);
+                if((req.Kind==Channel.PA2||req.Kind==Channel.Difference)&&
+                    !req.Group.HasUsablePa2(first,afterLast,ct))continue;
                 bool any=false,repeated=false;
                 for(int i=first;i<afterLast;i++){
                     if((i&1023)==0)ct.ThrowIfCancellationRequested();

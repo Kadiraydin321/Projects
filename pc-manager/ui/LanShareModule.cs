@@ -19,7 +19,7 @@ namespace PCManager {
         CancellationTokenSource lanSending;
         Window lanQuestion;
         TaskCompletionSource<string> lanPendingDecision;
-        string lanFolder=Environment.GetFolderPath(Environment.SpecialFolder.Personal);
+        string lanFolder=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         readonly TextBox lanAlias=new TextBox{MaxLength=60,Text=Environment.MachineName};
         readonly TextBox lanAddress=new TextBox{MaxLength=15};
         readonly PasswordBox lanInvitation=new PasswordBox{MaxLength=179};
@@ -100,6 +100,7 @@ namespace PCManager {
 
             var folder=new StackPanel();folder.Children.Add(LanTitle("Kayıt klasörü"));
             lanFolderPath.Text=lanFolder;
+            if(!Directory.Exists(lanFolder))lanFolderNotice.Warn("Masaüstü bulunamadı. Dosya almadan önce bir klasör seç.");
             var folderRow=new DockPanel{Margin=new Thickness(0,8,0,0)};
             var folderActions=new WrapPanel();DockPanel.SetDock(folderActions,Dock.Right);folderRow.Children.Add(folderActions);
             Add(folderActions,"Değiştir…",(s,e)=>ChooseLanFolder());
@@ -259,6 +260,7 @@ namespace PCManager {
         }
         async Task StartLanReceiving() {
             if(lanStarting||closing||lanReceiver!=null&&lanMobileReceiver!=null)return;
+            if(!Directory.Exists(lanFolder)){lanFolderNotice.Error("Kayıt klasörü bulunamadı. “Değiştir…” ile bir klasör seç.");return;}
             lanStarting=true;lanToggle.IsEnabled=false;lanAlias.IsEnabled=false;lanEnableMobile.IsEnabled=false;
             var generation=lanReceiver!=null||lanMobileReceiver!=null?lanGeneration:++lanGeneration;
             var alias=lanAlias.Text;string nativeError=null,phoneError=null;
@@ -346,6 +348,10 @@ namespace PCManager {
             QueueLanUi(()=>{
                 if(ct.IsCancellationRequested||decision.Task.IsCompleted||generation!=lanGeneration){decision.TrySetResult(null);return;}
                 var dir=lanFolder;
+                if(!Directory.Exists(dir)){
+                    lanFolderNotice.Error("Kayıt klasörü artık erişilebilir değil. Bir klasör seç ve gönderimi yeniden dene.");
+                    decision.TrySetResult(null);return;
+                }
                 bool ownerVisible=IsVisible&&WindowState!=WindowState.Minimized;
                 var prompt=new Window{Title="PC Manager · Dosya isteği",Width=495,SizeToContent=SizeToContent.Height,
                     ResizeMode=ResizeMode.NoResize,WindowStartupLocation=ownerVisible?WindowStartupLocation.CenterOwner:

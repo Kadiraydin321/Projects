@@ -135,6 +135,15 @@ static class Program {
         var selected=MeasurementPlotData.ConnectedPreview(f.Series.Single(),f.From,f.To,true,150);
         Check(selected.Count<=150&&selected.Any(p=>p.X>=361&&p.Start)&&selected.All(p=>p.X<=280||p.X>=361),
             "the overview never joins across a missing measurement run");
+        bool linksCanceled=false,columnsCanceled=false;
+        using(var cancel=new System.Threading.CancellationTokenSource()){
+            cancel.Cancel();
+            try{MeasurementPlotData.ConnectedPreview(f.Series.Single(),f.From,f.To,true,150,cancel.Token);}
+            catch(OperationCanceledException){linksCanceled=true;}
+            try{MeasurementPlotData.ScreenColumns(f.Series.Single(),f.From,f.To,true,120,cancel.Token);}
+            catch(OperationCanceledException){columnsCanceled=true;}
+        }
+        Check(linksCanceled&&columnsCanceled,"obsolete line and column preparation honors cancellation");
         Console.WriteLine("PASS connected preview keeps real variations, bounded geometry and gaps.");
     }
     static void VerifyPaDifference(){
@@ -172,10 +181,55 @@ static class Program {
         Check(f.Series.Count==0&&!f.DifferenceMin.HasValue&&!f.DifferenceMax.HasValue,"unpaired selections do not produce a plot");
         Console.WriteLine("PASS PA1 − PA2: signed same-row pairs, gaps, independent areas, MHz filtering and zero line");
     }
+    static void VerifyAutomaticLineDetection(){
+        var single=new MeasurementWorkbook.Group{Name="Tek"};
+        var mixed=new MeasurementWorkbook.Group{Name="Karma"};
+        var onlyTwo=new MeasurementWorkbook.Group{Name="PA2"};
+        void Add(MeasurementWorkbook.Group g,double f,double a,double b){
+            g.Points.Add(new MeasurementWorkbook.Point{Frequency=f,PA1=a,PA2=b,Row=g.Points.Count+2});
+        }
+        Add(single,1000,-28,-100);Add(single,1000,-29,double.NaN);Add(single,1025,-25,-1000);
+        Add(mixed,1000,-25,-100);Add(mixed,1025,-25,-60);Add(mixed,1025,-26,-99.8);Add(mixed,1025,-26,-1000);
+        Add(onlyTwo,1000,double.NaN,-99.9);
+        foreach(var group in new[]{single,mixed,onlyTwo})group.IndexPaChannels(default);
+        Check(!MeasurementPlotData.HasUsablePa2(single,null,null,null),"placeholder-only PA2 hidden");
+        Check(!MeasurementPlotData.HasUsablePa2(mixed,1000,null,null)&&MeasurementPlotData.HasUsablePa2(mixed,1025,null,null),
+            "selection-specific detection restores a real PA2 trace");
+        Check(!MeasurementPlotData.HasUsablePa2(mixed,null,1000,1010)&&MeasurementPlotData.HasUsablePa2(mixed,null,1000,1025),
+            "range filtering has the same detection rule");
+        Check(MeasurementPlotData.HasUsablePa2(onlyTwo,null,null,null),"a PA2-only dataset is not discarded");
+        var one=new MeasurementPlotData.Request(single,0,MeasurementPlotData.Channel.PA1);
+        var fake=new MeasurementPlotData.Request(single,0,MeasurementPlotData.Channel.PA2);
+        var delta=new MeasurementPlotData.Request(single,0,MeasurementPlotData.Channel.Difference);
+        var real=new MeasurementPlotData.Request(mixed,1,MeasurementPlotData.Channel.PA2);
+        var singleFrame=MeasurementPlotData.Prepare(new[]{one,fake,delta},true,null,default);
+        Check(singleFrame.Series.Count==1&&singleFrame.HasPA1&&!singleFrame.HasPA2&&!singleFrame.HasDifference&&singleFrame.Low>-90,
+            "a placeholder changes neither axis, legend, nor PA difference");
+        var dualFrame=MeasurementPlotData.Prepare(new[]{one,fake,real},true,1025,default);
+        var sweep=MeasurementPlotData.Prepare(new[]{real},true,null,default);
+        var block=sweep.Series.Single().Sweep.Blocks[1025];
+        Check(!block.TryValue(2,3,out _,out _),"intentional out-of-range slots cannot be filled by an estimate");
+        Check(dualFrame.Series.Count==2&&dualFrame.HasPA1&&dualFrame.HasPA2&&dualFrame.Low<=-99.8&&dualFrame.Low>-150&&mixed.Points[3].PA2==-1000&&double.IsNaN(real.Read(mixed.Points[3])),
+            "keep PA2 just above the threshold and exclude even mixed-in -1000 samples");
+        string path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".xlsx");
+        try{
+            using(var z=ZipFile.Open(path,ZipArchiveMode.Create)){
+                Put(z,"xl/workbook.xml","<workbook xmlns:r='urn:r'><sheets><sheet name='Tek hat' r:id='r1'/></sheets></workbook>");
+                Put(z,"xl/_rels/workbook.xml.rels","<Relationships><Relationship Id='r1' Type='urn:x/worksheet' Target='worksheets/sheet1.xml'/></Relationships>");
+                Put(z,"xl/worksheets/sheet1.xml","<worksheet><sheetData><row r='1'><c r='F1'><v>MHz</v></c><c r='J1'><v>PA 1</v></c><c r='V1'><v>Alan</v></c></row>"+
+                    "<row r='2'><c r='F2'><v>1000</v></c><c r='J2'><v>-25</v></c><c r='V2'><v>Tek</v></c></row></sheetData></worksheet>");
+            }
+            var imported=MeasurementWorkbook.Read(path).Groups.Single();
+            Check(imported.Points.Single().PA1==-25&&!MeasurementPlotData.HasUsablePa2(imported,null,null,null),
+                "Excel without a PA2 header or column loads in single-line mode");
+        }finally{File.Delete(path);}
+        Console.WriteLine("PASS single/dual PA detection: missing K, -100 and -1000 cutoff, filters, mixed areas, genuine lows.");
+    }
     static void Main(){
         CheckConnectedPreview();
         VerifySweepCache();
         VerifyPaDifference();
+        VerifyAutomaticLineDetection();
         LargeWorkbook();
         var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".xlsx");
         try{
@@ -212,8 +266,6 @@ static class Program {
                 "preserve all repeated frequencies in each group and original order");
             Check(b.Points[1].Row==5&&!b.Points[1].HasMeasurement&&double.IsNaN(b.Points[1].PA2),
                 "an entirely blank/invalid measurement row still reserves its original repeat slot");
-            Check(MeasurementWorkbook.InitialFrequency(b,default)==null&&MeasurementWorkbook.InitialFrequency(a,default)==1000,
-                "initial frequency must have two actual readings in the checked area");
             var trailingBlank=MeasurementPlotData.Prepare(
                 new[]{new MeasurementPlotData.Request(b,0,MeasurementPlotData.Channel.PA1)},true,1000,default);
             Check(trailingBlank.Series.Count==1&&trailingBlank.From==1&&trailingBlank.To==2&&trailingBlank.Series[0].End==2,

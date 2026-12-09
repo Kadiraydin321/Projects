@@ -5,6 +5,7 @@ using System.Threading;
 using PCManager;
 static class Program {
     static void Check(bool ok,string message){if(!ok)throw new Exception(message);Console.WriteLine("PASS "+message);}
+    static bool Rejected(Action action){try{action();return false;}catch(IOException){return true;}}
     static void Main(){
         string parent=Path.Combine(Path.GetTempPath(),"pcm-storage-"+Guid.NewGuid().ToString("N"));
         string root=Path.Combine(parent,"selected");
@@ -48,6 +49,45 @@ static class Program {
             try{StorageScanEngine.Read(root,new CancellationToken(true));}catch(OperationCanceledException){cancelled=true;}
             Check(cancelled,"pre-cancelled work reads nothing");
             Check(new FileInfo(Path.Combine(root,"B","nested","big")).Length==100,"scan did not modify any data");
+
+            var pickedFolder=result.TopFolders[0];
+            var pickedFile=result.TopFiles[0];
+            Check(StorageScanSelection.Check(result,pickedFile,false,CancellationToken.None)==Path.Combine(root,"B","nested","big"),
+                "the selected real file is a strict child of the scan");
+            Check(StorageScanSelection.Check(result,pickedFolder,true,CancellationToken.None)==Path.Combine(root,"B"),
+                "a regular selected folder passes bounded tree validation");
+            var unfamiliar=new StorageScanRow(pickedFile.RelativePath,pickedFile.Bytes,false,pickedFile.CreatedUtc,pickedFile.ModifiedUtc);
+            Check(Rejected(()=>StorageScanSelection.Check(result,unfamiliar,false,CancellationToken.None)),
+                "a row from outside the captured result is rejected");
+            var original=result.TopFiles;
+            try{
+                var traversal=new StorageScanRow(Path.Combine("..","outside","not-included"),4000,false,pickedFile.CreatedUtc,pickedFile.ModifiedUtc);
+                result.TopFiles=new[]{traversal};
+                Check(Rejected(()=>StorageScanSelection.Check(result,traversal,false,CancellationToken.None)),
+                    "a traversal segment cannot reach outside the scan");
+                var rootEntry=new StorageScanRow(".",0,true,result.RootCreatedUtc,Directory.GetLastWriteTimeUtc(root));
+                var savedFolders=result.TopFolders;
+                try{
+                    result.TopFolders=new[]{rootEntry};
+                    Check(Rejected(()=>StorageScanSelection.Check(result,rootEntry,false,CancellationToken.None)),
+                        "even an injected folder row cannot address the scan root");
+                }finally{result.TopFolders=savedFolders;}
+            }finally{result.TopFiles=original;}
+            File.AppendAllText(Path.Combine(root,"B","nested","big"),"changed");
+            Check(Rejected(()=>StorageScanSelection.Check(result,pickedFile,false,CancellationToken.None)),
+                "metadata and length changes make a file selection stale");
+            if(hasLinks){
+                Directory.CreateSymbolicLink(Path.Combine(root,"B","outside-link"),outside);
+                var fresh=StorageScanEngine.Read(root,CancellationToken.None);
+                var linked=fresh.TopFolders.Single(row=>row.RelativePath=="B");
+                Check(Rejected(()=>StorageScanSelection.Check(fresh,linked,true,CancellationToken.None)),
+                    "a folder containing a redirected descendant is not recursively operated on");
+                Check(File.Exists(Path.Combine(outside,"not-included")),"outside synthetic sentinel remains untouched");
+            }
+            bool actionCancelled=false;
+            try{StorageScanSelection.Check(result,pickedFile,true,new CancellationToken(true));}
+            catch(OperationCanceledException){actionCancelled=true;}
+            Check(actionCancelled,"selection preflight honors cancellation before reading paths");
 
             string cap=Path.Combine(parent,"cap");Directory.CreateDirectory(cap);
             for(int i=0;i<80;i++)File.WriteAllBytes(Path.Combine(cap,i.ToString("00")),new byte[i]);

@@ -12,7 +12,11 @@ namespace PCManager {
         public string RelativePath {get;}
         public decimal Bytes {get;}
         public string DisplaySize=>Size(Bytes);
-        internal StorageScanRow(string relative,decimal bytes){RelativePath=relative;Bytes=bytes;}
+        internal readonly bool IsDirectory;
+        internal readonly DateTime CreatedUtc,ModifiedUtc;
+        internal StorageScanRow(string relative,decimal bytes,bool directory,DateTime created,DateTime modified){
+            RelativePath=relative;Bytes=bytes;IsDirectory=directory;CreatedUtc=created;ModifiedUtc=modified;
+        }
         internal static string Size(decimal bytes){
             if(bytes<1024)return bytes.ToString("N0",Turkish)+" B";
             string[] units={"KiB","MiB","GiB","TiB","PiB","EiB"};
@@ -29,6 +33,8 @@ namespace PCManager {
             internal decimal Total;
             internal StopReason Stop;
             internal StorageScanRow[] TopFolders,TopFiles;
+            internal string Root;
+            internal DateTime RootCreatedUtc;
             internal readonly List<string> ErrorExamples=new List<string>();
         }
         sealed class Biggest {
@@ -37,9 +43,10 @@ namespace PCManager {
                     int cmp=a.Bytes.CompareTo(b.Bytes);
                     return cmp==0?string.CompareOrdinal(b.RelativePath,a.RelativePath):cmp;
                 }));
-            internal void Add(string path,decimal bytes){
-                if(rows.Count>=TopCount&&bytes<rows.Min.Bytes)return;
-                if(rows.Add(new StorageScanRow(path,bytes))&&rows.Count>TopCount)rows.Remove(rows.Min);
+            internal bool Needs(decimal bytes)=>rows.Count<TopCount||bytes>=rows.Min.Bytes;
+            internal void Add(string path,decimal bytes,bool directory,DateTime created,DateTime modified){
+                if(!Needs(bytes))return;
+                if(rows.Add(new StorageScanRow(path,bytes,directory,created,modified))&&rows.Count>TopCount)rows.Remove(rows.Min);
             }
             internal StorageScanRow[] ToArray()=>rows.Reverse().ToArray();
         }
@@ -47,8 +54,9 @@ namespace PCManager {
             internal readonly string Relative;
             internal readonly IEnumerator<FileSystemInfo> Entries;
             internal decimal Total;
-            internal Folder(string path,string relative){
-                Relative=relative;
+            internal readonly DateTime CreatedUtc,ModifiedUtc;
+            internal Folder(string path,string relative,DateTime created=default(DateTime),DateTime modified=default(DateTime)){
+                Relative=relative;CreatedUtc=created;ModifiedUtc=modified;
                 Entries=new DirectoryInfo(path).EnumerateFileSystemInfos().GetEnumerator();
             }
             public void Dispose(){Entries.Dispose();}
@@ -73,7 +81,7 @@ namespace PCManager {
             string full=CheckedRoot(root);
             var watch=Stopwatch.StartNew();
             var budget=duration??TimeSpan.FromSeconds(DefaultSeconds);
-            var result=new Result();
+            var result=new Result{Root=full,RootCreatedUtc=Directory.GetCreationTimeUtc(full)};
             var folders=new Biggest();
             var files=new Biggest();
             var stack=new Stack<Folder>();
@@ -85,7 +93,7 @@ namespace PCManager {
                 var current=stack.Pop();
                 current.Dispose();
                 if(stack.Count==0){result.Total=current.Total;return;}
-                if(stack.Count==1)folders.Add(current.Relative,current.Total);
+                if(stack.Count==1)folders.Add(current.Relative,current.Total,true,current.CreatedUtc,current.ModifiedUtc);
                 stack.Peek().Total+=current.Total;
             }
             try{
@@ -109,11 +117,14 @@ namespace PCManager {
                             if(stack.Count>=MaxDepth){result.SkippedDepth++;continue;}
                             // Recheck before entering, as the selected tree may be edited during the scan.
                             if(IsLink(File.GetAttributes(entry.FullName))){result.SkippedLinks++;continue;}
-                            stack.Push(new Folder(entry.FullName,relative));
+                            stack.Push(stack.Count==1?
+                                new Folder(entry.FullName,relative,entry.CreationTimeUtc,entry.LastWriteTimeUtc):
+                                new Folder(entry.FullName,relative));
                             result.Folders++;
                         }else {
                             long bytes=((FileInfo)entry).Length;
-                            result.Files++;folder.Total+=bytes;files.Add(relative,bytes);
+                            result.Files++;folder.Total+=bytes;
+                            if(files.Needs(bytes))files.Add(relative,bytes,false,entry.CreationTimeUtc,entry.LastWriteTimeUtc);
                         }
                     }catch(Exception e) when(Expected(e)){Fault(relative);}
                 }

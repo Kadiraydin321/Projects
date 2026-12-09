@@ -18,8 +18,8 @@ namespace PCManager {
                 switch(Id){
                     case "dashboard":case "inventory":case "storage-scan":return "Bilgisayar";
                     case "ethernet":case "ping":case "usb":case "com":return "Ağ ve Cihazlar";
-                    case "scpi":case "measurement":case "rf-calculator":case "touchstone":case "cable-loss":return "RF ve Ölçüm";
-                    case "compare":case "lan-share":return "Dosyalar";
+                    case "vna-cal":case "scpi":case "measurement":case "rf-calculator":case "touchstone":case "cable-loss":return "RF ve Ölçüm";
+                    case "compare":case "folder-templates":case "lan-share":return "Dosyalar";
                     default:throw new InvalidOperationException("Modül kategorisi eksik: "+Id);
                 }
             }
@@ -65,6 +65,7 @@ namespace PCManager {
                 case "rf-calculator":path="M1,15 H17 M3,2 H15 V12 H3 Z M5,8 H7 L9,5 11,9 13,7";break;
                 case "measurement":path="M2,2 V16 H17 M5,12 L9,7 12,10 16,4";break;
                 case "compare":path="M2,4 H16 M5,1 L2,4 5,7 M2,12 H16 M13,9 L16,12 13,15";break;
+                case "folder-templates":path="M2,4 H8 L10,6 H16 V15 H2 Z M5,10 H12 M5,12 H10";break;
                 case "lan-share":path="M3,10 V16 H15 V10 M9,13 V2 M5,6 L9,2 13,6";break;
                 default:path="M2,2 H16 V16 H2 Z";break;
             }
@@ -78,7 +79,7 @@ namespace PCManager {
         }
         void RegisterBuiltInModules(){
             RegisterModule(new WorkspaceModule("dashboard","Genel bakış","Windows oturumu, kaynak kullanımı ve ağ durumu.",BuildDashboard,RefreshDashboard,RefreshDashboard));
-            RegisterModule(new WorkspaceModule("inventory","Sistem envanteri","Windows, donanım ve yerel disk bilgilerini gör; istersen metin raporu kaydet.",BuildSystemInventory));
+            RegisterModule(new WorkspaceModule("inventory","Sistem envanteri","Donanımı, Windows’u ve kurulu uygulamaları incele; gerektiğinde rapor al.",BuildSystemInventory));
             RegisterModule(new WorkspaceModule("storage-scan","Klasör boyutu","Yerel bir klasörde en çok alan kullanan alt klasör ve dosyaları gör.",BuildStorageScan));
             RegisterModule(new WorkspaceModule("ethernet","Ethernet","Adaptörünü seç; kayıtlı ve etkin IP adreslerini ayrı gör.",BuildEthernet,
                 ()=>SelectedEthernet==null?LoadEthernet(null):RefreshEthernetLive(),RefreshEthernetLive));
@@ -87,11 +88,13 @@ namespace PCManager {
             RegisterModule(new WorkspaceModule("usb","USB Portları","Bağlı aygıtı adına, portuna veya VID:PID değerine göre bul.",BuildUsb,LoadUsb,LoadUsb));
             RegisterModule(new WorkspaceModule("com","COM Portları","Bağlı seri portları ve NPort IP eşleşmelerini gör.",BuildCom,LoadCom,LoadCom,true));
             RegisterModule(new WorkspaceModule("scpi","Keysight simülatörü","Modeli seç, yerelde başlat ve VISA adresini kopyala.",BuildScpi,LoadScpi,LoadScpi));
-            RegisterModule(new WorkspaceModule("measurement","Ölçüm grafiği","Excel’den PA, Pulse Width ve PRI ölçümlerini incele.",BuildMeasurement));
-            RegisterModule(new WorkspaceModule("rf-calculator","RF hesaplayıcı","Güç, VSWR ve kablo gecikmesini çevrimdışı hesapla.",BuildRfCalculator));
-            RegisterModule(new WorkspaceModule("touchstone","Touchstone","Tek veya iki portlu ölçüm dosyalarını aç ve S-parametrelerini çiz.",BuildTouchstone));
-            RegisterModule(new WorkspaceModule("cable-loss","Kablo kaybı","XML ve Touchstone ölçümlerinde frekansa göre iletim, yansıma veya kaybı çiz.",BuildCableLoss));
+            RegisterModule(new WorkspaceModule("measurement","Excel ölçüm grafiği","Excel’den PA, Pulse Width ve PRI ölçümlerini incele.",BuildMeasurement));
+            RegisterModule(new WorkspaceModule("vna-cal","VNA kalibrasyonu","Keysight analizörünü bağla, RF şablonuyla kalibrasyon al ve cihazda sakla.",BuildVnaCalibration,()=>vnaAuto?.Invoke()??Task.CompletedTask));
+            RegisterModule(new WorkspaceModule("rf-calculator","RF hesaplayıcı","Güç, VSWR, darbe, dalga boyu ve kablo hesaplarını çevrimdışı yap.",BuildRfCalculator));
+            RegisterModule(new WorkspaceModule("touchstone","Ölçüm grafiği çizdir","XML ile .s1p/.s2p dosyalarını aç; kayıp grafiğini veya S-parametrelerini incele.",BuildMeasurementPlots));
+            RegisterModule(new WorkspaceModule("cable-loss","Kablo kaybı ölçümü","Bağlı cihazlarla canlı ölçüm yap; sonucu grafik olarak aç.",BuildLiveCableWorkspace));
             RegisterModule(new WorkspaceModule("compare","Karşılaştırma","İki dosyayı veya klasörü seç ya da sürükleyip bırak.",BuildComparison));
+            RegisterModule(new WorkspaceModule("folder-templates","Klasör şablonları","Dosya adlarını ve bayt farklarını kayıtlı bir şablonla karşılaştır.",BuildFolderTemplates));
             RegisterModule(new WorkspaceModule("lan-share","Ağ paylaşımı","Dosyayı seç, yakındaki bilgisayara gönder.",BuildLanShare,RefreshLanOnOpen));
         }
         bool EnsureWorkspace(TabItem tab){

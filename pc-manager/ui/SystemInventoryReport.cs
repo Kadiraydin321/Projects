@@ -16,6 +16,26 @@ namespace PCManager {
     }
     internal static class InventoryReport {
         static readonly CultureInfo Turkish=CultureInfo.GetCultureInfo("tr-TR");
+        internal static readonly string[] SectionNames={"Windows","Bilgisayar ve BIOS","İşlemci","Bellek","Grafik ve ekran",
+            "Fiziksel diskler","Yerel depolama","Ağ bağdaştırıcıları","Pil","Kurulu uygulamalar"};
+        internal static IEnumerable<InventoryRow> Order(IEnumerable<InventoryRow> rows)=>rows.OrderBy(row=>{
+            int index=Array.IndexOf(SectionNames,row.Category);
+            return index<0?int.MaxValue:index;
+        }).ThenBy(row=>row.Category,StringComparer.Create(Turkish,true)).ThenBy(row=>row.Item,StringComparer.Create(Turkish,true));
+        internal static bool Matches(InventoryRow row,string section,string search){
+            if(!string.IsNullOrEmpty(section)&&row.Category!=section)return false;
+            search=(search??"").Trim();
+            return search.Length==0||new[]{row.Category,row.Item,row.Value}.Any(value=>
+                Turkish.CompareInfo.IndexOf(value,search,CompareOptions.IgnoreCase|CompareOptions.IgnoreNonSpace)>=0||
+                CultureInfo.InvariantCulture.CompareInfo.IndexOf(value,search,CompareOptions.IgnoreCase|CompareOptions.IgnoreNonSpace)>=0);
+        }
+        internal static string MemoryType(ulong kind){
+            switch(kind){
+                case 20:return "DDR";case 21:return "DDR2";case 24:return "DDR3";
+                case 26:return "DDR4";case 27:return "LPDDR";case 28:return "LPDDR2";case 29:return "LPDDR3";
+                case 30:return "LPDDR4";case 34:return "DDR5";case 35:return "LPDDR5";default:return null;
+            }
+        }
         internal static string Clean(string value){
             if(string.IsNullOrWhiteSpace(value))return "";
             var text=new StringBuilder();

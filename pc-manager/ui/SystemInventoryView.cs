@@ -13,8 +13,17 @@ namespace PCManager {
         UIElement BuildSystemInventory(){
             var panel=new DockPanel {Margin=new Thickness(14)};
             var top=new StackPanel();
-            top.Children.Add(Note("Windows, işlemci, bellek, grafik ve yerel disk bilgileri. Seri numarası, kullanıcı adı ve IP adresi bu rapora alınmaz."));
+            top.Children.Add(Note("Donanım, Windows, ağ bağdaştırıcıları ve masaüstü uygulamaları. Rapor yerel olarak kaydedilir; seri numarası, kullanıcı hesabı, IP/MAC adresi ve lisans anahtarı okunmaz."));
             var actions=Buttons();top.Children.Add(actions);
+            var filters=new WrapPanel{Margin=new Thickness(0,4,0,4)};
+            const string everything="Tüm bölümler";
+            var category=new ComboBox{MinWidth=164,ItemsSource=new[]{everything}.Concat(InventoryReport.SectionNames),SelectedIndex=0,
+                Margin=new Thickness(0,0,8,4)};
+            var search=new TextBox{Width=180,MaxLength=120,ToolTip="Bilgi, değer veya bölüm adıyla ara",Margin=new Thickness(0,0,8,4)};
+            var count=Note("");
+            System.Windows.Automation.AutomationProperties.SetName(category,"Envanter bölümü");
+            System.Windows.Automation.AutomationProperties.SetName(search,"Envanterde ara");
+            filters.Children.Add(category);filters.Children.Add(search);filters.Children.Add(count);top.Children.Add(filters);
             var status=new InlineNotice();top.Children.Add(status);
             var grid=Table(new[]{"Bölüm|Category","Bilgi|Item","Değer|Value"});
             grid.Columns[0].Width=new DataGridLength(1,DataGridLengthUnitType.Star);
@@ -24,49 +33,64 @@ namespace PCManager {
 
             List<InventoryRow> snapshot=null;
             DateTimeOffset captured=default(DateTimeOffset);
-            bool busy=false,started=false;
+            bool busy=false,started=false,reading=false;
+            int detailGeneration=0;
             Task<List<InventoryRow>> detail=null;
+            var arrived=new List<InventoryRow>();
+            List<InventoryRow> basicRows=null;
             var life=new CancellationTokenSource();
             var cancellation=life.Token;
             Button reload=null,save=null;
-            void Display(IEnumerable<InventoryRow> rows){
-                snapshot=rows.GroupBy(x=>x.Category)
-                    .OrderBy(g=>Array.IndexOf(new[]{"Windows","İşlemci","Bellek","Grafik","Yerel depolama"},g.Key))
-                    .SelectMany(g=>g).ToList();
-                grid.ItemsSource=snapshot;
-                captured=DateTimeOffset.Now;
+            void ApplyFilter(){
+                var chosen=category.SelectedIndex>0?(string)category.SelectedItem:null;
+                if(snapshot==null)return;
+                var visible=snapshot.Where(row=>InventoryReport.Matches(row,chosen,search.Text)).ToList();
+                grid.ItemsSource=visible;
+                count.Text=visible.Count+" / "+snapshot.Count+" bilgi";
             }
-            async Task<List<InventoryRow>> ReadDetail(){
-                // Consume late provider failures even if the display has stopped waiting.
-                try{return await Task.Run(()=>SystemInventoryPlatform.ReadDetails(cancellation),cancellation);}
+            category.SelectionChanged+=(s,e)=>ApplyFilter();
+            search.TextChanged+=(s,e)=>ApplyFilter();
+            void Display(IEnumerable<InventoryRow> rows){
+                snapshot=InventoryReport.Order(rows).ToList();ApplyFilter();captured=DateTimeOffset.Now;
+            }
+            async Task<List<InventoryRow>> ReadDetail(IProgress<List<InventoryRow>> progress){
+                try{return await SystemInventoryPlatform.ReadDetails(cancellation,progress);}
                 catch(OperationCanceledException){return null;}
-                catch(SystemException){return new List<InventoryRow>{new InventoryRow("Windows","WMI","Donanım ayrıntıları okunamadı.")};}
+                catch(SystemException){
+                    return arrived.Concat(new[]{new InventoryRow("Windows","WMI","Bazı donanım ayrıntıları okunamadı.")}).ToList();
+                }
             }
             async Task Refresh(){
                 if(busy||closing)return;
-                busy=true;reload.IsEnabled=false;save.IsEnabled=false;status.Text="Sistem bilgileri okunuyor…";
+                busy=reading=true;reload.IsEnabled=false;save.IsEnabled=false;status.Text="Sistem bilgileri okunuyor…";
                 try{
                     var basic=await Task.Run(()=>SystemInventoryPlatform.Read(cancellation),cancellation);
                     if(closing)return;
-                    Display(basic);
-                    if(detail==null||detail.IsCompleted)detail=ReadDetail();
+                    basicRows=basic;
+                    if(detail==null||detail.IsCompleted){
+                        arrived.Clear();
+                        int generation=++detailGeneration;
+                        detail=ReadDetail(new Progress<List<InventoryRow>>(chunk=>{
+                            if(closing||generation!=detailGeneration)return;
+                            arrived.AddRange(chunk);
+                            if(reading&&basicRows!=null)Display(basicRows.Concat(arrived));
+                        }));
+                    }
+                    Display(basic.Concat(arrived));
                     if(await Task.WhenAny(detail,Task.Delay(TimeSpan.FromSeconds(7),cancellation))!=detail){
                         if(closing)return;
-                        basic.Add(new InventoryRow("Windows","WMI","Ayrıntı sorgusu zaman aşımına uğradı."));
-                        Display(basic);
-                        status.Warn("Bazı donanım ayrıntıları zamanında okunamadı. Temel bilgiler kullanılabilir.");
+                        Display(basic.Concat(arrived));
+                        status.Warn("Bazı ayrıntılar zamanında gelmedi. Okunabilen bilgiler gösteriliyor.");
                     }else{
                         if(closing)return;
-                        var extra=await detail;
-                        if(extra!=null)basic.AddRange(extra);
-                        Display(basic);
-                        status.Text=snapshot.Count+" bilgi · "+captured.ToString("HH:mm:ss");
+                        Display(basic.Concat((IEnumerable<InventoryRow>)await detail??arrived));
+                        status.Text="Son kontrol: "+captured.ToString("HH:mm:ss");
                     }
                 }catch(OperationCanceledException){}
                 catch(SystemException){
                     if(!closing)status.Error("Sistem bilgileri okunamadı. Önceki liste varsa korunur.");
                 }finally{
-                    busy=false;
+                    busy=reading=false;
                     if(!closing){reload.IsEnabled=true;save.IsEnabled=snapshot?.Count>0;}
                 }
             }
@@ -80,7 +104,8 @@ namespace PCManager {
                         Filter="Metin dosyası (*.txt)|*.txt",DefaultExt=".txt",AddExtension=true,
                         OverwritePrompt=true,FileName="PC-Manager-Sistem-Envanteri.txt"};
                     if(dialog.ShowDialog(this)!=true)return;
-                    save.IsEnabled=false;reload.IsEnabled=false;busy=true;
+                    save.ToolTip="Arama filtresinden bağımsız olarak güncel envanterin tamamını kaydeder. Paylaşmadan önce raporu gözden geçir.";
+            save.IsEnabled=false;reload.IsEnabled=false;busy=true;
                     await Task.Run(()=>File.WriteAllText(dialog.FileName,report,new UTF8Encoding(true)));
                     if(!closing)status.Success("Sistem raporu kaydedildi.");
                 }catch(SystemException){
@@ -90,6 +115,7 @@ namespace PCManager {
                     if(!closing){save.IsEnabled=true;reload.IsEnabled=true;}
                 }
             });
+            save.ToolTip="Arama filtresinden bağımsız olarak güncel envanterin tamamını kaydeder. Paylaşmadan önce raporu gözden geçir.";
             save.IsEnabled=false;
             panel.Loaded+=async(s,e)=>{if(!started){started=true;await Refresh();}};
             Closed+=(s,e)=>{life.Cancel();life.Dispose();};

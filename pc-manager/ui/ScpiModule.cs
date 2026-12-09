@@ -60,6 +60,8 @@ namespace PCManager {
             FieldInto(choose,"Keysight modeli",simModel);
             simAdd=Add(choose,"Cihaz ekle ve başlat",async(s,e)=>await AddScpi());
             simAdd.Tag="primary";
+            panel.Children.Add(Note("Liste ve eşzamanlı çalışma sınırı: "+ScpiCapacity.Limit+
+                " cihaz. Her cihazın yerel portu otomatik atanır."));
             panel.Children.Add(simNotification);
             panel.Children.Add(SectionTitle("Simülatör listesi"));
             panel.Children.Add(simCount);
@@ -160,7 +162,7 @@ namespace PCManager {
             var total=simRows.Count;var running=simRows.Count(x=>x.Active!=null);
             simAdd.IsEnabled=simLoaded&&!simSaving&&simModel.SelectedItem!=null&&ScpiCapacity.CanAdd(total);
             simCount.Text=total>ScpiCapacity.Limit
-                ? total+" eski kayıt · Yeni cihaz eklemek için kayıt sayısını 10’un altına indir."
+                ? total+" eski kayıt · Yeni cihaz eklemek için kayıt sayısını "+ScpiCapacity.Limit+" sınırının altına indir."
                 : total+" / "+ScpiCapacity.Limit+" cihaz · "+running+" çalışıyor";
             if(total==ScpiCapacity.Limit)simCount.Text+=" · Liste dolu";
             simPagination.Visibility=total>ScpiCapacity.Limit?Visibility.Visible:Visibility.Collapsed;

@@ -3,7 +3,7 @@ using System.Threading;
 
 namespace PCManager {
     internal static class ScpiCapacity {
-        internal const int Limit=10, LegacyLimit=64;
+        internal const int Limit=20, LegacyLimit=64;
         internal static bool CanAdd(int count)=>count>=0&&count<Limit;
         internal static int LastPage(int count)=>count<=Limit?0:(count-1)/Limit;
         internal static int NormalizePage(int count,int requested)=>Math.Max(0,Math.Min(LastPage(count),requested));
@@ -20,7 +20,7 @@ namespace PCManager {
                     if(taken)return new Lease(candidate);
                 }finally{if(!taken)candidate.Dispose();}
             }
-            throw new InvalidOperationException("Aynı anda en fazla 10 simülatör çalışabilir. Önce bir cihazı durdur.");
+            throw new InvalidOperationException("Aynı anda en fazla "+Limit+" simülatör çalışabilir. Önce bir cihazı durdur.");
         }
         sealed class Lease:IDisposable {
             Mutex mutex;

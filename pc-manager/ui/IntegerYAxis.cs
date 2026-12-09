@@ -8,8 +8,8 @@ namespace PCManager {
         internal readonly double Low,High,Step,Divisor;
         internal readonly int Exponent,Count;
         const int MaximumIntervals=25;
-        IntegerYAxis(double low,double high,double step,int exponent,double divisor,int count){
-            Low=low;High=high;Step=step;Exponent=exponent;Divisor=divisor;Count=count;
+        IntegerYAxis(double low,double high,double step,int exponent,double divisor,int count,double? first=null){
+            Low=low;High=high;Step=step;Exponent=exponent;Divisor=divisor;Count=count;firstTick=first??low;
         }
         internal static IntegerYAxis Fit(double min,double max,double height,double padding=0){
             if(double.IsNaN(min)||double.IsNaN(max)||double.IsInfinity(min)||double.IsInfinity(max)||max<min){min=0;max=1;}
@@ -32,7 +32,19 @@ namespace PCManager {
             int count=(int)Math.Round((last-first)/step)+1;
             return new IntegerYAxis(first,last,step,exponent,divisor,count);
         }
-        internal double Tick(int index)=>Low+index*Step;
+        internal static IntegerYAxis Exact(double min,double max,double height){
+            if(!PlotViewport.ValidY(min,max))return Fit(min,max,height);
+            var fitted=Fit(min,max,height);
+            double low=min/fitted.Divisor,high=max/fitted.Divisor;
+            double first=Math.Ceiling(low/fitted.Step)*fitted.Step;
+            double last=Math.Floor(high/fitted.Step)*fitted.Step;
+            int count=last<first?0:(int)Math.Round((last-first)/fitted.Step)+1;
+            return new IntegerYAxis(low,high,fitted.Step,fitted.Exponent,fitted.Divisor,count,first);
+        }
+        readonly double firstTick;
+        internal double Tick(int index)=>firstTick+index*Step;
+        internal double ValueAt(double fraction)=>PlotViewport.Interpolate(Low,High,fraction)*Divisor;
+        internal bool Contains(double value)=>value/Divisor>=Low&&value/Divisor<=High;
         internal double Fraction(double value)=>((value/Divisor)-Low)/(High-Low);
         internal double TickFraction(int index)=>(Tick(index)-Low)/(High-Low);
         internal bool ShowLabel(int index,double height)=>index==0||index==Count-1||

@@ -43,6 +43,26 @@ namespace PCManager {
                 }
             }
             Require(ScpiPlatform.Validate("127.0.0.1","5025","33500B").Model.Id=="33500B","Legacy series alias failed");
+            var sg=new ScpiInstrument(models.Single(x=>x.Id=="N5182B"));
+            Require(sg.ProcessLine("FREQ:MODE CW;SOUR:FREQ:CW 1.25 GHz;POW -20 dBm;OUTP:MOD OFF;OUTP ON")==null,"SG setup must not return query data.");
+            Require(sg.ProcessLine("FREQ:CW?;POW?;OUTP:MOD?;OUTP?;SYST:ERR?")=="1250000000;-20;0;1;0,\"No error\"\n","SG frequency, level, and RF state must round-trip.");
+            Require(sg.ProcessLine("POW? MIN;POW? MAX")=="-160;30\n","SG simulated power range.");
+            sg.ProcessLine("FREQ 12DBM");
+            Require(sg.ProcessLine("SYST:ERR?").StartsWith("-222",StringComparison.Ordinal)&&sg.ProcessLine("FREQ?")=="1250000000\n",
+                "Invalid unit must not change SG state.");
+            var sa=new ScpiInstrument(models.Single(x=>x.Id=="N9020B"));
+            sa.ProcessLine("INIT:CONT OFF;TRIG:SOUR IMM;TRAC1:TYPE WRIT;CALC:MARK1:STAT ON;CALC:MARK1:TRAC 1;UNIT:POW DBM;BAND:AUTO OFF");
+            Require(sa.ProcessLine("FREQ:CENT 1 GHz;FREQ:SPAN 120kHz;BAND:RES 10 kHz;INIT:IMM;*OPC?;SYST:ERR?")==
+                "1;0,\"No error\"\n","SA setup, units and sweep synchronization.");
+            Require(sa.ProcessLine("UNIT:POW?;BAND:RES?;FREQ:CENT?;FREQ:SPAN?")=="DBM;10000;1000000000;120000\n","SA settings round-trip.");
+            sa.ProcessLine("CALC:MARK1:MAX");
+            double Parse(string value)=>double.Parse(value,System.Globalization.CultureInfo.InvariantCulture);
+            var peak=sa.ProcessLine("CALC:MARK1:X?;CALC:MARK1:Y?").Trim().Split(';');
+            Require(Math.Abs(Parse(peak[0])-1e9)<=600&&Math.Abs(Parse(peak[1])+30)<1.5,"SA marker must read simulated trace peak.");
+            Require(sa.ProcessLine("TRAC:DATA? TRACE1").Split(',').Length==201,"SA marker setup must leave trace available.");
+            var na=new ScpiInstrument(models.Single(x=>x.Id=="N5222B"));
+            Require(na.ProcessLine("CALC:DATA? SDATA").Split(',').Length==402,"NA complex data regression.");
+            Require(sa.ProcessLine("*IDN?").Contains("PCMANAGER-"),"Simulator identity keeps its simulation marker.");
             Console.WriteLine("SCPI catalog smoke passed for "+models.Count+" unique selections and all four model families.");
         }
     }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.NetworkInformation;
@@ -42,11 +43,15 @@ namespace PCManager {
         [return:MarshalAs(UnmanagedType.Bool)]
         static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
         ulong lastIdle,lastKernel,lastUser;
-        bool haveCpu;
+        long? lastCpuTimestamp;
         internal double? Cpu(){
-            if(!GetSystemTimes(out var idle,out var kernel,out var user))return null;
-            var result=haveCpu?CpuPercent(lastIdle,lastKernel,lastUser,idle.Value,kernel.Value,user.Value):null;
-            lastIdle=idle.Value;lastKernel=kernel.Value;lastUser=user.Value;haveCpu=true;
+            if(!GetSystemTimes(out var idle,out var kernel,out var user)){lastCpuTimestamp=null;return null;}
+            // CPU use is a counter delta; do not average a long gap while the Dashboard was hidden.
+            long now=Stopwatch.GetTimestamp();
+            bool valid=lastCpuTimestamp.HasValue&&now>=lastCpuTimestamp.Value&&
+                (now-lastCpuTimestamp.Value)/(double)Stopwatch.Frequency<=12;
+            var result=valid?CpuPercent(lastIdle,lastKernel,lastUser,idle.Value,kernel.Value,user.Value):null;
+            lastIdle=idle.Value;lastKernel=kernel.Value;lastUser=user.Value;lastCpuTimestamp=now;
             return result;
         }
         internal static double? CpuPercent(ulong oldIdle,ulong oldKernel,ulong oldUser,ulong idle,ulong kernel,ulong user){
@@ -55,8 +60,7 @@ namespace PCManager {
             if(total==0||idle-oldIdle>total)return null;
             return 100*(1-(idle-oldIdle)/total);
         }
-        internal DashboardReading Read(bool resetCpuBaseline=false){
-            if(resetCpuBaseline)haveCpu=false;
+        internal DashboardReading Read(){
             var d=new DashboardReading {Cpu=Cpu()};
             var mem=new MemoryStatus {Size=(uint)Marshal.SizeOf(typeof(MemoryStatus))};
             if(GlobalMemoryStatusEx(ref mem)&&mem.TotalPhysical>0&&mem.FreePhysical<=mem.TotalPhysical){

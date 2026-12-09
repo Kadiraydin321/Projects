@@ -103,7 +103,7 @@ namespace PCManager {
         internal static void AddLocalProfile(ScpiProfile profile){
             ModifyProfiles(profiles=>{
                 if(!ScpiCapacity.CanAdd(profiles.Count))
-                    throw new InvalidOperationException("Liste sınırı 10 cihaz. Yeni cihaz eklemek için önce bir kaydı kaldır.");
+                    throw new InvalidOperationException("Liste sınırı "+ScpiCapacity.Limit+" cihaz. Yeni cihaz eklemek için önce bir kaydı kaldır.");
                 profiles.Add(new ScpiProfile(profile.Id,profile.Name,LocalState(profile.Configuration)));
             });
         }
@@ -416,28 +416,47 @@ namespace PCManager {
         const double MaxFrequency=110e9;
         const string Range="-222,\"Data out of range\"",Invalid="-104,\"Data type error\"",Unknown="-113,\"Undefined header\"";
         readonly ScpiModel model;
-        bool output;
-        int points;
-        double freq,start,stop,power;
+        bool output,modulation,continuous,marker,resolutionAuto;
+        int points,markerIndex;
+        double freq,start,stop,power,rbw;
         readonly Queue<string> errors=new Queue<string>();
         internal ScpiInstrument(ScpiModel model){this.model=model;Reset();}
-        void Reset(){output=false;points=201;freq=1e9;start=.9e9;stop=1.1e9;power=-20;errors.Clear();}
+        void Reset(){
+            output=modulation=marker=false;continuous=resolutionAuto=true;points=201;markerIndex=100;
+            freq=1e9;start=.9e9;stop=1.1e9;power=-20;rbw=10000;errors.Clear();
+        }
         string Error(string error,bool query){if(errors.Count<16)errors.Enqueue(error);return query?"":null;}
-        static bool Within(string arg,double min,double max,out double n)=>
-            double.TryParse(arg,NumberStyles.Float,Invariant,out n)&&n>=min&&n<=max;
+        static bool MeasuredArg(string arg,bool frequency,double min,double max,out double value){
+            double scale=1;
+            if(frequency){
+                foreach(var unit in new[]{"GHZ","MHZ","KHZ","HZ"}){
+                    if(!arg.EndsWith(unit,StringComparison.Ordinal))continue;
+                    scale=unit=="GHZ"?1e9:unit=="MHZ"?1e6:unit=="KHZ"?1e3:1;
+                    arg=arg.Substring(0,arg.Length-unit.Length).TrimEnd();break;
+                }
+            }else if(arg.EndsWith("DBM",StringComparison.Ordinal))arg=arg.Substring(0,arg.Length-3).TrimEnd();
+            if(!double.TryParse(arg,NumberStyles.Float,Invariant,out value))return false;
+            value*=scale;return value>=min&&value<=max;
+        }
+        static bool TryOnOff(string arg,out bool on){on=arg=="1"||arg=="ON";return on||arg=="0"||arg=="OFF";}
         static string Number(double value)=>value.ToString("G",Invariant);
         static bool Is(string head,params string[] spellings)=>Array.IndexOf(spellings,head)>=0;
+        double FrequencyAt(int index)=>start+(stop-start)*index/(points-1d);
+        double PeakAt(int index){
+            double z=(FrequencyAt(index)-freq)/(.06*(stop-start));
+            return Math.Exp(-z*z);
+        }
+        double SpectrumAt(int index)=>-95+(index*29%37)/30d+65*PeakAt(index);
         string Trace(bool complex){
             var b=new StringBuilder(points*(complex?21:9));
-            double span=stop-start, sigma=.06*span;
             for(int i=0;i<points;i++){
                 if(i>0)b.Append(',');
-                double x=(double)i/(points-1), f=start+x*span, z=(f-freq)/sigma, peak=Math.Exp(-z*z);
+                double x=(double)i/(points-1),peak=PeakAt(i);
                 if(complex){
                     double mag=.1+.8*peak,phi=x*2*Math.PI;
                     b.Append((mag*Math.Cos(phi)).ToString("F6",Invariant)).Append(',').Append((mag*Math.Sin(phi)).ToString("F6",Invariant));
                 }else if(model.Kind==ScpiModel.Family.Network)b.Append((20*Math.Log10(.1+.8*peak)).ToString("F4",Invariant));
-                else b.Append((-95+(i*29%37)/30d+65*peak).ToString("F3",Invariant));
+                else b.Append(SpectrumAt(i).ToString("F3",Invariant));
             }
             return b.ToString();
         }
@@ -460,6 +479,60 @@ namespace PCManager {
                 return Is(arg,"","FDATA")?Trace(false):arg=="SDATA"?Trace(true):Error(Invalid,true);
             if(query&&model.Kind==ScpiModel.Family.Spectrum&&Is(head,"TRAC:DATA","TRACE:DATA","TRAC","TRACE"))
                 return Is(arg,"","TRACE1","TRAC1")?Trace(false):Error(Invalid,true);
+            if(generator&&Is(head,"FREQ:MODE","FREQUENCY:MODE","SOUR:FREQ:MODE","SOURCE:FREQUENCY:MODE",
+                "POW:MODE","POWER:MODE","SOUR:POW:MODE","SOURCE:POWER:MODE"))
+                return query?"CW":Is(arg,"CW","FIX","FIXED")?null:Error(Invalid,false);
+            if(generator&&Is(head,"OUTP:MOD","OUTPUT:MODULATION","OUTP:MOD:STAT","OUTPUT:MODULATION:STATE")){
+                if(query)return modulation?"1":"0";
+                if(!TryOnOff(arg,out var next))return Error(Invalid,false);
+                modulation=next;
+                return null;
+            }
+            if(generator&&Is(head,"POW:OFFS","POWER:OFFSET","SOUR:POW:OFFS","SOURCE:POWER:OFFSET")){
+                if(query)return "0";
+                return MeasuredArg(arg,false,0,0,out _)?null:Error(Range,false);
+            }
+            if(model.Kind==ScpiModel.Family.Spectrum){
+                if(Is(head,"INIT:CONT","INITIATE:CONTINUOUS")){
+                    if(query)return continuous?"1":"0";
+                    if(!TryOnOff(arg,out var next))return Error(Invalid,false);
+                    continuous=next;return null;
+                }
+                if(Is(head,"TRIG:SOUR","TRIGGER:SOURCE"))return query?"IMM":Is(arg,"IMM","IMMEDIATE")?null:Error(Invalid,false);
+                if(Is(head,"UNIT:POW","UNIT:POWER"))return query?"DBM":arg=="DBM"?null:Error(Invalid,false);
+                if(Is(head,"BAND:AUTO","BAND:RES:AUTO","BANDWIDTH:RESOLUTION:AUTO","SENS:BAND:RES:AUTO")){
+                    if(query)return resolutionAuto?"1":"0";
+                    if(!TryOnOff(arg,out var next))return Error(Invalid,false);
+                    resolutionAuto=next;return null;
+                }
+                if(Is(head,"BAND","BAND:RES","BANDWIDTH:RESOLUTION","SENS:BAND:RES","SENSE:BANDWIDTH:RESOLUTION")){
+                    if(query)return Number(rbw);
+                    if(!MeasuredArg(arg,true,1,1e9,out double next))return Error(Range,false);
+                    rbw=next;return null;
+                }
+                if(Is(head,"TRAC1:TYPE","TRACE1:TYPE","TRAC:TYPE","TRACE:TYPE"))
+                    return query?"WRIT":Is(arg,"WRIT","WRITE")?null:Error(Invalid,false);
+                if(Is(head,"CALC:MARK1:STAT","CALCULATE:MARKER1:STATE","CALC:MARK:STAT")){
+                    if(query)return marker?"1":"0";
+                    if(!TryOnOff(arg,out var next))return Error(Invalid,false);
+                    marker=next;return null;
+                }
+                if(Is(head,"CALC:MARK1:TRAC","CALCULATE:MARKER1:TRACE"))
+                    return query?"1":Is(arg,"1","TRACE1")?null:Error(Invalid,false);
+                if(!query&&Is(head,"CALC:MARK1:MAX","CALCULATE:MARKER1:MAXIMUM","CALC:MARK:MAX")){
+                    marker=true;
+                    markerIndex=0;
+                    for(int i=1;i<points;i++)if(SpectrumAt(i)>SpectrumAt(markerIndex))markerIndex=i;
+                    return null;
+                }
+                if(Is(head,"CALC:MARK1:X","CALCULATE:MARKER1:X","CALC:MARK:X")){
+                    if(query)return Number(FrequencyAt(Math.Min(markerIndex,points-1)));
+                    if(!MeasuredArg(arg,true,start,stop,out double next))return Error(Range,false);
+                    marker=true;markerIndex=(int)Math.Round((next-start)*(points-1)/(stop-start));return null;
+                }
+                if(query&&Is(head,"CALC:MARK1:Y","CALCULATE:MARKER1:Y","CALC:MARK:Y"))
+                    return Number(SpectrumAt(Math.Min(markerIndex,points-1)));
+            }
             if(generator&&Is(head,"OUTP","OUTPUT","OUTP:STAT","OUTPUT:STATE")){
                 if(query)return output?"1":"0";
                 if(Is(arg,"1","ON"))output=true;
@@ -468,13 +541,14 @@ namespace PCManager {
                 return null;
             }
             if(generator&&Is(head,"POW","POWER","POW:LEV","POWER:LEVEL","SOUR:POW","SOURCE:POWER","SOUR:POW:LEV","SOURCE:POWER:LEVEL")){
-                if(query)return Number(power);
-                if(!Within(arg,-160,30,out var n))return Error(Range,false);
+                if(query)return Is(arg,"MAX","MAXIMUM")?"30":Is(arg,"MIN","MINIMUM")?"-160":arg==""?Number(power):Error(Invalid,true);
+                if(!MeasuredArg(arg,false,-160,30,out var n))return Error(Range,false);
                 power=n;return null;
             }
-            if(Is(head,"FREQ","FREQUENCY","FREQ:CENT","FREQUENCY:CENTER","SOUR:FREQ","SOURCE:FREQUENCY","SENS:FREQ:CENT","SENSE:FREQUENCY:CENTER")){
+            if(Is(head,"FREQ","FREQUENCY","FREQ:CENT","FREQUENCY:CENTER","SOUR:FREQ","SOURCE:FREQUENCY","SENS:FREQ:CENT","SENSE:FREQUENCY:CENTER")||
+                generator&&Is(head,"FREQ:CW","FREQUENCY:CW","SOUR:FREQ:CW","SOURCE:FREQUENCY:CW")){
                 if(query)return Number(freq);
-                if(!Within(arg,1,MaxFrequency,out var n))return Error(Range,false);
+                if(!MeasuredArg(arg,true,1,MaxFrequency,out var n))return Error(Range,false);
                 if(!generator){
                     double half=(stop-start)/2;
                     if(n-half<1||n+half>MaxFrequency)return Error(Range,false);
@@ -484,17 +558,17 @@ namespace PCManager {
             }
             if(!generator&&Is(head,"FREQ:STAR","FREQUENCY:START","SENS:FREQ:STAR","SENSE:FREQUENCY:START")){
                 if(query)return Number(start);
-                if(!Within(arg,1,MaxFrequency,out var n)||n>=stop)return Error(Range,false);
+                if(!MeasuredArg(arg,true,1,MaxFrequency,out var n)||n>=stop)return Error(Range,false);
                 start=n;freq=(start+stop)/2;return null;
             }
             if(!generator&&Is(head,"FREQ:STOP","FREQUENCY:STOP","SENS:FREQ:STOP","SENSE:FREQUENCY:STOP")){
                 if(query)return Number(stop);
-                if(!Within(arg,1,MaxFrequency,out var n)||n<=start)return Error(Range,false);
+                if(!MeasuredArg(arg,true,1,MaxFrequency,out var n)||n<=start)return Error(Range,false);
                 stop=n;freq=(start+stop)/2;return null;
             }
             if(!generator&&Is(head,"FREQ:SPAN","FREQUENCY:SPAN","SENS:FREQ:SPAN","SENSE:FREQUENCY:SPAN")){
                 if(query)return Number(stop-start);
-                if(!Within(arg,1,MaxFrequency,out var n)||freq-n/2<1||freq+n/2>MaxFrequency)return Error(Range,false);
+                if(!MeasuredArg(arg,true,1,MaxFrequency,out var n)||freq-n/2<1||freq+n/2>MaxFrequency)return Error(Range,false);
                 start=freq-n/2;stop=freq+n/2;return null;
             }
             if(!generator&&Is(head,"SWE:POIN","SWEEP:POINTS","SENS:SWE:POIN","SENSE:SWEEP:POINTS")){

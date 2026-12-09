@@ -10,15 +10,24 @@ using System.Windows.Input;
 namespace PCManager {
     sealed partial class Screen {
         Func<string,Task> cableLossImport;
+        Action<CableLossInput.Data> showLiveCablePlot;
         UIElement BuildCableLoss(){
             var root=new DockPanel{Margin=new Thickness(16)};
             var header=new StackPanel();DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
-            header.Children.Add(SectionTitle("Kablo kaybı ölçümü",true));
+            header.Children.Add(SectionTitle("Kayıp grafiği",true));
             var toolbar=Buttons();header.Children.Add(toolbar);
             var status=new InlineNotice();header.Children.Add(status);
             var range=new RfFrequencyRange();header.Children.Add(range);
             var targetStatus=new InlineNotice();header.Children.Add(targetStatus);
             var chart=new CableLossChart{Margin=new Thickness(0,0,0,8)};
+            var analysis=new Expander{Header="İncele ve dışa aktar",Visibility=Visibility.Collapsed,Margin=new Thickness(0,0,0,5)};
+            var analysisContent=new StackPanel{Margin=new Thickness(10,0,0,0)};
+            analysis.Content=analysisContent;header.Children.Add(analysis);
+            analysisContent.Children.Add(Note("Özet ve CSV, frekans filtresindeki noktaları kapsar. Grafik yakınlaştırması tabloyu değiştirmez."));
+            var stats=Note("");analysisContent.Children.Add(stats);
+            AutomationProperties.SetName(stats,"Kayıp grafiği özeti");
+            var analysisButtons=Buttons();analysisContent.Children.Add(analysisButtons);
+            var analysisStatus=new InlineNotice();analysisContent.Children.Add(analysisStatus);
             var navigation=new DockPanel{LastChildFill=true};header.Children.Add(navigation);
             var zoom=new PlotZoomBar(chart.Viewport);
             DockPanel.SetDock(zoom,Dock.Left);navigation.Children.Add(zoom);
@@ -40,8 +49,8 @@ namespace PCManager {
             CableLossInput.Data loadedFile=null;
             var shown=Array.Empty<CableLossReader.Point>();
             string loadedName=null;
-            CancellationTokenSource reading=null;
-            Closed+=(s,e)=>reading?.Cancel();
+            CancellationTokenSource reading=null,writing=null;
+            Closed+=(s,e)=>{reading?.Cancel();writing?.Cancel();};
 
             var open=Add(toolbar,"Ölçüm dosyası aç…",async(s,e)=>{
                 if(reading!=null)return;
@@ -69,6 +78,33 @@ namespace PCManager {
                 if(index<0||index>=shown.Length)return;
                 table.SelectedIndex=index;table.ScrollIntoView(shown[index]);chart.Select(index);
             }
+            (int MinIndex,int MaxIndex,int FiniteCount,double Mean,double Spread) report=(-1,-1,0,double.NaN,double.NaN);
+            var jumpMin=Add(analysisButtons,"En düşüğe git",(s,e)=>Pick(report.MinIndex));
+            var jumpMax=Add(analysisButtons,"En yükseğe git",(s,e)=>Pick(report.MaxIndex));
+            Button csv=null;
+            csv=Add(analysisButtons,"Aralığı CSV olarak kaydet…",async(s,e)=>{
+                if(writing!=null||shown.Length==0)return;
+                var rows=shown;string column=table.Columns[2].Header as string;
+                var dialog=new Microsoft.Win32.SaveFileDialog{Title="Kayıp grafiğini CSV olarak kaydet",Filter="CSV (*.csv)|*.csv",
+                    DefaultExt=".csv",AddExtension=true,OverwritePrompt=true,FileName="Kayıp grafiği.csv"};
+                try{if(dialog.ShowDialog(this)!=true)return;}
+                catch(SystemException){analysisStatus.Error("Kaydetme penceresi açılamadı.");return;}
+                string path=dialog.FileName;bool replace=File.Exists(path);
+                var save=writing=new CancellationTokenSource();
+                csvBusy(true);
+                analysisStatus.Text="CSV kaydediliyor…";
+                try{
+                    await graphWork.Run(()=>{CablePlotAnalysis.SaveCsv(path,rows,column,replace,save.Token);return true;},save.Token);
+                    if(!closing)analysisStatus.Success("CSV kaydedildi: "+Path.GetFileName(path));
+                }catch(OperationCanceledException){}
+                catch(Exception ex) when(CableLossArchive.StorageError(ex)||ex is ArgumentException||ex is NotSupportedException){
+                    if(!closing)analysisStatus.Error("CSV kaydedilemedi. Farklı bir dosya adı veya yazılabilir klasör seç.");
+                }finally{
+                    writing=null;save.Dispose();
+                    if(!closing)csvBusy(false);
+                }
+            });
+            void csvBusy(bool busy){csv.IsEnabled=!busy&&shown.Length>0;}
             var go=Add(toolbar,"En yakın ölçüme git",(s,e)=>{
                 if(shown.Length==0)return;
                 targetStatus.Text="";
@@ -98,9 +134,17 @@ namespace PCManager {
                 table.ItemsSource=shown;chart.Set(shown,series.Heading);
                 chart.Visibility=length==0?Visibility.Hidden:Visibility.Visible;
                 var summary=loadedName+" · "+series.Detail+" · "+length.ToString("N0",CableLossReader.Turkish)+" ölçüm";
-                int nonFinite=0;
-                if(series.NonFinite>0)foreach(var p in shown)
-                    if(double.IsInfinity(p.Loss)||double.IsNaN(p.Loss))nonFinite++;
+                report=CablePlotAnalysis.Summarize(shown);
+                int nonFinite=shown.Length-report.FiniteCount;
+                analysis.Visibility=Visibility.Visible;
+                jumpMin.IsEnabled=jumpMax.IsEnabled=report.FiniteCount>0;
+                csvBusy(writing!=null);
+                string Format(double value)=>value.ToString("G8",CableLossReader.Turkish);
+                string Sample(int rowIndex)=>Format(shown[rowIndex].Loss)+" dB @ "+shown[rowIndex].Mhz+" MHz";
+                stats.Text=report.FiniteCount==0?(length==0?"Aralıkta ölçüm yok.":"Özet için sonlu dB değeri yok."):
+                    "En düşük: "+Sample(report.MinIndex)+"  ·  En yüksek: "+Sample(report.MaxIndex)+
+                    "\nOrtalama (dB): "+Format(report.Mean)+"  ·  Değişim: "+Format(report.Spread)+" dB"+
+                    (nonFinite>0?"  ·  Sonlu olmayan "+nonFinite+" değer özet dışında.":"");
                 if(series.Unmatched>0)status.Warn(summary+" · "+series.Unmatched+" eksik çift çizilmedi.");
                 else if(nonFinite>0)status.Warn(summary+" · "+nonFinite+" sonsuz dB değeri yalnız tabloda gösteriliyor.");
                 else status.Text=summary;
@@ -121,21 +165,21 @@ namespace PCManager {
                 if(!settingDirection&&loadedFile?.Reverse!=null)
                     Show(Current(),table.SelectedItem as CableLossReader.Point);
             };
-            Add(toolbar,"Cihazla ölç…",(s,e)=>{
-                if(reading!=null)return;
-                var live=OpenLiveCable();
-                if(live==null)return;
+            showLiveCablePlot=live=>{
+                // A live result should not be overwritten by a file read already in flight.
+                reading?.Cancel();
                 loadedFile=live;loadedName="Canlı kablo ölçümü";range.Reset();
                 settingDirection=true;direction.SelectedIndex=0;direction.Visibility=Visibility.Collapsed;settingDirection=false;
                 range.IsEnabled=true;Show(loadedFile.First);
-            });
+            };
             cableLossImport=async path=>{
                 if(closing||reading!=null)return;
+                SelectMeasurementPlot(true);
                 var active=reading=new CancellationTokenSource();
                 open.IsEnabled=direction.IsEnabled=range.IsEnabled=false;status.Text="Ölçüm dosyası okunuyor…";
                 try{
                     var loaded=await graphWork.Run(()=>CableLossInput.Read(path,active.Token),active.Token);
-                    if(closing)return;
+                    if(closing||active.IsCancellationRequested)return;
                     loadedFile=loaded;loadedName=Path.GetFileName(path);range.Reset();
                     settingDirection=true;
                     direction.SelectedIndex=0;
@@ -143,15 +187,15 @@ namespace PCManager {
                     settingDirection=false;
                     Show(loaded.First);
                 }catch(OperationCanceledException){}
-                catch(InvalidDataException e){if(!closing)status.Error(e.Message);}
+                catch(InvalidDataException e){if(!closing&&!active.IsCancellationRequested)status.Error(e.Message);}
                 catch(Exception e) when(e is IOException||e is UnauthorizedAccessException){
-                    if(!closing)status.Error("Ölçüm dosyası okunamadı. Dosyanın konumunu ve erişim iznini kontrol et.");
+                    if(!closing&&!active.IsCancellationRequested)status.Error("Ölçüm dosyası okunamadı. Dosyanın konumunu ve erişim iznini kontrol et.");
                 }finally{
                     reading=null;active.Dispose();
                     if(!closing){open.IsEnabled=direction.IsEnabled=true;range.IsEnabled=loadedFile!=null;}
                 }
             };
-            status.Text="XML kaybı, Touchstone S21/S12 iletimi veya S11 yansıması çizilebilir.";
+            status.Text="XML kablo kaybı, S21/S12 iletim veya S11 yansıma grafiği açabilirsin.";
             return root;
         }
     }

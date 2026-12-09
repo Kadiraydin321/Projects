@@ -15,6 +15,8 @@ using System.Windows.Threading;
 
 namespace PCManager {
     public sealed class Config {
+        public string VnaHost {get;set;}
+        public List<VnaTemplate> VnaTemplates {get;set;}=new List<VnaTemplate>();
         public string Appearance {get;set;} = "light";
         public bool PingPaused {get;set;}
         public bool LiveCableAutoPaused {get;set;}
@@ -137,7 +139,7 @@ namespace PCManager {
         }
         bool SaveConfig(TextBlock msg,Device original=null,Device replacement=null){
             try{
-                var save=new Config{Appearance=cfg.Appearance,PingPaused=cfg.PingPaused,LiveCableAutoPaused=cfg.LiveCableAutoPaused,LiveCableLanGeneratorHost=cfg.LiveCableLanGeneratorHost,LiveCableLanGeneratorPort=cfg.LiveCableLanGeneratorPort,LiveCableLanGeneratorIdentity=cfg.LiveCableLanGeneratorIdentity,DeviceTemplates=DevicePackage.NormalizeTemplates(cfg.DeviceTemplates),MacTemplates=MacTemplate.NormalizeTemplates(cfg.MacTemplates),Devices=cfg.Devices.Select(x=>ReferenceEquals(x,original)&&replacement!=null?replacement:x).Select(x=>new Device{Name=x.Name,Address=x.Address,Mac=x.Mac}).ToList()};
+                var save=new Config{VnaHost=cfg.VnaHost,VnaTemplates=cfg.VnaTemplates,Appearance=cfg.Appearance,PingPaused=cfg.PingPaused,LiveCableAutoPaused=cfg.LiveCableAutoPaused,LiveCableLanGeneratorHost=cfg.LiveCableLanGeneratorHost,LiveCableLanGeneratorPort=cfg.LiveCableLanGeneratorPort,LiveCableLanGeneratorIdentity=cfg.LiveCableLanGeneratorIdentity,DeviceTemplates=DevicePackage.NormalizeTemplates(cfg.DeviceTemplates),MacTemplates=MacTemplate.NormalizeTemplates(cfg.MacTemplates),Devices=cfg.Devices.Select(x=>ReferenceEquals(x,original)&&replacement!=null?replacement:x).Select(x=>new Device{Name=x.Name,Address=x.Address,Mac=x.Mac}).ToList()};
                 Directory.CreateDirectory(dataFolder);
                 string p=Path.Combine(dataFolder,"ayarlar.json"),t=p+".tmp";
                 File.WriteAllText(t,serializer.Serialize(save),new UTF8Encoding(false));

@@ -181,11 +181,20 @@ internal static class Program {
                 };
                 // The PNG tests require a usable chart canvas even without a screenshot.
                 screen.Width=1250;screen.Height=850;Pump(screen.Dispatcher);
-                VerifyDashboardZoom(screen,screenType,tabs,open);
+                VerifyDashboardUsage(screen,tabs,open);
+                VerifyInventorySearch(screen,tabs,open);
+                VerifyStorageActions(screen,tabs,open,Path.GetDirectoryName(exe));
+                VerifyFolderTemplates(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
                 VerifyMeasurement(screen,screenType,tabs,open,capture,Path.GetDirectoryName(exe));
                 VerifyAreaPalette(screen,screenType,tabs,capture,Path.GetDirectoryName(exe));
+                VerifyMeasurementLineMode(screen,screenType,tabs,Path.GetDirectoryName(exe));
                 VerifyTouchstone(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture);
                 VerifyPrnConversion(screen,tabs,Path.GetDirectoryName(exe));
+                VerifyRfTools(screen,tabs,open);
+                open.Invoke(screen,new object[]{"lan-share"});Pump(screen.Dispatcher);
+                var receivePath=(TextBox)RequiredField(screenType,"lanFolderPath").GetValue(screen);
+                Expect(receivePath.Text==Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                    "LAN file reception must display the Windows desktop as its default destination.");
                 VerifyCableLoss(screen,screenType,tabs,open,Path.GetDirectoryName(exe),capture,screenshot);
                 VerifyToolPaths(screenType.Assembly,Path.GetDirectoryName(exe));
                 VerifyDeviceMac(screen,tabs,open,capture);
@@ -344,7 +353,7 @@ internal static class Program {
         var titles=new[]{"Bilgisayar","Ağ ve Cihazlar","RF ve Ölçüm","Dosyalar"};
         Expect(groups.Count==titles.Length&&titles.All(groups.ContainsKey),"Four Turkish workspace categories must exist.");
         var links=groups.Values.SelectMany(g=>((StackPanel)g.Content).Children.Cast<Button>()).ToArray();
-        Expect(links.Length==14&&links.Length==tabs.Items.Count&&links.Select(l=>l.Tag).Distinct().Count()==links.Length,
+        Expect(links.Length==16&&links.Length==tabs.Items.Count&&links.Select(l=>l.Tag).Distinct().Count()==links.Length,
             "Every workspace must appear in exactly one category.");
         Expect(groups[titles[0]].IsExpanded&&groups.Values.Count(g=>g.IsExpanded)==1,"Only the first category should open at startup.");
         var network=groups[titles[1]];
@@ -365,7 +374,7 @@ internal static class Program {
         open.Invoke(screen,new object[]{"ethernet"});
         Pump(screen.Dispatcher);
         Expect(network.IsExpanded&&networkLink.IsVisible&&groups[titles[0]].IsExpanded,"Opening a hidden page must reveal its category, even for the active page.");
-        Console.WriteLine("PASS keyboard-ready accordion (4 categories, 14 pages)");
+        Console.WriteLine("PASS keyboard-ready accordion (4 categories, 16 pages)");
     }
 
     static IEnumerable<DependencyObject> Visuals(DependencyObject root) {
@@ -544,8 +553,14 @@ internal static class Program {
         Console.WriteLine("PASS HTRA service scope and path cache, including Beyond Compare paths");
     }
     static void VerifyCableLoss(Window screen,Type screenType,TabControl tabs,MethodInfo open,string folder,Action<string> capture,string screenshot){
-        open.Invoke(screen,new object[]{"cable-loss"});Pump(screen.Dispatcher);
+        open.Invoke(screen,new object[]{"touchstone"});Pump(screen.Dispatcher);
+        var plotSwitch=screenType.GetMethod("SelectMeasurementPlot",Instance);
+        Expect(plotSwitch!=null,"Combined plot routing is missing.");
+        plotSwitch.Invoke(screen,new object[]{true});Pump(screen.Dispatcher);
         var page=(FrameworkElement)tabs.SelectedContent;
+        Expect(Visuals(page).OfType<TabItem>().Any(t=>Equals(t.Header,"Kayıp grafiği")&&t.IsSelected)&&
+            !Visuals(page).OfType<Button>().Any(x=>Equals(x.Content,"Cihazla ölç…")),
+            "The loss graph must share the plotting page but not host live measurement.");
         var import=(Func<string,Task>)RequiredField(screenType,"cableLossImport").GetValue(screen);
         Expect(import!=null,"Cable loss import callback missing.");
         string path=Path.Combine(folder,"Sentetik-kablo-kaybi.xml");
@@ -560,6 +575,15 @@ internal static class Program {
         Expect(Equals(first.GetType().GetProperty("Mhz",Instance).GetValue(first,null),"900,25")&&
             Equals(first.GetType().GetProperty("Db",Instance).GetValue(first,null),"-12,375081"),
             "Cable loss numeric sign/precision or index pairing was lost.");
+        var analysis=Visuals(page).OfType<Expander>().Single(x=>Equals(x.Header,"İncele ve dışa aktar"));
+        Expect(!analysis.IsExpanded,"Additional tools must not clutter the initial cable plot.");
+        analysis.IsExpanded=true;Pump(screen.Dispatcher);
+        var stats=PlotControl<TextBlock>(page,"Kayıp grafiği özeti");
+        Expect(stats.Text.Contains("-14,5 dB @ 1100 MHz")&&stats.Text.Contains("-12,375081 dB @ 900,25 MHz"),
+            "File plot summary must use measured signed extrema.");
+        Visuals(analysis).OfType<Button>().Single(b=>Equals(b.Content,"En düşüğe git")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Expect(table.SelectedIndex==1,"Jump to minimum must select its actual table row.");
+        analysis.IsExpanded=false;Pump(screen.Dispatcher);
         var chart=(FrameworkElement)Visuals(page).Single(x=>x.GetType().Name=="CableLossChart");
         chart.UpdateLayout();Pump(screen.Dispatcher);
         var render=new RenderTargetBitmap((int)Math.Ceiling(chart.ActualWidth),(int)Math.Ceiling(chart.ActualHeight),96,96,PixelFormats.Pbgra32);
@@ -577,6 +601,9 @@ internal static class Program {
         var config=RequiredField(screenType,"cfg").GetValue(screen);
         var paused=config.GetType().GetProperty("LiveCableAutoPaused");
         paused.SetValue(config,true,null); // UI test must never probe the runner's network.
+        open.Invoke(screen,new object[]{"cable-loss"});Pump(screen.Dispatcher);
+        var livePage=(FrameworkElement)tabs.SelectedContent;
+        Expect(!Visuals(livePage).OfType<DataGrid>().Any(),"The live acquisition page must not duplicate the file graph grid.");
         Exception workflowError=null;
         Action<Window,string> captureCable=(window,name)=>{
             if(screenshot==null)return;
@@ -684,9 +711,12 @@ internal static class Program {
             }catch(Exception e){workflowError=e;}
             finally{if(dialog!=null)dialog.Close();}
         }));
-        Visuals(page).OfType<Button>().Single(x=>Equals(x.Content,"Cihazla ölç…")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Visuals(livePage).OfType<Button>().Single(x=>Equals(x.Content,"Cihazla ölç…")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         paused.SetValue(config,false,null);
         if(workflowError!=null)throw workflowError;
+        open.Invoke(screen,new object[]{"touchstone"});Pump(screen.Dispatcher);
+        plotSwitch.Invoke(screen,new object[]{true});Pump(screen.Dispatcher);
+        Expect(ReferenceEquals(page,tabs.SelectedContent),"Plot routing must return to the existing loss workspace.");
         Console.WriteLine("PASS native cable acquisition dialog, brand/model, LEDs, paused reconnection and sweep controls");
 
         var direction=Visuals(page).OfType<ComboBox>().Single(c=>
@@ -728,32 +758,25 @@ internal static class Program {
 
     }
 
-    static void VerifyDashboardZoom(Window screen,Type screenType,TabControl tabs,MethodInfo open){
+    static void VerifyDashboardUsage(Window screen,TabControl tabs,MethodInfo open){
         open.Invoke(screen,new object[]{"dashboard"});Pump(screen.Dispatcher);
         var page=(FrameworkElement)tabs.SelectedContent;
-        var cpu=RequiredField(screenType,"dashCpuTrend").GetValue(screen);
-        var ram=RequiredField(screenType,"dashRamTrend").GetValue(screen);
-        var slots=cpu.GetType().GetProperty("Slots",Instance);
-        PlotControl<Button>(page,"Kaynak grafiğini yakınlaştır").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Pump(screen.Dispatcher);
-        Expect(Equals(slots.GetValue(cpu,null),12)&&Equals(slots.GetValue(ram,null),12),
-            "Dashboard zoom should narrow both live histories in sync.");
-        PlotControl<Button>(page,"Kaynak grafiğini sığdır").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Pump(screen.Dispatcher);
-        Expect(Equals(slots.GetValue(cpu,null),24)&&Equals(slots.GetValue(ram,null),24),
-            "Dashboard fit restores the full histories.");
-        var cpuPlot=(FrameworkElement)cpu;
-        var ramPlot=(FrameworkElement)ram;
-        var cpuParent=cpuPlot.Parent;
-        var ramParent=ramPlot.Parent;
-        var child=EnterPlotFullscreen(page,cpuPlot,ramPlot);
-        PlotControl<Button>(child,"Kaynak grafiğini yakınlaştır").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Expect(Equals(slots.GetValue(cpu,null),12)&&Equals(slots.GetValue(ram,null),12),
-            "Dashboard full screen zoom must keep both histories synchronized.");
-        ExitPlotFullscreen(child,false);
-        Expect(cpuPlot.Parent==cpuParent&&ramPlot.Parent==ramParent&&Equals(slots.GetValue(cpu,null),12),
-            "Closing dashboard full screen must restore the same items and retain zoom.");
-        Console.WriteLine("PASS dashboard CPU/RAM zoom, fit and live full-screen plots.");
+        var visuals=Visuals(page).ToArray();
+        var cpu=PlotControl<TextBlock>(page,"İşlemci anlık kullanım yüzdesi");
+        var ram=PlotControl<TextBlock>(page,"Bellek anlık kullanım yüzdesi");
+        Expect(cpu.IsVisible&&ram.IsVisible&&visuals.OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text=="Yerel depolama"),
+            "Dashboard should show current CPU/RAM usage and local storage.");
+        WaitFor(screen.Dispatcher,()=>IsUsagePercentage(cpu.Text)&&IsUsagePercentage(ram.Text),"live Dashboard percentages");
+        Expect(!visuals.Any(x=>x.GetType().Name=="DashTrend")&&!visuals.OfType<Button>().Any(b=>{
+            string name=System.Windows.Automation.AutomationProperties.GetName(b);
+            return (name!=null&&name.StartsWith("Kaynak grafiğini",StringComparison.Ordinal))||name=="Grafiği tam ekran aç";
+        }),"Dashboard should not have CPU/RAM history, zoom or full-screen controls.");
+        Console.WriteLine("PASS dashboard live CPU/RAM, retained storage and no usage graphs.");
+    }
+    static bool IsUsagePercentage(string label){
+        double percent;
+        return label.StartsWith("%",StringComparison.Ordinal)&&double.TryParse(label.Substring(1),
+            NumberStyles.Number,CultureInfo.GetCultureInfo("tr-TR"),out percent)&&percent>=0&&percent<=100;
     }
     static Window EnterPlotFullscreen(FrameworkElement page,params FrameworkElement[] charts){
         var entry=PlotControl<Button>(page,"Grafiği tam ekran aç");
@@ -809,6 +832,15 @@ internal static class Program {
             hover.Invoke(graph,new object[]{new Point(rect.Left+rect.Width*i/20,rect.Top+rect.Height/2)});
         Expect((int)index.GetValue(graph)>=0&&previous!=null&&ReferenceEquals(previous,layer.GetValue(graph))&&
             grid.SelectedIndex==selected,"RF hover must leave cached base graphics and table selection unchanged.");
+        var yMin=type.GetProperty("Low",Instance);
+        ZoomMiddleRectangle(graph,rect);
+        Pump(dispatcher);
+        Expect((bool)zoom.GetValue(viewport,null)&&yMin.GetValue(viewport,null)!=null&&
+            Math.Abs((double)max.GetValue(viewport,null)-(double)min.GetValue(viewport,null)-span*.5)<span*1e-8,
+            "RF rectangle zoom must crop both axes and retain its frequency bounds.");
+        PlotControl<Button>(page,"Grafiği uzaklaştır").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(dispatcher);
+        Expect(!(bool)zoom.GetValue(viewport,null)&&yMin.GetValue(viewport,null)==null,
+            "RF undo restores the exact previous viewport.");
         var parent=graph.Parent;
         var child=EnterPlotFullscreen(page,graph);
         PlotControl<Button>(child,"Grafiği yakınlaştır").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(dispatcher);
@@ -819,6 +851,11 @@ internal static class Program {
         fit.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(dispatcher);
         Console.WriteLine("PASS "+graph.GetType().Name+" zoom, fit, stable hover layer and full-screen return.");
 
+    }
+
+    static void ZoomMiddleRectangle(FrameworkElement chart,Rect plot){
+        chart.GetType().GetMethod("ZoomToRectangle",Instance).Invoke(chart,new object[]{
+            new Rect(plot.Left+plot.Width*.25,plot.Top+plot.Height*.25,plot.Width*.5,plot.Height*.5)});
     }
 
     static void VerifyIntegerAxis(FrameworkElement chart){
@@ -840,7 +877,10 @@ internal static class Program {
 
     static void VerifyTouchstone(Window screen,Type screenType,TabControl tabs,MethodInfo open,string folder,Action<string> capture) {
         open.Invoke(screen,new object[]{"touchstone"});Pump(screen.Dispatcher);
+        screenType.GetMethod("SelectMeasurementPlot",Instance).Invoke(screen,new object[]{false});Pump(screen.Dispatcher);
         var page=(FrameworkElement)tabs.SelectedContent;
+        Expect(Visuals(page).OfType<TabItem>().Any(t=>Equals(t.Header,"S-parametreleri")&&t.IsSelected),
+            "S-parametreleri must use the combined plot workspace.");
         var import=(Func<string,Task>)RequiredField(screenType,"touchstoneImport").GetValue(screen);
         Expect(import!=null,"Touchstone file-picker callback missing.");
         string path=Path.Combine(folder,"Sentetik-iki-port.s2p");
@@ -965,10 +1005,17 @@ internal static class Program {
         var card=Visuals(page).Single(x=>x.GetType().Name=="AppliedSettingsCard");
         var fields=(TextBlock[])RequiredField(card.GetType(),"values").GetValue(card);
         string[] expected={"1000 MHz","-12 dBm","2,5 us","200 us"};
-        Expect(expected.SequenceEqual(fields.Select(f=>f.Text)),"Applied settings are not the expected B:E values: "+string.Join(", ",fields.Select(f=>f.Text)));
         var charts=Visuals(page).Where(x=>x.GetType().Name=="MeasurementChart").ToArray();
         Expect(charts.Length==3,"PA, width and PRI charts were not all built.");
         WaitFor(screen.Dispatcher,()=>Series(charts[0]).Count==2,"PA chart");
+        var freq=Visuals(page).OfType<TextBox>().Single(c=>
+            System.Windows.Automation.AutomationProperties.GetName(c)=="Frekans (MHz)");
+        var selectAll=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"Tüm frekanslar"));
+        var go=Visuals(page).OfType<Button>().Single(b=>
+            System.Windows.Automation.AutomationProperties.GetName(b)=="Yazılan frekansa git");
+        Expect(freq.Text==""&&Equals(selectAll.Tag,"primary")&&FrameBound(charts[0],"From")==1000&&FrameBound(charts[0],"To")==4000&&
+            RequiredField(Series(charts[0])[0].GetType(),"Sweep").GetValue(Series(charts[0])[0])!=null,
+            "First import must show the whole frequency sweep before any picker action.");
         Expect(FirstValue(charts[0],0)==-20&&FirstValue(charts[0],1)==-21,"PA chart must use J and K measured amplitudes.");
 
         var filterToggle=PlotControl<Button>(page,"Ölçüm filtreleri");
@@ -979,10 +1026,19 @@ internal static class Program {
         double graphHeight=chart.ActualHeight;
         Expect(graphHeight>=260&&!rangeBox.IsVisible&&!((FrameworkElement)card).IsVisible,
             "The chart needs a tall default viewport, with secondary controls tucked away.");
+        var drawingField=RequiredField(chart.GetType(),"frameDrawing");
+        var originalDrawing=drawingField.GetValue(chart);
         filterToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
-        Expect(rangeBox.IsVisible&&ReferenceEquals(original,Data(chart)),"Opening filters must not alter measurements.");
+        Expect(rangeBox.IsVisible&&ReferenceEquals(original,Data(chart))&&
+            ReferenceEquals(originalDrawing,drawingField.GetValue(chart))&&Math.Abs(chart.ActualHeight-graphHeight)<1,
+            "Opening filters must not resize the plot or rebuild the cached chart.");
         if(capture!=null)capture("Olcum-Filtreleri");
         filterToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+        freq.Text="1000";go.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>!ReferenceEquals(original,Data(chart))&&
+            RequiredField(Series(chart)[0].GetType(),"Sweep").GetValue(Series(chart)[0])==null,"explicit first frequency");
+        Expect(expected.SequenceEqual(fields.Select(f=>f.Text)),"Applied settings are not the expected B:E values: "+string.Join(", ",fields.Select(f=>f.Text)));
+        original=Data(chart);
         settingsToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
         Expect(((FrameworkElement)card).IsVisible&&ReferenceEquals(original,Data(chart)),"Opening test settings must not replot the data.");
         if(capture!=null)capture("Olcum-Tek-Frekans");
@@ -999,12 +1055,6 @@ internal static class Program {
         cancelPending.GetAwaiter().GetResult();
         Expect(!cancelImport.IsVisible&&ReferenceEquals(priorFrame,Data(chart)),
             "Canceling Excel import must leave the existing chart and hide the cancellation action.");
-        var freq=Visuals(page).OfType<TextBox>().Single(c=>
-            System.Windows.Automation.AutomationProperties.GetName(c)=="Frekans (MHz)");
-        var selectAll=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"Tüm frekanslar"));
-        var go=Visuals(page).OfType<Button>().Single(b=>
-            System.Windows.Automation.AutomationProperties.GetName(b)=="Yazılan frekansa git");
-        Expect(freq.Text=="1000","The repeated 1000 MHz selection must appear in the input.");
         object prior=Data(charts[0]);
         freq.Text="10";Pump(screen.Dispatcher);
         Expect(Visuals(page).OfType<Button>().Count(b=>Equals(b.Tag,"frequency-suggestion"))==4,
@@ -1096,6 +1146,138 @@ internal static class Program {
         Expect(ReferenceEquals(priorWidth,Data(charts[1]))&&expected.SequenceEqual(fields.Select(f=>f.Text)),
             "A rejected workbook cleared the previous measurement.");
         Console.WriteLine("PASS measurement import, exact PA and applied values, full sweep, Pulse Width and PRI, preserved chart on rejected file");
+    }
+
+    static void VerifyFolderTemplates(Window screen,Type screenType,TabControl tabs,MethodInfo open,string temp,Action<string> capture){
+        string store=Path.Combine((string)RequiredField(screenType,"dataFolder").GetValue(screen),"folder-templates.json");
+        if(File.Exists(store)){Console.WriteLine("Skipping template fixture: a real store already exists.");return;}
+        string folder=Directory.CreateDirectory(Path.Combine(temp,"Synthetic-template-"+Guid.NewGuid().ToString("N"))).FullName;
+        try{
+            File.WriteAllText(store,"[{\"Name\":\"Kurulum Paketi A\",\"Entries\":[{\"Relative\":\"cihaz.ini\",\"Bytes\":2048},{\"Relative\":\"kalibrasyon.bin\",\"Bytes\":65536},{\"Relative\":\"Notlar.txt\",\"Bytes\":0}]},{\"Name\":\"Saha Paketi B\",\"Entries\":[{\"Relative\":\"Ek.log\",\"Bytes\":512}]}]");
+            File.WriteAllBytes(Path.Combine(folder,"cihaz.ini"),new byte[2304]);
+            File.WriteAllBytes(Path.Combine(folder,"Ek.log"),new byte[512]);
+            File.WriteAllBytes(Path.Combine(folder,"Notlar.txt"),new byte[0]);
+            // The navigation sweep already opened this page before the fixture existed.
+            var route=tabs.Items.Cast<TabItem>().Single(x=>Equals(x.Tag.GetType().GetProperty("Id",Instance).GetValue(x.Tag,null),"folder-templates"));
+            route.Content=null;
+            open.Invoke(screen,new object[]{"folder-templates"});Pump(screen.Dispatcher);
+            var page=(FrameworkElement)tabs.SelectedContent;
+            var picker=PlotControl<ComboBox>(page,"Kayıtlı klasör şablonu");
+            WaitFor(screen.Dispatcher,()=>picker.Items.Count==2&&picker.SelectedIndex==0,"multiple local folder templates");
+            PlotControl<TextBox>(page,"Kontrol edilecek klasör").Text=folder;
+            Visuals(page).OfType<Button>().Single(x=>Equals(x.Content,"Karşılaştır")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var grid=PlotControl<DataGrid>(page,"Şablon karşılaştırma sonuçları");
+            WaitFor(screen.Dispatcher,()=>grid.Items.Count==4,"template compare results");
+            Expect(grid.Items.Cast<object>().Any(row=>Equals(row.GetType().GetProperty("Difference").GetValue(row,null),"+256")),
+                "Native template result must show the exact signed byte difference.");
+            var only=Visuals(page).OfType<CheckBox>().Single(x=>Equals(x.Content,"Sadece farkları göster"));
+            only.IsChecked=true;Pump(screen.Dispatcher);
+            Expect(grid.Items.Count==3,"Differences filter must hide only rows that match.");
+            only.IsChecked=false;Pump(screen.Dispatcher);
+            if(capture!=null)capture("Klasor-Sablonlari");
+            Console.WriteLine("PASS native saved template selection, byte delta and difference filter");
+        }finally{File.Delete(store);Directory.Delete(folder,true);}
+    }
+
+    static void VerifyStorageActions(Window screen,TabControl tabs,MethodInfo open,string folder){
+        string source=Path.Combine(folder,"Sentetik-Klasor-Boyutu");
+        string child=Directory.CreateDirectory(Path.Combine(source,"Alt klasör")).FullName;
+        File.WriteAllText(Path.Combine(child,"ornek.txt"),"Windows smoke fixture");
+        open.Invoke(screen,new object[]{"storage-scan"});Pump(screen.Dispatcher);
+        var page=(FrameworkElement)tabs.SelectedContent;
+        var path=PlotControl<TextBox>(page,"İncelenecek yerel klasör");
+        var grid=PlotControl<DataGrid>(page,"Klasör boyutu alt klasörler");
+        var actions=new[]{"Seçili öğeyi aç","Seçili öğeyi kopyala","Seçili öğeyi sil"}
+            .Select(label=>PlotControl<Button>(page,label)).ToArray();
+        Expect(actions.All(b=>!b.IsEnabled),"File actions must not start without a selection.");
+        path.Text=source;
+        var start=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"Tara"));
+        start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>grid.Items.Count>0,"folder size fixture scan");
+        grid.SelectedIndex=0;Pump(screen.Dispatcher);
+        Expect(actions.All(b=>b.IsEnabled),"Existing selected item should enable Open, Copy and Delete.");
+        actions[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>{
+            try{return Clipboard.GetFileDropList().Cast<string>().SequenceEqual(new[]{child},StringComparer.OrdinalIgnoreCase);}
+            catch(System.Runtime.InteropServices.ExternalException){return false;}
+        },"Windows file clipboard for the selected synthetic folder");
+        WaitFor(screen.Dispatcher,()=>path.IsEnabled,"copy action finished");
+        path.Text=folder;Pump(screen.Dispatcher);
+        Expect(actions.All(b=>!b.IsEnabled)&&File.Exists(Path.Combine(child,"ornek.txt")),
+            "An edited scan path must invalidate actions on stale rows, without touching them.");
+        Console.WriteLine("PASS native storage actions require a current selection");
+    }
+
+    static void VerifyInventorySearch(Window screen,TabControl tabs,MethodInfo open){
+        open.Invoke(screen,new object[]{"inventory"});Pump(screen.Dispatcher);
+        var page=(FrameworkElement)tabs.SelectedContent;
+        var grid=PlotControl<DataGrid>(page,"Windows ve donanım envanteri");
+        var categories=PlotControl<ComboBox>(page,"Envanter bölümü");
+        var search=PlotControl<TextBox>(page,"Envanterde ara");
+        var expected=new[]{"Tüm bölümler","Windows","Bilgisayar ve BIOS","Bellek","Fiziksel diskler","Ağ bağdaştırıcıları","Kurulu uygulamalar"};
+        Expect(expected.All(label=>categories.Items.Contains(label)),"Inventory section filter needs the expanded categories.");
+        WaitFor(screen.Dispatcher,()=>grid.Items.Count>0,"basic inventory before WMI");
+        categories.SelectedItem="Windows";search.Text="Mimari";Pump(screen.Dispatcher);
+        Expect(grid.Items.Count==1&&(string)grid.Items[0].GetType().GetProperty("Item").GetValue(grid.Items[0],null)=="Mimari",
+            "Category and search should jointly filter the inventory.");
+        search.Text="kesinlikle-yok-08521";Pump(screen.Dispatcher);
+        Expect(grid.Items.Count==0,"The inventory filter must show an empty result for an absent value.");
+        search.Clear();categories.SelectedIndex=0;
+    }
+
+    static void VerifyRfTools(Window screen,TabControl tabs,MethodInfo open){
+        open.Invoke(screen,new object[]{"rf-calculator"});Pump(screen.Dispatcher);
+        var page=(FrameworkElement)tabs.SelectedContent;
+        var tools=Visuals(page).OfType<TabControl>().Single();
+        Func<string,string> calculate=header=>{
+            tools.SelectedItem=tools.Items.Cast<TabItem>().Single(x=>Equals(x.Header,header));
+            Pump(screen.Dispatcher);
+            var layout=(FrameworkElement)tools.SelectedContent;
+            var run=Visuals(layout).OfType<Button>().Single(x=>Equals(x.Content,"Hesapla"));
+            run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return PlotControl<TextBox>(layout,"Hesaplama sonucu").Text;
+        };
+        var cable=calculate("Kablo kaybı");
+        Expect(cable.Contains("Kablo kaybı: 7,69")&&cable.Contains("dBm")&&cable.Contains("50 Ω"),
+            "Native cable loss calculator must show the SUCOFLEX default result.");
+        var space=calculate("Serbest uzay kaybı");
+        Expect(space.Contains("Serbest uzay kaybı: 32,447")&&space.Contains("net kayıp: 32,447"),
+            "Native FSPL calculator must show the default direct and net loss.");
+        Expect(calculate("Darbe ve güç").Contains("Açık kalma oranı (duty cycle): %10"),"The pulse calculator must use the default PRI durations.");
+        var pulse=(FrameworkElement)tools.SelectedContent;
+        var power=PlotControl<TextBox>(pulse,"Darbe gücü (dBm)");
+        power.Text="0";
+        Expect(calculate("Darbe ve güç").Contains("Çevrim ortalaması: -10 dBm"),"Native pulse average power must be computed over the cycle.");
+        var repeat=PlotControl<ComboBox>(pulse,"Darbe tekrar bilgisi");
+        repeat.SelectedIndex=1;PlotControl<TextBox>(pulse,"Darbe tekrar değeri").Text="10000";
+        Expect(calculate("Darbe ve güç").Contains("Açık kalma oranı (duty cycle): %10"),"Native PRF mode must match the equivalent PRI mode.");
+        var length=calculate("Dalga boyu ve faz");
+        Expect(length.Contains("Kabloda çeyrek dalga boyu:")&&length.Contains("Faz gecikmesi:"),"Native electrical length calculator must show wavelength and phase.");
+        Console.WriteLine("PASS native RF cable loss, free-space, pulse power and electrical length tools");
+    }
+
+    static void VerifyMeasurementLineMode(Window screen,Type screenType,TabControl tabs,string folder){
+        var page=(FrameworkElement)tabs.SelectedContent;
+        var import=(Func<string,Task>)RequiredField(screenType,"measurementImport").GetValue(screen);
+        var chart=Visuals(page).First(x=>x.GetType().Name=="MeasurementChart");
+        var delta=Visuals(page).OfType<Button>().Single(x=>Equals(x.Content,"PA farkı"));
+        string single=Path.Combine(folder,"Sentetik-Tek-Hat.xlsx");
+        CreateWorkbook(single,2,false,true);
+        var task=import(single);
+        WaitFor(screen.Dispatcher,()=>task.IsCompleted,"single-line workbook");
+        task.GetAwaiter().GetResult();
+        WaitFor(screen.Dispatcher,()=>Series(chart).Count==1,"single visible channel");
+        Expect(FirstValue(chart,0)==-20&&!delta.IsEnabled&&delta.Visibility==Visibility.Collapsed&&
+            Visuals(page).OfType<Button>().Any(x=>Equals(x.Content,"PA 1")&&x.IsVisible),
+            "A -100 dB placeholder must switch the UI to PA1 without a difference action.");
+        string dual=Path.Combine(folder,"Sentetik-Cift-Hat.xlsx");
+        CreateWorkbook(dual);
+        task=import(dual);
+        WaitFor(screen.Dispatcher,()=>task.IsCompleted,"dual-line workbook");
+        task.GetAwaiter().GetResult();
+        WaitFor(screen.Dispatcher,()=>Series(chart).Count==2,"dual channels restored");
+        Expect(delta.Visibility==Visibility.Visible&&delta.IsEnabled,"Loading a measured PA2 must reenable the difference action.");
+        Console.WriteLine("PASS native automatic PA1 single-line and PA comparison modes");
     }
 
     static void VerifyAreaPalette(Window screen,Type screenType,TabControl tabs,Action<string> capture,string folder){
@@ -1214,16 +1396,25 @@ internal static class Program {
         pending.GetAwaiter().GetResult();
         long imported=clock.ElapsedMilliseconds;
         WaitFor(screen.Dispatcher,()=>drawing.GetValue(chart)!=null&&Series(chart).Count==2,
-            "first frequency after the large import");
+            "first full sweep after the large import");
+        long firstSweep=clock.ElapsedMilliseconds;
+        Expect(freq.Text==""&&Equals(all.Tag,"primary")&&
+            RequiredField(Series(chart)[0].GetType(),"Sweep").GetValue(Series(chart)[0])!=null,
+            "The large import must show all frequencies first.");
         // Fix the graph viewport for timing: the settings card has different
         // heights in single-frequency and full-sweep mode.
         chart.Width=chart.ActualWidth;
         chart.Height=Math.Max(176,chart.ActualHeight);
         Pump(screen.Dispatcher);
-        var timings=new List<long>();
-        object firstFrame=null,firstDrawing=null,firstBitmap=null;
+        var timings=new List<long>{firstSweep};
         var bitmapField=RequiredField(chart.GetType(),"screenBitmap");
-        for(int trial=0;trial<4;trial++){
+        WaitFor(screen.Dispatcher,()=>drawing.GetValue(chart)!=null&&bitmapField.GetValue(chart)!=null,"full sweep at fixed chart size");
+        object firstFrame=Data(chart),firstDrawing=drawing.GetValue(chart),firstBitmap=bitmapField.GetValue(chart);
+        object initialSweep=Data(chart);
+        freq.Text="1000";go.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>!ReferenceEquals(initialSweep,Data(chart))&&drawing.GetValue(chart)!=null,
+            "explicit first frequency after default sweep");
+        for(int trial=0;trial<3;trial++){
             object prior=Data(chart);
             clock.Restart();
             all.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -1234,8 +1425,7 @@ internal static class Program {
             timings.Add(clock.ElapsedMilliseconds);
             var bounds=(Rect)plot.GetValue(chart);
             Expect(!bounds.IsEmpty,"Benchmark needs the measured plot, not only the chart background: "+chart.RenderSize);
-            if(trial==0){firstFrame=Data(chart);firstDrawing=drawing.GetValue(chart);firstBitmap=bitmapField.GetValue(chart);}
-            else Expect(ReferenceEquals(firstFrame,Data(chart))&&ReferenceEquals(firstDrawing,drawing.GetValue(chart))&&
+            Expect(ReferenceEquals(firstFrame,Data(chart))&&ReferenceEquals(firstDrawing,drawing.GetValue(chart))&&
                 firstBitmap!=null&&ReferenceEquals(firstBitmap,bitmapField.GetValue(chart)),
                 "Repeated full sweep reuse: frame="+ReferenceEquals(firstFrame,Data(chart))+
                 ", drawing="+ReferenceEquals(firstDrawing,drawing.GetValue(chart))+", viewport="+chart.RenderSize);
@@ -1333,6 +1523,28 @@ internal static class Program {
         zin.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         resetZoom.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
         Expect(viewMin.GetValue(chart)==null&&!resetZoom.IsEnabled,"Fit action restores full sweep.");
+        var snapshot=chart.GetType().GetMethod("SnapshotDrawing",Instance);
+        var pendingDraw=RequiredField(chart.GetType(),"pendingDrawing");
+        WaitFor(screen.Dispatcher,()=>drawing.GetValue(chart)!=null,"fitted dense chart before cancellation test");
+        var originalDenseDrawing=drawing.GetValue(chart);
+        zin.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        snapshot.Invoke(chart,null);
+        Expect(pendingDraw.GetValue(chart)!=null&&drawing.GetValue(chart)==null,
+            "A dense zoom must queue background drawing without synchronously blocking this dispatcher.");
+        resetZoom.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+        WaitFor(screen.Dispatcher,()=>drawing.GetValue(chart)!=null&&pendingDraw.GetValue(chart)==null,"fit after queued dense zoom");
+        Expect(ReferenceEquals(originalDenseDrawing,drawing.GetValue(chart)),
+            "An obsolete dense zoom must not overwrite the restored cached drawing.");
+        var beforeRect=(Rect)RequiredField(chart.GetType(),"plot").GetValue(chart);
+        ZoomMiddleRectangle(chart,beforeRect);Pump(screen.Dispatcher);
+        var viewLow=RequiredField(chart.GetType(),"viewLow");
+        Expect(viewMin.GetValue(chart)!=null&&viewLow.GetValue(chart)!=null&&ReferenceEquals(beforeZoom,Data(chart)),
+            "Measurement rectangle must crop both axes without changing data.");
+        zin.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+        zout.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+        Expect(viewLow.GetValue(chart)!=null,"Undo after button zoom must recover the rectangle Y range.");
+        zout.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+        Expect(viewLow.GetValue(chart)==null&&viewMin.GetValue(chart)==null,"Undo rectangle restores full measurement view.");
         SetPlotRange(page,"1000","1050",screen.Dispatcher);
         WaitFor(screen.Dispatcher,()=>FrameBound(chart,"From")==1000&&FrameBound(chart,"To")==1050&&
             !(bool)Data(chart).GetType().GetProperty("CompactDisplay",Instance).GetValue(Data(chart),null),
@@ -1449,7 +1661,7 @@ internal static class Program {
     static void ZipText(ZipArchive zip,string name,string value){
         using(var writer=new StreamWriter(zip.CreateEntry(name).Open(),new UTF8Encoding(false)))writer.Write(value);
     }
-    static void CreateWorkbook(string path,int repeats=2,bool twoAreas=false){
+    static void CreateWorkbook(string path,int repeats=2,bool twoAreas=false,bool placeholderPa2=false){
         using(var fs=File.Create(path))
         using(var zip=new ZipArchive(fs,ZipArchiveMode.Create)){
             ZipText(zip,"[Content_Types].xml","<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'><Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/><Override PartName='/xl/workbook.xml' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml'/><Override PartName='/xl/worksheets/sheet1.xml' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml'/></Types>");
@@ -1472,7 +1684,7 @@ internal static class Program {
                 double offset=areaB?4:0;
                 string[] values={Number(frequency),"-12","2.5","200",Number(frequency-0.02),
                     Number(2.25+repeat*.11+Math.Sin(bin*.11)*.021),Number(201.25+repeat*.45+Math.Sin(bin*.14)*.2),
-                    Number(-20-repeat*.1+Math.Sin(bin*.17)*1.1+offset),Number(-21-repeat*.2+Math.Sin(bin*.13)*.8+offset),areaB?"Sentetik Alan B":"Sentetik Alan A"};
+                    Number(-20-repeat*.1+Math.Sin(bin*.17)*1.1+offset),placeholderPa2?"-100":Number(-21-repeat*.2+Math.Sin(bin*.13)*.8+offset),areaB?"Sentetik Alan B":"Sentetik Alan A"};
                 for(int i=0;i<columns.Length;i++)xml.Append(Cell(columns[i],row,values[i],i==9));
                 xml.Append("</row>");
             }

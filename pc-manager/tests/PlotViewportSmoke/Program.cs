@@ -36,8 +36,31 @@ internal static class Program {
         Need(!view.CanZoomIn&&view.Max-view.Min>=25,"minimum span prevents runaway zoom");
         view.SetDomain(2500,2700);
         Need(!view.IsZoomed&&view.Min==2500&&view.Max==2700,"new measurements reset the viewport");
+        Need(view.Select(2530,2640,-22.3,-18.6)&&view.Min==2530&&view.Max==2640&&view.Low==-22.3&&view.High==-18.6,
+            "rectangle preserves exact two-axis bounds");
+        Need(view.Zoom(1,2570)&&view.Low==-22.3&&view.High==-18.6,"wheel zoom preserves selected vertical bounds");
+        view.Undo();
+        Need(view.Min==2530&&view.Max==2640&&view.Low==-22.3,"undo restores the exact rectangle after wheel zoom");
+        view.Undo();
+        Need(!view.IsZoomed&&!view.CanUndo&&view.Min==2500&&view.Max==2700,"undo rectangle restores unzoomed view");
+        Need(!view.Select(2500,2600,double.NaN,2)&&!view.Select(2600,2500,-10,-9)&&!view.CanUndo,
+            "invalid selection does not modify history");
+        view.Select(2530,2640,-22.3,-18.6);
+        view.Reset();
+        Need(!view.IsZoomed&&!view.CanUndo&&view.Low==null,"fit clears zoom and history");
+        var cropped=IntegerYAxis.Exact(-22.3,-18.6,420);
+        Need(Math.Abs(cropped.Fraction(-22.3))<1e-10&&Math.Abs(cropped.Fraction(-18.6)-1)<1e-10&&
+            Math.Abs(cropped.ValueAt(.5)+20.45)<1e-10&&cropped.Tick(0)==-22,"crop keeps exact edges and integer ticks");
+        var subUnit=IntegerYAxis.Exact(-20.3,-20.2,420);
+        Need(subUnit.Count==0&&subUnit.Fraction(-20.25)>.49&&subUnit.Fraction(-20.25)<.51,
+            "sub-unit crop does not expand the selected Y range to invent ticks");
+        var stack=new PlotZoomHistory<int>();
+        for(int i=0;i<55;i++)stack.Push(i);
+        for(int i=54;i>=23;i--)Need(stack.TryUndo(out var found)&&found==i,"bounded history step "+i);
+        Need(!stack.CanUndo,"history retains at most 32 steps");
         view.SetDomain(10,10);
         Need(!view.CanZoom&&!view.Zoom(1),"single-point graph stays valid");
+        Need(view.Select(10,10,-10,10)&&view.Min==10&&view.Max==10&&view.IsZoomed,"single frequency supports vertical zoom");
         view.SetDomain(double.NaN,500);
         Need(!view.CanZoom&&!view.IsZoomed,"invalid input cannot reach the renderer");
     }

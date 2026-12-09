@@ -14,11 +14,12 @@ static class Program {
     }
     static int Port(TcpListener l)=>((IPEndPoint)l.LocalEndpoint).Port;
     static void TestCapacity(){
-        Expect(ScpiCapacity.CanAdd(9)&&!ScpiCapacity.CanAdd(10)&&!ScpiCapacity.CanAdd(30),"only ten configured devices can be added");
-        Expect(ScpiCapacity.PageOffset(24,1)==10&&ScpiCapacity.PageOffset(24,9)==20&&ScpiCapacity.PageOffset(10,1)==0,
-            "legacy devices remain accessible ten per page");
+        Expect(ScpiCapacity.Limit==20&&ScpiCapacity.CanAdd(19)&&!ScpiCapacity.CanAdd(20)&&!ScpiCapacity.CanAdd(64),
+            "only twenty configured devices can be added");
+        Expect(ScpiCapacity.PageOffset(24,1)==20&&ScpiCapacity.PageOffset(64,9)==60&&ScpiCapacity.PageOffset(20,1)==0,
+            "legacy devices remain accessible twenty per page");
         var prefix="PcmScpiSmoke_"+Guid.NewGuid().ToString("N");
-        var workers=new Thread[10];
+        var workers=new Thread[20];
         using(var ready=new CountdownEvent(workers.Length))
         using(var release=new ManualResetEvent(false)){
             var errors=new System.Collections.Concurrent.ConcurrentQueue<Exception>();
@@ -32,17 +33,35 @@ static class Program {
                 workers[i].Start();
             }
             try{
-                Expect(ready.Wait(4000)&&errors.IsEmpty,"ten independent worker slots can be held");
+                Expect(ready.Wait(4000)&&errors.IsEmpty,"twenty independent worker slots can be held");
                 bool blocked=false;
                 try{using(var claim=ScpiCapacity.Claim(prefix)){}}
                 catch(InvalidOperationException){blocked=true;}
-                Expect(blocked,"an eleventh worker is blocked");
+                Expect(blocked,"a twenty-first worker is blocked");
             }finally{release.Set();foreach(var worker in workers)worker.Join(1500);}
             using(var slot=ScpiCapacity.Claim(prefix))Expect(slot!=null,"a stopped worker releases its slot");
         }
     }
+    static void TestTwentyPortBindings(){
+        var host=IPAddress.Parse("127.0.0.75");
+        using(var portInUse=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp)){
+            portInUse.ExclusiveAddressUse=true;
+            portInUse.Bind(new IPEndPoint(host,ScpiPortBinding.FirstPort));
+            portInUse.Listen(1);
+            var listeners=new TcpListener[20];
+            var reserved=new[]{ScpiPortBinding.FirstPort+1};
+            try{
+                for(int i=0;i<listeners.Length;i++)
+                    listeners[i]=ScpiPortBinding.Start(host,0,0,reserved);
+                var ports=listeners.Select(Port).ToArray();
+                Expect(ports.Distinct().Count()==20&&!ports.Contains(ScpiPortBinding.FirstPort)&&!ports.Contains(reserved[0]),
+                    "twenty simultaneous automatic ports are unique and omit in-use/reserved ports");
+            }finally{foreach(var listener in listeners)listener?.Stop();}
+        }
+    }
     static void Main(){
         TestCapacity();
+        TestTwentyPortBindings();
         var old=ScpiPlatform.Validate("192.0.2.4","8001","N5222B");
         var local=ScpiPlatform.LocalState(old);
         Expect(local.Host=="127.0.0.1"&&local.Port==0&&local.Model.Id=="N5222B","old saved profiles launch locally with automatic port");

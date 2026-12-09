@@ -37,7 +37,7 @@ namespace PCManager {
             var root=new DockPanel{Margin=new Thickness(16)};
             var header=new StackPanel();
             DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
-            header.Children.Add(SectionTitle("Touchstone ölçüm dosyasını incele",true));
+            header.Children.Add(SectionTitle("S-parametreleri",true));
             header.Children.Add(Note("Touchstone 1.x: .s1p (tek port), .s2p (iki port). VSWR ve geri dönüş kaybı yalnızca S11/S22 için gösterilir."));
             var toolbar=Buttons();header.Children.Add(toolbar);
             var status=new InlineNotice();header.Children.Add(status);
@@ -159,7 +159,7 @@ namespace PCManager {
             }
             range.Changed+=()=>ShowRange(grid.SelectedItem as TouchstoneGridRow);
             Button open=null;
-            open=Add(toolbar,"Touchstone dosyası aç…",async(s,e)=>{
+            open=Add(toolbar,"S-parametre dosyası aç…",async(s,e)=>{
                 if(reading!=null)return;
                 try{
                     var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Touchstone (*.s1p;*.s2p)|*.s1p;*.s2p",CheckFileExists=true};
@@ -170,6 +170,7 @@ namespace PCManager {
             });
             touchstoneImport=async path=>{
                 if(reading!=null||closing)return;
+                SelectMeasurementPlot(false);
                 try{
                     reading=new CancellationTokenSource();
                     var token=reading.Token;

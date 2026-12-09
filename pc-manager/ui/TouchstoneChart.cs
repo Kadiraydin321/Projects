@@ -13,6 +13,7 @@ namespace PCManager {
         static readonly CultureInfo Turkish=CultureInfo.GetCultureInfo("tr-TR");
         static readonly Typeface Font=new Typeface("Segoe UI");
         readonly DrawingVisual selection=new DrawingVisual(),pointer=new DrawingVisual();
+        readonly PlotRectangleDrag drag;
         internal readonly PlotViewport Viewport=new PlotViewport();
         int hovered=-1,firstVisible,afterVisible;
         readonly DispatcherTimer hoverTimer;
@@ -30,6 +31,8 @@ namespace PCManager {
         internal TouchstoneChart(){
             AddVisualChild(selection);
             AddVisualChild(pointer);
+            drag=new PlotRectangleDrag(this,()=>plot,ClearHover,ZoomToRectangle,PickPoint);
+            AddVisualChild(drag.Layer);
             Viewport.Changed+=Restyle;
             hoverTimer=new DispatcherTimer(DispatcherPriority.Background,Dispatcher){Interval=TimeSpan.FromMilliseconds(24)};
             hoverTimer.Tick+=(s,e)=>{
@@ -41,8 +44,8 @@ namespace PCManager {
             ClipToBounds=true;Focusable=false;
             System.Windows.Automation.AutomationProperties.SetName(this,"S11 frekans grafiği");
         }
-        protected override int VisualChildrenCount=>2;
-        protected override Visual GetVisualChild(int index)=>index==0?selection:index==1?pointer:throw new ArgumentOutOfRangeException(nameof(index));
+        protected override int VisualChildrenCount=>drag==null?2:3;
+        protected override Visual GetVisualChild(int index)=>index==0?selection:index==1?pointer:index==2?drag.Layer:throw new ArgumentOutOfRangeException(nameof(index));
         internal void SetSweep(TouchstoneReader.Sweep value,bool emptyRange=false){
             sweep=value;noMatches=emptyRange;selected=-1;
             Viewport.Reset();
@@ -51,12 +54,12 @@ namespace PCManager {
         }
         internal void SetMetric(TouchstoneReader.Parameter value,bool drawPhase){
             if(parameter==value&&phase==drawPhase)return;
-            parameter=value;phase=drawPhase;plot=Rect.Empty;DrawSelection();Restyle();
+            parameter=value;phase=drawPhase;Viewport.Reset();plot=Rect.Empty;DrawSelection();Restyle();
             System.Windows.Automation.AutomationProperties.SetName(this,parameter+(phase?" faz grafiği":" büyüklük grafiği"));
         }
         double YValue(TouchstoneReader.Point point){var value=point.At(parameter);return phase?value.Phase:value.Db;}
         internal void SetSelected(int index){if(index==selected)return;selected=index;DrawSelection();}
-        internal void Restyle(){cachedDrawing=null;plot=Rect.Empty;ClearHover();DrawSelection();InvalidateVisual();}
+        internal void Restyle(){drag.Cancel();cachedDrawing=null;plot=Rect.Empty;ClearHover();DrawSelection();InvalidateVisual();}
         sealed class PointSlice : IReadOnlyList<TouchstoneReader.Point> {
             readonly IReadOnlyList<TouchstoneReader.Point> source;
             readonly int first;
@@ -151,7 +154,7 @@ namespace PCManager {
                 plot=Rect.Empty;return;
             }
             var gridPen=new Pen(grid,1);
-            yAxis=IntegerYAxis.Fit(lo,hi,plot.Height,.04);
+            yAxis=Viewport.Low.HasValue?IntegerYAxis.Exact(Viewport.Low.Value,Viewport.High.Value,plot.Height):IntegerYAxis.Fit(lo,hi,plot.Height,.04);
             var yLabels=Enumerable.Range(0,yAxis.Count).Select(i=>yAxis.Label(i,Turkish)).ToArray();
             Title(yAxis.ScaleSuffix);
             double gutter=68;
@@ -188,6 +191,7 @@ namespace PCManager {
                 var label=Label(xLabels[i],muted,dpi);
                 dc.DrawText(label,new Point(Math.Max(3,Math.Min(x-label.Width/2,ActualWidth-3-label.Width)),plot.Bottom+9));
             }
+            if(Viewport.Low.HasValue)dc.PushClip(new RectangleGeometry(plot));
             var samples=TouchstoneReader.PlotSamples(points,(int)Math.Ceiling(plot.Width),parameter,phase);
             var line=new StreamGeometry();
             using(var path=line.Open()){
@@ -210,7 +214,8 @@ namespace PCManager {
                 if(negativeInfinity||samples.Count<=120||isolated)dc.DrawEllipse(accent,null,
                     new Point(X(p.Hz),Y(value)),negativeInfinity?1.6:2,negativeInfinity?1.6:2);
             }
-            if(infinity){
+            if(Viewport.Low.HasValue)dc.Pop();
+            if(infinity&&!Viewport.Low.HasValue){
                 var note=Label("−∞: eksenin altında",muted,dpi);
                 if(note.Width+220<ActualWidth)dc.DrawText(note,new Point(ActualWidth-note.Width-12,10));
             }
@@ -230,20 +235,20 @@ namespace PCManager {
             double f=(p.X-plot.Left)/plot.Width;
             return Viewport.Min*(1-f)+Viewport.Max*f;
         }
-        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e){
-            base.OnMouseLeftButtonDown(e);
-            var p=e.GetPosition(this);
-            if(sweep==null||plot.IsEmpty||p.X<plot.Left||p.X>plot.Right||p.Y<plot.Top||p.Y>plot.Bottom+6)return;
+        internal void ZoomToRectangle(Rect box){
+            if(plot.IsEmpty||plot.Width<=0||plot.Height<=0)return;
+            var area=PlotRectangleDrag.ToValues(box,plot,Viewport.Min,Viewport.Max,yAxis);
+            Viewport.Select(area.Left,area.Right,area.Low,area.High);
+        }
+        void PickPoint(Point p){
             int index=NearestVisible(PointerHz(p));
-            if(index<0)return;
-            PointPicked?.Invoke(index);
-            e.Handled=true;
+            if(index>=0)PointPicked?.Invoke(index);
         }
         protected override void OnMouseWheel(MouseWheelEventArgs e){
             base.OnMouseWheel(e);
             var p=e.GetPosition(this);
             if(e.Delta==0||!Viewport.CanZoom||plot.IsEmpty||!plot.Contains(p)||(Keyboard.Modifiers&ModifierKeys.Control)==0)return;
-            e.Handled=true;Viewport.Zoom(Math.Sign(e.Delta),PointerHz(p));
+            drag.Cancel();e.Handled=true;Viewport.Zoom(Math.Sign(e.Delta),PointerHz(p));
         }
         protected override void OnMouseMove(MouseEventArgs e){
             base.OnMouseMove(e);
@@ -265,7 +270,7 @@ namespace PCManager {
             using(var dc=pointer.RenderOpen()){
                 var pen=new Pen(accent,1){DashStyle=DashStyles.Dot};
                 dc.DrawLine(pen,new Point(x,plot.Top),new Point(x,plot.Bottom));
-                if(!double.IsNaN(value)&&!double.IsInfinity(value))
+                if(yAxis.Contains(value))
                     dc.DrawEllipse(bg,new Pen(accent,1.5),new Point(x,Y(value)),3,3);
                 string number=double.IsNaN(value)?"—":double.IsNegativeInfinity(value)?"−∞":value.ToString("G8",Turkish);
                 string caption=(point.Hz/1e6).ToString("G9",Turkish)+" MHz · "+number+(phase?"°":" dB");

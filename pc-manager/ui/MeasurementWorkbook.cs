@@ -14,7 +14,7 @@ namespace PCManager {
         internal sealed class Point {
             public double Frequency, PA1, PA2, PulseWidth=double.NaN, PRI=double.NaN;
             public int Row;
-            internal bool HasMeasurement=>!double.IsNaN(PA1)||!double.IsNaN(PA2)||
+            internal bool HasMeasurement=>!double.IsNaN(PA1)||UsablePa2(PA2)||
                 !double.IsNaN(PulseWidth)||!double.IsNaN(PRI);
         }
         internal enum Setting { Frequency, Amplitude, PulseWidth, PRI }
@@ -42,7 +42,39 @@ namespace PCManager {
             public string Name {get;set;}
             public readonly List<Point> Points=new List<Point>();
             internal readonly Dictionary<double,TestSettings> Applied=new Dictionary<double,TestSettings>();
+            int[] pa1Rows,pa2Rows;
+            static bool Present(double value)=>!double.IsNaN(value)&&!double.IsInfinity(value);
+            internal void IndexPaChannels(CancellationToken token){
+                var one=new List<int>();var two=new List<int>();
+                for(int i=0;i<Points.Count;i++){
+                    if((i&1023)==0)token.ThrowIfCancellationRequested();
+                    var p=Points[i];
+                    if(Present(p.PA1))one.Add(i);
+                    if(UsablePa2(p.PA2))two.Add(i);
+                }
+                pa1Rows=one.ToArray();pa2Rows=two.ToArray();
+            }
+            static bool InSlice(int[] rows,int first,int end){
+                int at=Array.BinarySearch(rows,first);
+                if(at<0)at=~at;
+                return at<rows.Length&&rows[at]<end;
+            }
+            internal bool HasPa1(int first,int end){
+                if(pa1Rows!=null)return InSlice(pa1Rows,first,end);
+                for(int i=first;i<end;i++)if(Present(Points[i].PA1))return true;
+                return false;
+            }
+            internal bool HasUsablePa2(int first,int end,CancellationToken token=default(CancellationToken)){
+                if(pa2Rows!=null)return InSlice(pa2Rows,first,end);
+                for(int i=first;i<end;i++){
+                    if((i&1023)==0)token.ThrowIfCancellationRequested();
+                    if(UsablePa2(Points[i].PA2))return true;
+                }
+                return false;
+            }
         }
+        internal static bool MissingPa2Code(double value)=>value<=-100;
+        internal static bool UsablePa2(double value)=>!double.IsNaN(value)&&!double.IsInfinity(value)&&!MissingPa2Code(value);
         internal sealed class Result {
             public string Sheet,PulseWidthLabel,PRILabel;
             public int Skipped;
@@ -119,7 +151,7 @@ namespace PCManager {
                     }
                 }
             }
-            throw new InvalidDataException("F, J, K ve V sütunlarında başlık ve çizilebilir ölçüm bulunan bir sayfa bulunamadı.");
+            throw new InvalidDataException("F, J ve V sütunlarında başlık ve çizilebilir ölçüm bulunan bir sayfa bulunamadı. PA 2 (K) isteğe bağlıdır.");
         }
 
         static XmlReader Open(ZipArchiveEntry entry,ReadBudget budget,long limit){
@@ -236,7 +268,7 @@ namespace PCManager {
                             if(pos<0){sub.Skip();continue;}
                             data[pos]=Cell(sub,strings,buffer).Trim();
                         }
-                        if(index==1){hasHeaders=data.Take(4).All(x=>!string.IsNullOrWhiteSpace(x));if(!hasHeaders)return null;
+                        if(index==1){hasHeaders=!string.IsNullOrWhiteSpace(data[0])&&!string.IsNullOrWhiteSpace(data[1])&&!string.IsNullOrWhiteSpace(data[3]);if(!hasHeaders)return null;
                             result.PulseWidthLabel=string.IsNullOrWhiteSpace(data[4])?"Pulse Width":data[4];
                             result.PRILabel=string.IsNullOrWhiteSpace(data[5])?"PRI":data[5];
                             for(int i=0;i<4;i++)result.AppliedUnits[i]=UnitFromHeader(data[6+i],i==0?"MHz":"");
@@ -245,7 +277,7 @@ namespace PCManager {
                         if(data.All(string.IsNullOrWhiteSpace))continue;
                         var a=Measurement(data[1]); var b=Measurement(data[2]); var width=Measurement(data[4]); var pri=Measurement(data[5]);
                         if(!Number(data[0],out var f)||f<=0||f>1000000000||string.IsNullOrWhiteSpace(data[3])){result.Skipped++;continue;}
-                        var plotted=!(double.IsNaN(a)&&double.IsNaN(b)&&double.IsNaN(width)&&double.IsNaN(pri));
+                        var plotted=!(double.IsNaN(a)&&!UsablePa2(b)&&double.IsNaN(width)&&double.IsNaN(pri));
                         bool hasApplied=false;
                         for(int i=0;i<applied.Length;i++){applied[i]=Measurement(data[6+i]);hasApplied|=!double.IsNaN(applied[i]);}
                         if(!plotted)result.Skipped++;
@@ -266,22 +298,11 @@ namespace PCManager {
                 }
             }
             result.Groups.RemoveAll(g=>!g.Points.Any(p=>p.HasMeasurement));
-            foreach(var g in result.Groups)g.Points.Sort((a,b)=>a.Frequency==b.Frequency?a.Row.CompareTo(b.Row):a.Frequency.CompareTo(b.Frequency));
-            return result;
-        }
-        // On import only the first area is checked. Start from its first frequency
-        // with real repeated PA readings, not from a frequency in an unchecked area.
-        internal static int? InitialFrequency(Group group,CancellationToken cancellation){
-            if(group==null)return null;
-            double prior=double.NaN;
-            int measured=0;
-            for(int i=0;i<group.Points.Count;i++){
-                if((i&1023)==0)cancellation.ThrowIfCancellationRequested();
-                var p=group.Points[i];
-                if(p.Frequency!=prior){prior=p.Frequency;measured=0;}
-                if((!double.IsNaN(p.PA1)||!double.IsNaN(p.PA2))&&++measured>=2)return (int)prior;
+            foreach(var g in result.Groups){
+                g.Points.Sort((a,b)=>a.Frequency==b.Frequency?a.Row.CompareTo(b.Row):a.Frequency.CompareTo(b.Frequency));
+                g.IndexPaChannels(budget.Token);
             }
-            return null;
+            return result;
         }
         internal static TestSettings AppliedAt(IEnumerable<Group> selected,double frequency){
             var combined=new TestSettings();
@@ -302,6 +323,9 @@ namespace PCManager {
                 // Keep blank cells in the sequence. Otherwise the next measured
                 // value could be paired with the preceding repeat by mistake.
                 internal readonly List<double> Samples=new List<double>();
+                HashSet<int> skipEstimate;
+                internal int ExcludedCount=>skipEstimate?.Count??0;
+                internal void ExcludeEstimate(int index){if(skipEstimate==null)skipEstimate=new HashSet<int>();skipEstimate.Add(index);}
                 internal int SourceRows,EstimatedCount,ExtraCount;
                 internal double? Estimate;
                 internal int Count(int expected)=>Estimate.HasValue?Math.Max(Samples.Count,expected):Samples.Count;
@@ -309,7 +333,7 @@ namespace PCManager {
                     estimated=false;
                     if(index<0||index>=Count(expected)){value=0;return false;}
                     if(index<Samples.Count&&!double.IsNaN(Samples[index])){value=Samples[index];return true;}
-                    if(Estimate.HasValue){value=Estimate.Value;estimated=true;return true;}
+                    if(Estimate.HasValue&&(skipEstimate==null||!skipEstimate.Contains(index))){value=Estimate.Value;estimated=true;return true;}
                     value=0;return false;
                 }
             }
@@ -320,7 +344,7 @@ namespace PCManager {
             }
             internal readonly SortedDictionary<double,Block> Blocks=new SortedDictionary<double,Block>();
             internal int Expected {get;private set;}
-            internal static FrequencyTrace Build(Group area,Func<Point,double> value,CancellationToken token=default(CancellationToken),bool estimateMissing=true){
+            internal static FrequencyTrace Build(Group area,Func<Point,double> value,CancellationToken token=default(CancellationToken),bool estimateMissing=true,Func<Point,bool> neverEstimate=null){
                 var trace=new FrequencyTrace();int checkedRows=0;
                 foreach(var point in area.Points){ // ordered by MHz, then Excel row
                     if((checkedRows++&255)==0)token.ThrowIfCancellationRequested();
@@ -328,6 +352,7 @@ namespace PCManager {
                         trace.Blocks.Add(point.Frequency,block=new Block{Frequency=point.Frequency});
                     block.SourceRows++;
                     double measured=value(point);
+                    if(neverEstimate!=null&&neverEstimate(point))block.ExcludeEstimate(block.Samples.Count);
                     block.Samples.Add(measured);
                     if(!double.IsNaN(measured))block.AddReading(measured);
                 }
@@ -352,6 +377,7 @@ namespace PCManager {
                     double gap=before.Frequency+25;
                     if(!trace.Blocks.TryGetValue(gap,out var block))
                         trace.Blocks.Add(gap,block=new Block{Frequency=gap});
+                    if(block.ExcludedCount>0)continue;
                     block.Estimate=before.Mean/2+after.Mean/2;
                     block.EstimatedCount=Math.Max(trace.Expected,block.SourceRows);
                 }
@@ -359,7 +385,7 @@ namespace PCManager {
                     token.ThrowIfCancellationRequested();
                     if(block.Raw.Count==0)continue;
                     block.ExtraCount=Math.Max(0,block.Raw.Count-trace.Expected);
-                    int missing=Math.Max(trace.Expected,block.SourceRows)-block.Raw.Count;
+                    int missing=Math.Max(trace.Expected,block.SourceRows)-block.Raw.Count-block.ExcludedCount;
                     if(missing<=0)continue;
                     block.Estimate=block.Mean;
                     block.EstimatedCount=missing;
