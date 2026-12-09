@@ -9,7 +9,6 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Linq;
-using System.Xml;
 
 namespace PCManager {
     sealed partial class Screen {
@@ -103,22 +102,6 @@ namespace PCManager {
             for(int i=0;i<count;i++)points[i]=new CableLossReader.Point(i+1,reference.Plan.Hz[i]/1e6,reference.Power[i]-cable.Power[i]);
             return new CableLossInput.Data(new CableLossInput.Series(points,0,0,"Kablo kaybı (dB)","Kayıp (dB)","Referans − kablo · Pozitif değer kayıp"));
         }
-        static void CableSaveXml(string path,CableLossInput.Data data){
-            string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
-            try{
-                using(var writer=XmlWriter.Create(temp,new XmlWriterSettings{Indent=true})){
-                    writer.WriteStartElement("Kablo_Kaybı");
-                    for(int i=0;i<data.First.Points.Length;i++){
-                        string suffix=i.ToString(CultureInfo.InvariantCulture);
-                        var p=data.First.Points[i];
-                        writer.WriteElementString("Frekans"+suffix,p.Frequency.ToString("R",CultureInfo.InvariantCulture));
-                        writer.WriteElementString("Kayıp"+suffix,p.Loss.ToString("R",CultureInfo.InvariantCulture));
-                    }
-                    writer.WriteEndElement();
-                }
-                if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
-            }finally{if(File.Exists(temp))File.Delete(temp);}
-        }
         CableLossInput.Data OpenLiveCable(){
             var body=CableForm();var win=CableDialog(this,"Kablo kaybı ölçümü",body,700);
             var heading=SectionTitle("Kablo kaybı ölçümü",true);heading.FontSize=23;body.Children.Add(heading);
@@ -127,12 +110,14 @@ namespace PCManager {
             var devices=new StackPanel();
             var linkNotice=new InlineNotice();
             var summary=Note("Cihazlar henüz doğrulanmadı.");
+            System.Windows.Automation.AutomationProperties.SetAutomationId(summary,"CableLinkSummary");
             var entryBar=Buttons();body.Children.Add(entryBar);
             body.Children.Add(summary);
             var planSummary=Note("");
             body.Children.Add(planSummary);
             var stage=new StackPanel{Margin=new Thickness(14,12,14,12)};
-            var stageTitle=SectionTitle("",true);stage.Children.Add(stageTitle);
+            var stageTitle=SectionTitle("",true);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(stageTitle,"CableStageTitle");stage.Children.Add(stageTitle);
             var stageCard=new Border{Child=stage,CornerRadius=new CornerRadius(10),BorderThickness=new Thickness(1),
                 Margin=new Thickness(0,9,0,6)};
             stageCard.SetResourceReference(Border.BorderBrushProperty,"PingMuted");
@@ -145,12 +130,17 @@ namespace PCManager {
             var sourceLimit=Note("Maks. RF çıkış: jeneratörden okunur.");
             var receiverLimit=Note("");
             var no=new InlineNotice();
+            System.Windows.Automation.AutomationProperties.SetAutomationId(no,"CableMeasurementStatus");
             LiveCableSweep.Capture reference=null;
             LiveCableSweep.Plan plan=null;
             CableLossInput.Data result=null;
             LiveCableSweep.Report qualityReport=null;
             CancellationTokenSource active=null;
-            Button run=null,plot=null,xml=null,csv=null,verify=null,reset=null,stop=null,test=null,find=null,readPower=null,connectButton=null,settingsButton=null;
+            bool saving=false;
+            string savedPath=null;
+            var saveNotice=new InlineNotice();
+            System.Windows.Automation.AutomationProperties.SetAutomationId(saveNotice,"CableArchiveStatus");
+            Button run=null,plot=null,xml=null,csv=null,verify=null,reset=null,stop=null,test=null,find=null,readPower=null,connectButton=null,settingsButton=null,openFolder=null;
             var resultPanel=new Expander{Header="Sonuç ve dışa aktarma",Visibility=Visibility.Collapsed,Margin=new Thickness(0,8,0,0)};
             bool applyingDevice=false;
             bool automatic=!cfg.LiveCableAutoPaused,monitoring=false,htraArmed=false,htraTried=false;
@@ -177,14 +167,16 @@ namespace PCManager {
                 scan?.Cancel();revisions[i]++;identities[i]=null;Led(i,false,message);
                 if(i==1)UpdateReceiverLimit();
             }
-            void NotifyConnected(string message){
+            void NotifyCable(string title,string message){
                 try{
                     if(tray==null)tray=new System.Windows.Forms.NotifyIcon{Icon=System.Drawing.SystemIcons.Information,Text="PC Manager · Kablo kaybı",Visible=true};
-                    tray.ShowBalloonTip(4500,"PC Manager · Bağlantı kuruldu",message,System.Windows.Forms.ToolTipIcon.Info);
+                    tray.ShowBalloonTip(4500,"PC Manager · "+title,message,System.Windows.Forms.ToolTipIcon.Info);
                 }catch(System.ComponentModel.Win32Exception){}
             }
             var guide=Note("");
+            System.Windows.Automation.AutomationProperties.SetAutomationId(guide,"CableStageGuide");
             var resultSummary=Note("");
+            System.Windows.Automation.AutomationProperties.SetAutomationId(resultSummary,"CableResultSummary");
             var progressText=Note("");
             var progress=new ProgressBar{Minimum=0,Maximum=1,Height=7,Margin=new Thickness(0,8,0,2)};
             void Refresh(){
@@ -198,7 +190,8 @@ namespace PCManager {
                 if(find!=null)find.IsEnabled=!busy&&!monitoring;
                 if(readPower!=null)readPower.IsEnabled=!busy&&!monitoring&&connected[0]&&!Equals(sb.SelectedItem,"Vaunix");
                 devices.IsEnabled=!busy;
-                stop.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
+                stop.Visibility=busy&&!saving?Visibility.Visible:Visibility.Collapsed;
+                if(openFolder!=null)openFolder.IsEnabled=!busy&&savedPath!=null;
                 if(connectButton!=null)connectButton.IsEnabled=!busy;
                 if(settingsButton!=null)settingsButton.IsEnabled=!busy;
                 reset.IsEnabled=!busy&&(reference!=null||result!=null);plot.IsEnabled=xml.IsEnabled=!busy&&result!=null&&!driftFailed;
@@ -211,13 +204,14 @@ namespace PCManager {
                     reference!=null?"RF’nin kapalı olduğunu cihazdan doğrula. Test kablosunu referans hattına ekle ve ölç.":
                     connected[0]&&connected[1]?"RF kapalıyken jeneratör ile analizör arasında bir referans hattı kur. Test kablosunu henüz takma.":
                     "Bağlantı penceresinden jeneratör ve analizörü seç. Hazır olduklarında referans ölçümü açılır.";
-                progress.Visibility=progressText.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
+                progress.Visibility=progressText.Visibility=busy&&!saving?Visibility.Visible:Visibility.Collapsed;
                 reset.Visibility=!busy&&reference!=null?Visibility.Visible:Visibility.Collapsed;
                 resultPanel.Visibility=qualityReport!=null?Visibility.Visible:Visibility.Collapsed;
                 if(qualityReport==null)resultPanel.IsExpanded=false;
             }
             void Clear(){
                 reference=null;plan=null;result=null;qualityReport=null;progress.Value=0;
+                savedPath=null;saveNotice.Text="";
                 no.Text=progressText.Text=resultSummary.Text="";Refresh();
             }
             void Device(bool source,ComboBox brand,ComboBox model){
@@ -364,7 +358,7 @@ namespace PCManager {
             }
             var bar=Buttons();stage.Children.Add(bar);
             var resultBody=new StackPanel{Margin=new Thickness(7,0,0,0)};
-            var resultActions=Buttons();resultBody.Children.Add(resultSummary);resultBody.Children.Add(resultActions);
+            var resultActions=Buttons();resultBody.Children.Add(resultSummary);resultBody.Children.Add(saveNotice);resultBody.Children.Add(resultActions);
             resultPanel.Content=resultBody;body.Children.Add(resultPanel);
             LiveCableIdentity.Device ChooseDevice(Window owner,int index,LiveCableIdentity.Device[] matches){
                 var pane=CableForm();
@@ -475,7 +469,7 @@ namespace PCManager {
                         if(i==1)UpdateReceiverLimit();
                         identities[i]=liveIdentity;
                         Led(i,true,"Bağlandı · "+pick.Name+" · "+pick.Host+":"+pick.Port);
-                        if(newly)NotifyConnected(pick.Name+" · "+pick.Host);
+                        if(newly)NotifyCable("Bağlantı kuruldu",pick.Name+" · "+pick.Host);
                         if(i==0)RememberGenerator(pick);
                         report.Add(role+": "+pick.Name);
                     }
@@ -561,7 +555,7 @@ namespace PCManager {
                             bool newly=!connected[i]||identities[i]!=identified;identities[i]=identified;
                             Led(i,true,"Bağlandı · "+(brand=="Vaunix"?identified:end.Host+":"+end.Port));
                             if(newly&&index==0)ResetSourceLimit();
-                            if(newly)NotifyConnected(brand+" "+model+(brand=="Vaunix"?" · USB":" · "+end.Host));
+                            if(newly)NotifyCable("Bağlantı kuruldu",brand+" "+model+(brand=="Vaunix"?" · USB":" · "+end.Host));
                             if(index==0&&lanGenerator!=null)RememberGenerator(lanGenerator);
                         }catch(Exception ex) when(ex is IOException||ex is SocketException||ex is InvalidDataException||ex is UnauthorizedAccessException){
                             if(token.IsCancellationRequested||revisions[i]!=revision)continue;
@@ -592,7 +586,7 @@ namespace PCManager {
                     ValidateCableEndpoint(sourceBrand,a);ValidateCableEndpoint(anaBrand,b);
                     if(sourceBrand!="Vaunix"&&a.Host==b.Host&&a.Port==b.Port)throw new InvalidDataException("Jeneratör ve analizör için farklı cihaz adresleri kullan.");
                     if(old==null)plan=PreparePlan();
-                    if(!referenceCheck){result=null;qualityReport=null;resultSummary.Text="";Refresh();}
+                    if(!referenceCheck){result=null;qualityReport=null;resultSummary.Text="";savedPath=null;saveNotice.Text="";Refresh();}
                     var request=plan;
                     no.Text=referenceCheck?"Referans yeniden kontrol ediliyor…":old==null?"Referans ölçülüyor…":"Kablo ölçülüyor…";
                     progress.Maximum=request.Hz.Length;progress.Value=0;
@@ -613,8 +607,10 @@ namespace PCManager {
                     token.ThrowIfCancellationRequested();
                     if(referenceCheck){
                         qualityReport.CheckReference(taken);Summarize(qualityReport,request);
-                        if(qualityReport.DriftFailed)
-                            no.Error("Referans kaydı. Grafik ve XML kapatıldı; teşhis için CSV’yi kaydet veya yeni referans al.");
+                        if(qualityReport.DriftFailed){
+                            no.Error("Referans sapması sınırı aştı. Yeni referans al; teşhis için CSV’yi kaydedebilirsin.");
+                            if(savedPath!=null)saveNotice.Warn("Daha önce otomatik kaydedilen XML’i kullanma: "+savedPath);
+                        }
                         else no.Text="Referans kontrolü geçti. Kablo sonucu doğrulandı.";
                     }
                     else if(old==null){reference=taken;no.Text="Referans hazır. RF kapalı; bağlantıyı cihaz üzerinden de kontrol et.";}
@@ -622,6 +618,16 @@ namespace PCManager {
                         var report=new LiveCableSweep.Report(old,taken);
                         result=CableLiveData(old,taken);qualityReport=report;Summarize(report,request);
                         no.Success(taken.Power.Length+" nokta doğrulandı.");resultPanel.IsExpanded=true;
+                        saving=true;saveNotice.Text="XML kaydediliyor…";Refresh();
+                        var points=result.First.Points;
+                        var localTime=DateTime.Now;
+                        try{
+                            savedPath=await Task.Run(()=>CableLossArchive.SaveAutomatic(folder,dataFolder,points,localTime));
+                            saveNotice.Success("Otomatik kaydedildi: "+savedPath);
+                            NotifyCable("Kablo kaybı kaydedildi",System.IO.Path.GetFileName(savedPath));
+                        }catch(Exception ex) when(CableLossArchive.StorageError(ex)){
+                            saveNotice.Warn("Otomatik kayıt yapılamadı. Sonucu kaybetmeden XML kaydet’i kullan. "+ex.Message);
+                        }finally{saving=false;}
                     }
                 }catch(OperationCanceledException){if(automatic)no.Text="İşlem durduruldu.";else no.Text="Bağlantı kesildi. Otomatik bağlantı kapalı.";}
                 catch(Exception ex) when(ex is IOException||ex is SocketException||ex is InvalidDataException||ex is UnauthorizedAccessException||ex is System.ComponentModel.Win32Exception){
@@ -676,10 +682,20 @@ namespace PCManager {
                     "Ölçüm sonrası referans kontrolü",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No);
                 if(confirmed==MessageBoxResult.Yes)await Act(true);
             });
+            openFolder=Add(resultActions,"Kayıt klasörünü aç",(s,e)=>{
+                if(savedPath==null)return;
+                try{
+                    var directory=System.IO.Path.GetDirectoryName(savedPath);
+                    if(!Directory.Exists(directory))throw new DirectoryNotFoundException("Kayıt klasörü artık bu konumda yok.");
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(directory){UseShellExecute=true})?.Dispose();
+                }catch(Exception ex) when(CableLossArchive.StorageError(ex)||ex is System.ComponentModel.Win32Exception){
+                    saveNotice.Warn("Kayıt klasörü açılamadı: "+ex.Message);
+                }
+            });
             xml=Add(resultActions,"XML kaydet…",(s,e)=>{
                 try{
                     var d=new Microsoft.Win32.SaveFileDialog{Filter="Kablo kaybı XML (*.xml)|*.xml",FileName="Kablo-Kaybi.xml",OverwritePrompt=true};
-                    if(d.ShowDialog(win)==true){CableSaveXml(d.FileName,result);no.Text="Kablo kaybı XML olarak kaydedildi.";}
+                    if(d.ShowDialog(win)==true){CableLossArchive.SaveManual(d.FileName,result.First.Points);no.Text="Kablo kaybı XML olarak kaydedildi.";}
                 }catch(Exception ex) when(ex is IOException||ex is UnauthorizedAccessException){no.Error("XML kaydedilemedi: "+ex.Message);}
             });
             csv=Add(resultActions,"Ölçüm raporu (CSV)…",(s,e)=>{
@@ -689,7 +705,11 @@ namespace PCManager {
                     if(d.ShowDialog(win)==true){report.SaveCsv(d.FileName);no.Text="Ölçüm raporu CSV olarak kaydedildi.";}
                 }catch(Exception ex) when(ex is IOException||ex is UnauthorizedAccessException){no.Error("Ölçüm raporu kaydedilemedi: "+ex.Message);}
             });
-            win.Closing+=(s,e)=>{if(active!=null){e.Cancel=true;active.Cancel();no.Text="RF kapatılıyor. Tamamlanınca pencereyi kapatabilirsin.";}};
+            win.Closing+=(s,e)=>{
+                if(active==null)return;
+                e.Cancel=true;
+                if(!saving){active.Cancel();no.Text="RF kapatılıyor. Tamamlanınca pencereyi kapatabilirsin.";}
+            };
             win.Closed+=(s,e)=>{automatic=false;scan?.Cancel();tray?.Dispose();};
             Refresh();
             return win.ShowDialog()==true?result:null;

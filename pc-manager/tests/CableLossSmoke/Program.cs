@@ -20,7 +20,38 @@ static class Program {
                 "one-port S11 is reflection; zero magnitude preserved as negative infinity");
         }finally{File.Delete(s2p);File.Delete(s1p);}
     }
+    static void ArchiveCases(){
+        string root=Path.Combine(Path.GetTempPath(),"pcm-archive-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var time=new DateTime(2026,12,9,17,30,10,1);
+        var points=new[]{new CableLossReader.Point(1,1000,1.175),new CableLossReader.Point(2,1025,2.75)};
+        try{
+            var first=CableLossArchive.SaveAutomatic(root,root,points,time);
+            var before=File.ReadAllBytes(first);
+            var second=CableLossArchive.SaveAutomatic(root,root,new[]{new CableLossReader.Point(1,1000,4.5)},time);
+            Check(Path.GetDirectoryName(first)==Path.Combine(root,"Kablo Kayıpları")&&
+                Path.GetFileName(first)=="Kablo Kaybı - 2026-12-09 17-30-10-001.xml","automatically creates cable-loss folder and named XML");
+            Check(second!=first&&Path.GetFileName(second).EndsWith(" (2).xml")&&File.ReadAllBytes(first).SequenceEqual(before),
+                "same-time measurements never overwrite and get a distinct name");
+            var read=CableLossReader.Read(first,CancellationToken.None);
+            Check(read.Points.Length==2&&read.Points[0].Frequency==1000&&read.Points[0].Loss==1.175&&read.Points[1].Loss==2.75,
+                "saved result round-trips through the numbered cable-loss XML reader");
+            Check(!Directory.EnumerateFiles(root,"*.tmp",SearchOption.AllDirectories).Any(),"archive leaves no partial files");
+            var blocked=Path.Combine(root,"not-a-directory");
+            File.WriteAllText(blocked,"occupied");
+            var alternate=Path.Combine(root,"user-data");
+            var fallback=CableLossArchive.SaveAutomatic(blocked,alternate,points,time);
+            Check(Path.GetDirectoryName(fallback)==Path.Combine(alternate,"Kablo Kayıpları"),"installed fallback goes to its own user data folder");
+            bool denied=false;
+            try{CableLossArchive.SaveAutomatic(blocked,blocked,points,time);}
+            catch(Exception ex) when(CableLossArchive.StorageError(ex)){denied=true;}
+            Check(denied,"an unwritable portable path is reported instead of being redirected silently");
+            CableLossArchive.SaveManual(first,new[]{new CableLossReader.Point(1,1000,2.25)});
+            Check(CableLossReader.Read(first,CancellationToken.None).Points.Single().Loss==2.25,"manual confirmed replacement remains available");
+        }finally{Directory.Delete(root,true);}
+    }
     static void Main(){
+        ArchiveCases();
         string path=Path.Combine(Path.GetTempPath(),"pcm-cable-"+Guid.NewGuid().ToString("N")+".xml");
         try{
             CableLossReader.Result Parse(string xml){

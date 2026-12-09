@@ -556,6 +556,29 @@ internal static class Program {
                 }));
                 buttons.Single(b=>Equals(b.Content,"Ölçüm ayarları…")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if(nestedError!=null)throw nestedError;
+                var output=Visuals(dialog).OfType<Expander>().Single(v=>Equals(v.Header,"Sonuç ve dışa aktarma"));
+                Expect(output.Visibility==Visibility.Collapsed,"Results must remain hidden before measurement.");
+                if(screenshot!=null){
+                    // Preview only: stage the real controls with illustrative results.
+                    // The test never connects instruments or enables RF.
+                    output.Visibility=Visibility.Visible;output.IsExpanded=true;dialog.UpdateLayout();Pump(dialog.Dispatcher);
+                    Action<string,string> sampleText=(id,value)=>{
+                        var t=Visuals(dialog).OfType<TextBlock>().Single(v=>System.Windows.Automation.AutomationProperties.GetAutomationId(v)==id);
+                        t.Text=value;t.Visibility=Visibility.Visible;
+                    };
+                    sampleText("CableLinkSummary","Bağlantı: İki cihaz hazır.");
+                    sampleText("CableStageTitle","Ölçüm tamamlandı");
+                    sampleText("CableStageGuide","Sonucu grafikte incele veya dosya olarak kaydet.");
+                    sampleText("CableMeasurementStatus","5 nokta doğrulandı. · Örnek veri");
+                    sampleText("CableResultSummary","En düşük kayıp: 1,18 dB @ 1000 MHz   |   En yüksek: 1,34 dB @ 1100 MHz\n"+
+                        "En dar sinyal payı: 33,2 dB @ 1100 MHz   |   En büyük okuma yayılımı: 0,12 dB\nÖlçüm sonrası referans kontrolü yapılmadı.");
+                    sampleText("CableArchiveStatus",@"Otomatik kaydedildi: C:\PC Manager\Kablo Kayıpları\Kablo Kaybı - 2026-12-09 17-30-10-001.xml");
+                    begin.Content="Kabloyu yeniden ölç";begin.IsEnabled=true;
+                    foreach(var action in Visuals(output).OfType<Button>().ToArray())action.IsEnabled=true;
+                    Expect(Visuals(output).OfType<Button>().Any(v=>Equals(v.Content,"Kayıt klasörünü aç")&&v.IsEnabled),
+                        "Result preview must show its archive folder action.");
+                    captureCable(dialog,"04-Kablo-Kaybi-Sonuc");
+                }
             }catch(Exception e){workflowError=e;}
             finally{if(dialog!=null)dialog.Close();}
         }));

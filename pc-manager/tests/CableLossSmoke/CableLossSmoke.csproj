@@ -1,4 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><LangVersion>7.3</LangVersion><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
- <ItemGroup><Compile Include="../../ui/CableLossReader.cs" Link="CableLossReader.cs" /><Compile Include="../../ui/TouchstoneReader.cs" Link="TouchstoneReader.cs" /><Compile Include="../../ui/CableLossInput.cs" Link="CableLossInput.cs" /></ItemGroup>
+ <ItemGroup><Compile Include="../../ui/CableLossReader.cs" Link="CableLossReader.cs" /><Compile Include="../../ui/TouchstoneReader.cs" Link="TouchstoneReader.cs" /><Compile Include="../../ui/CableLossInput.cs" Link="CableLossInput.cs" /><Compile Include="../../ui/CableLossArchive.cs" Link="CableLossArchive.cs" /></ItemGroup>
 </Project>
