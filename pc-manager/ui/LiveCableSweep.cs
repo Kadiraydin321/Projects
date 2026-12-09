@@ -5,12 +5,21 @@ using System.Threading;
 
 namespace PCManager {
     internal static class LiveCableSweep {
-        internal const double PowerDbm=-20;
+        internal const decimal DefaultPowerDbm=-20, MinPowerDbm=-100, MaxPowerDbm=0;
         internal const int Limit=1001;
         internal sealed class Plan {
             internal readonly long[] Hz;
-            internal readonly int Rbw;
-            internal Plan(decimal start,decimal stop,decimal step,decimal rbw) {
+            internal readonly int Rbw, ImpedanceOhms;
+            internal readonly decimal PowerDbm;
+            internal int PowerQuarterDbm => (int)(PowerDbm*4m);
+            internal Plan(decimal start,decimal stop,decimal step,decimal rbw,decimal powerDbm=DefaultPowerDbm,
+                int impedanceOhms=50,bool matchingConfirmed=false) {
+                if(powerDbm<MinPowerDbm||powerDbm>MaxPowerDbm||powerDbm*4m!=decimal.Truncate(powerDbm*4m))
+                    throw new InvalidDataException("RF genliği −100 ile 0 dBm arasında ve 0,25 dB adımlı olmalı.");
+                if(impedanceOhms!=50&&impedanceOhms!=75)throw new InvalidDataException("Hat empedansını 50 veya 75 Ω seç.");
+                if(impedanceOhms==75&&!matchingConfirmed)
+                    throw new InvalidDataException("75 Ω ölçümden önce hattın fiziksel empedans uyumunu doğrula.");
+                PowerDbm=powerDbm;ImpedanceOhms=impedanceOhms;
                 if(start<0.001m||stop<start||stop>44000||step<=0||step>44000||rbw<1||rbw>10000000||rbw!=decimal.Truncate(rbw))
                     throw new InvalidDataException("Frekansları MHz, bant genişliğini tam sayı Hz olarak gir. Bitiş başlangıçtan küçük olamaz.");
                 decimal first=start*1000000m, last=stop*1000000m, stride=step*1000000m;

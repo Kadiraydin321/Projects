@@ -1,4 +1,4 @@
-# PC Manager v0.7.65
+# PC Manager v0.7.66
 
 **Ethernet jeneratörü:** Bağlantı Ayarları’nda doğrulanan son Keysight veya Rohde & Schwarz jeneratörü hatırlanır. Sonraki açılışta model ve seri numarası yeniden doğrulanır; aynı IP’ye başka bir cihaz geldiyse otomatik seçilmez. Başka jeneratör için **Otomatik bul** veya **Adres → Bağlan** kullan. Arka planda sorgu yoktur.
 
@@ -12,7 +12,7 @@ HTRA: Harogic için yerel 5025 bağlantısı gerektiğinde kurulu HTRA_SCPI hizm
 - **Vaunix:** [Resmi Vaunix Windows SDK](https://vaunix.com/software/), uygulamayla aynı bit mimarisi. LMS için `vnx_fmsynth.dll`, LSG için `vnx_fsynth.dll`. Cihaz USB’den bağlanır; yazılım test modu devre dışıdır. Birden çok aynı model varsa seri numarasını yaz. DLL’ler portable pakete dahil değildir.
 - **Keysight ve Rohde & Schwarz:** listelenen model profilleri, Ethernet SCPI TCP Socket ve analizörde spektrum modu gerektirir. VISA INSTR/VXI-11/HiSLIP veya diğer modeller otomatik desteklenmez. Bir komut ya da RBW desteklenmiyorsa işlem sonuç üretmeden durur. Cihazdaki modülasyon/sweep ayarlarını CW ölçümüne uygun hale getir.
 
-50 Ω pasif test hattını hazırla, analizörün RF giriş limitini ve varsa DC engelleme/koruma elemanlarını cihaz kılavuzundan doğrula. Uygulama yalnızca ölçüm sırasında, sabit **−20 dBm** kaynak seviyesiyle çalışır; kaynağın bu seviyeyi desteklemesi gerekir. MHz başlangıç/bitiş/adım ve Hz RBW gir. Önce test kablosu olmadan **Referans ölç**; RF’nin kapalı olduğunu cihazdan doğrula; aynı referans hattına kabloyu ekleyip **Kabloyu ölç**. Her noktada kaynak kapalıyken arka plan, açıkken taşıyıcı okunur. Sinyal en az 10 dB öne çıkmıyorsa sonuç çizilmez. Kayıp = referans dBm − kablolu dBm; pozitif dB zayıflamadır. **Grafiği göster** mevcut yakınlaştırma/tam ekranı kullanır; **XML kaydet** aynı `Kablo_Kaybı` formatındadır. Bu yöntem faz, S11, S22 veya VNA kalibrasyonu üretmez. Fiziksel laboratuvar doğrulaması gerekir.
+Pasif test hattını hazırla, analizörün RF giriş limitini ve varsa DC engelleme/koruma elemanlarını cihaz kılavuzundan doğrula. **RF genliği** varsayılan −20 dBm; cihazın desteklediği **−100 ile 0 dBm** arasından 0,25 dB adımla seç. **Hat empedansı** 50 veya 75 Ω’dur; bu seçim fiziksel portu değiştirmez. 75 Ω hattı seçtiğinde fiziksel eşleşmeyi onayla ve varsa 50↔75 Ω uyum elemanlarını her iki ölçümde aynı tut. Genlik veya empedans değişirse referansı yeniden al. MHz başlangıç/bitiş/adım ve Hz RBW gir. Önce test kablosu olmadan **Referans ölç**; RF’nin kapalı olduğunu cihazdan doğrula; aynı referans hattına kabloyu ekleyip **Kabloyu ölç**. Her noktada kaynak kapalıyken arka plan, açıkken taşıyıcı okunur. Sinyal en az 10 dB öne çıkmıyorsa sonuç çizilmez. Kayıp = referans dBm − kablolu dBm; pozitif dB zayıflamadır. **Grafiği göster** mevcut yakınlaştırma/tam ekranı kullanır; **XML kaydet** aynı `Kablo_Kaybı` formatındadır. Bu yöntem faz, S11, S22 veya VNA kalibrasyonu üretmez. Fiziksel laboratuvar doğrulaması gerekir.
 
 
 
@@ -94,7 +94,7 @@ Arka plan yenilemeleri, cihaz izleme, USB listesi, Keysight mesajları ve ağ ak
 ## Kurulum
 
 - **Çevrimdışı .NET:** Eksikse çalışma zamanı kurucusunu interneti olan bilgisayardan [Microsoft’tan](https://dotnet.microsoft.com/download/dotnet-framework) indirip taşı. “Runtime” paketini seç; uygulamanın ZIP’ine .NET dahil değildir. Sadece denetlemek için komut satırından `PCManager.exe --runtime-check`: 0 uyumlu, 3 uyumsuz, 4 denetim yapılamadı.
-- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.65-Setup-x86-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
+- **Setup:** ZIP’i çıkar, **PC-Manager-v0.7.66-Setup-x86-x64.exe** dosyasını aç. Kurulum Program Files’a yazar ve Başlat menüsüne kısayol ekler. Önce mevcut PC Manager’ı ve Keysight sunucusunu kapat. Güncelleme eski arka uç EXE’sini kaldırır, kullanıcı ayarlarını ve mevcut yedekleri silmez.
 - **Taşınabilir:** Portable ZIP’ini yazılabilir bir klasöre çıkar ve **portable/PCManager.exe** dosyasını aç. Aynı EXE, gerektiğinde yönetici işlemini veya Keysight arka plan işçisini başlatır. Ayarlar taşınabilir klasörde ya da kurulu sürümde kullanıcıya ait Yerel Uygulama Verileri altında.
 - 32 bit (x86) veya 64 bit (x64) Windows ve .NET Framework 4.7.2+ gereklidir. 4.8/4.8.1 zaten varsa bir şey kurma. Kurulum imzasızdır. Windows 7 SP1/8.1 eski Windows hedefleri olarak kalır; bu sürümlerde çalışma doğrulanmadı. Adaptör sürücüsü ve bağlantı türü bazı işlemleri kısıtlayabilir.
 

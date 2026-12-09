@@ -502,7 +502,19 @@ internal static class Program {
                 }));
                 setup.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if(nestedError!=null)throw nestedError;
-                Expect(Visuals(dialog).OfType<TextBox>().Count()==4,"Expected only four sweep inputs.");
+                var amp=Visuals(dialog).OfType<TextBox>().Single(tb=>
+                    System.Windows.Automation.AutomationProperties.GetName(tb)=="RF genliği (dBm)");
+                var z=Visuals(dialog).OfType<ComboBox>().Single(cb=>
+                    System.Windows.Automation.AutomationProperties.GetName(cb)=="Hat empedansı");
+                Expect(Visuals(dialog).OfType<TextBox>().Count()==5&&amp.Text=="-20"&&Equals(z.SelectedItem,"50 Ω"),
+                    "RF controls or conservative defaults missing.");
+                z.SelectedIndex=1;
+                dialog.UpdateLayout();
+                var matched=Visuals(dialog).OfType<CheckBox>().Single(cb=>Equals(cb.Content,"75 Ω hattın fiziksel uyumunu kontrol ettim."));
+                Expect(Equals(z.SelectedItem,"75 Ω")&&matched.IsVisible&&matched.IsChecked==false,
+                    "75 ohm needs an explicit physical match confirmation.");
+                matched.IsChecked=true;z.SelectedIndex=0;z.SelectedIndex=1;
+                Expect(matched.IsChecked==false,"Changing impedance must clear the matching confirmation.");
             }catch(Exception e){workflowError=e;}
             finally{if(dialog!=null)dialog.Close();}
         }));

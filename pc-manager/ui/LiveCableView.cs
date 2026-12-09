@@ -92,7 +92,7 @@ namespace PCManager {
             }catch{scpi.Dispose();throw;}
         }
         static decimal CableNumber(TextBox field,string label){
-            if(!decimal.TryParse(field.Text.Trim().Replace(',','.'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var n))
+            if(!decimal.TryParse(field.Text.Trim().Replace('−','-').Replace(',','.'),NumberStyles.AllowDecimalPoint|NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out var n))
                 throw new InvalidDataException(label+" alanına sayı gir.");
             return n;
         }
@@ -213,8 +213,29 @@ namespace PCManager {
             var first=CableEntry("1000");var last=CableEntry("1100");var step=CableEntry("25");var rbw=CableEntry("10000");
             void Number(string label,TextBox box){var col=new StackPanel{Margin=new Thickness(0,0,9,0)};freq.Children.Add(col);Field(col,label,box);box.TextChanged+=(s,e)=>Clear();}
             Number("Başlangıç (MHz)",first);Number("Bitiş (MHz)",last);Number("Adım (MHz)",step);Number("RBW (Hz)",rbw);
+            var rf=new WrapPanel();configuration.Children.Add(rf);
+            var power=CableEntry(LiveCableSweep.DefaultPowerDbm.ToString(CultureInfo.CurrentCulture));
+            void RfField(string label,Control control){
+                var col=new StackPanel{Margin=new Thickness(0,0,9,0)};rf.Children.Add(col);Field(col,label,control);
+                System.Windows.Automation.AutomationProperties.SetName(control,label);
+            }
+            RfField("RF genliği (dBm)",power);
+            var impedance=CableChoice("50 Ω","75 Ω");
+            RfField("Hat empedansı",impedance);
+            configuration.Children.Add(Note("Genlik −100 ile 0 dBm arasında, 0,25 dB adımlı. Cihazın desteklediği seviyeyi ve analizörün giriş sınırını kontrol et."));
+            var matchNote=Note("75 Ω seçimi cihazın portunu değiştirmez. 50 Ω port varsa uygun fiziksel uyum elemanını kullan. Referansta ve kablo ölçümünde uyum elemanları aynı kalsın.");
+            var matchingBox=new CheckBox{Content="75 Ω hattın fiziksel uyumunu kontrol ettim."};
+            configuration.Children.Add(matchNote);configuration.Children.Add(matchingBox);
+            matchNote.Visibility=matchingBox.Visibility=Visibility.Collapsed;
+            power.TextChanged+=(s,e)=>Clear();
+            impedance.SelectionChanged+=(s,e)=>{
+                matchingBox.IsChecked=false;
+                matchNote.Visibility=matchingBox.Visibility=impedance.SelectedIndex==1?Visibility.Visible:Visibility.Collapsed;
+                Clear();
+            };
+            matchingBox.Checked+=(s,e)=>Clear();matchingBox.Unchecked+=(s,e)=>Clear();
             body.Children.Add(guide);
-            body.Children.Add(Note("Ölçüm gücü −20 dBm. Yalnızca 50 Ω pasif kablolu test düzeneğinde kullan. Analizörün giriş sınırını kontrol et; bağlantı değiştirirken RF’yi cihaz üzerinden kapalı doğrula."));
+            body.Children.Add(Note("Yalnızca pasif kablolu test düzeneğinde kullan. Bağlantı değiştirirken RF’nin kapalı olduğunu cihazdan doğrula."));
             body.Children.Add(progress);body.Children.Add(no);
             var bar=Buttons();body.Children.Add(bar);
             LiveCableIdentity.Device ChooseDevice(Window owner,int index,LiveCableIdentity.Device[] matches){
@@ -405,7 +426,8 @@ namespace PCManager {
                 try{
                     ValidateCableEndpoint(sourceBrand,a);ValidateCableEndpoint(anaBrand,b);
                     if(sourceBrand!="Vaunix"&&a.Host==b.Host&&a.Port==b.Port)throw new InvalidDataException("Jeneratör ve analizör için farklı cihaz adresleri kullan.");
-                    if(old==null)plan=new LiveCableSweep.Plan(CableNumber(first,"Başlangıç"),CableNumber(last,"Bitiş"),CableNumber(step,"Adım"),CableNumber(rbw,"RBW"));
+                    if(old==null)plan=new LiveCableSweep.Plan(CableNumber(first,"Başlangıç"),CableNumber(last,"Bitiş"),CableNumber(step,"Adım"),CableNumber(rbw,"RBW"),
+                        CableNumber(power,"RF genliği"),impedance.SelectedIndex==1?75:50,matchingBox.IsChecked==true);
                     result=null;
                     var request=plan;
                     no.Text=old==null?"Referans ölçülüyor…":"Kablo ölçülüyor…";

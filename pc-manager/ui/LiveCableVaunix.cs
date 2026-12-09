@@ -86,9 +86,9 @@ namespace PCManager {
                 if(Fn<Get>("GetHasFastPulseMode")(id)==1)Ok(Fn<Pulse>("SetFastPulsedOutput")(id,0.001f,0.01f,false),"darbe modu kapatılamadı");
                 if(Fn<Get>("GetPulseMode")(id)!=0)throw new InvalidDataException("Vaunix darbe modu açık. Üretici uygulamasında sürekli taşıyıcı (CW) seç.");
             }
-            const int power=-80;
+            int power=p.PowerQuarterDbm;
             if(power<Fn<Get>("GetMinPwr")(id)||power>Fn<Get>("GetMaxPwr")(id))
-                throw new InvalidDataException("Seçilen jeneratör -20 dBm çıkışı desteklemiyor.");
+                throw new InvalidDataException("Seçilen jeneratör bu RF seviyesini desteklemiyor: "+LiveCableScpi.N((double)p.PowerDbm)+" dBm.");
             Ok(Fn<SetInt>("SetPowerLevel")(id,power),"güç ayarlanamadı");
             if(Fn<Get>(lsg?"GetPowerLevelAbs":"GetAbsPowerLevel")(id)!=power)
                 throw new InvalidDataException("Vaunix çıkış gücü doğrulanamadı.");

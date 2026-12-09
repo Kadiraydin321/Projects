@@ -43,6 +43,14 @@ static class Program {
     }
     static void Main(){
         var p=new LiveCableSweep.Plan(1000,1050,25,10000);var t=CancellationToken.None;
+        Check(p.PowerDbm==-20&&p.PowerQuarterDbm==-80&&p.ImpedanceOhms==50,"RF defaults");
+        var p75=new LiveCableSweep.Plan(1000,1050,25,10000,-12.75m,75,true);
+        Check(p75.PowerDbm==-12.75m&&p75.PowerQuarterDbm==-51&&p75.ImpedanceOhms==75,"manual RF plan");
+        Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1000,1050,25,10000,-12.75m,75),"unconfirmed matching");
+        Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1000,1050,25,10000,-20,60,true),"unsupported impedance");
+        Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1000,1050,25,10000,0.25m),"above software cap");
+        Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1000,1050,25,10000,-100.25m),"below software floor");
+        Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1000,1050,25,10000,-20.1m),"no silent power rounding");
         Check(p.Hz.Length==3&&p.Hz[1]==1025000000&&p.Hz[2]==1050000000,"grid");
         Check(new LiveCableSweep.Plan(1,1,25,1).Hz.Length==1,"single");
         Fails<InvalidDataException>(()=>new LiveCableSweep.Plan(1,4,2,10000),"off grid");
@@ -61,6 +69,34 @@ static class Program {
         Fails<InvalidDataException>(()=>LiveCableSweep.Run(p,s,a,r,null,t),"identity mismatch");
         s.Identity=r.Source;
         Fails<InvalidDataException>(()=>LiveCableSweep.Run(new LiveCableSweep.Plan(1,1,1,10000),s,a,r,null,t),"plan changed");
+        Fails<InvalidDataException>(()=>LiveCableSweep.Run(p75,s,a,r,null,t),"plan change invalidates RF reference");
+        foreach(bool keysight in new[]{true,false}){
+            var rfListener=new TcpListener(IPAddress.Loopback,0);rfListener.Start();
+            var wire=Task.Run(()=>{
+                using(var client=rfListener.AcceptTcpClient())
+                using(var reader=new StreamReader(client.GetStream(),Encoding.ASCII))
+                using(var writer=new StreamWriter(client.GetStream(),Encoding.ASCII){NewLine="\n",AutoFlush=true}){
+                    bool powerSeen=false,modOff=false;string freq="",cmd;
+                    while((cmd=reader.ReadLine())!=null){
+                        if(cmd==":POW -12.75 DBM")powerSeen=true;
+                        else if(cmd==":OUTP:MOD OFF")modOff=true;
+                        else if(cmd=="SYST:ERR?")writer.WriteLine("0,No error");
+                        else if(cmd==":POW?")writer.WriteLine(powerSeen?"-12.75":"-20");
+                        else if(cmd.StartsWith(":FREQ ")&&cmd.EndsWith(" Hz"))freq=cmd.Substring(6,cmd.Length-9);
+                        else if(cmd==":FREQ?")writer.WriteLine(freq);
+                        else if(cmd!=":FREQ:MODE CW")throw new Exception("unexpected RF prepare command "+cmd);
+                    }
+                    return powerSeen&&modOff==keysight;
+                }
+            });
+            int rfPort=((IPEndPoint)rfListener.LocalEndpoint).Port;
+            try{
+                using(var link=new LiveCableScpi("127.0.0.1",rfPort,t))
+                using(var generator=new LiveScpiSource(link,"test","127.0.0.1",rfPort,"test",keysight))
+                    generator.Configure(p75,t);
+                Check(wire.GetAwaiter().GetResult(),"vendor route sends selected dBm without RF on");
+            }finally{rfListener.Stop();}
+        }
         a.Noise=-35;
         Fails<InvalidDataException>(()=>LiveCableSweep.Run(p,s,a,r,null,t),"noise floor");
         Check(!s.On,"safe after bad signal");

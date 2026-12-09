@@ -84,10 +84,10 @@ namespace PCManager {
         public string Identity{get;}
         internal string DeviceId=>deviceId;
         public void Configure(LiveCableSweep.Plan p,CancellationToken t){
-            scpi.Set(":FREQ:MODE CW",t);if(keysight)scpi.Set(":OUTP:MOD OFF",t);scpi.Set(":POW "+LiveCableScpi.N(LiveCableSweep.PowerDbm),t);
+            scpi.Set(":FREQ:MODE CW",t);if(keysight)scpi.Set(":OUTP:MOD OFF",t);scpi.Set(":POW "+LiveCableScpi.N((double)p.PowerDbm)+" DBM",t);
             scpi.Check(t);
-            if(Math.Abs(LiveCableSweep.Parse(scpi.Ask(":POW?",t))-LiveCableSweep.PowerDbm)>0.25)
-                throw new InvalidDataException("Jeneratör -20 dBm çıkışı ayarlayamadı.");
+            if(Math.Abs(LiveCableSweep.Parse(scpi.Ask(":POW?",t))-(double)p.PowerDbm)>0.125)
+                throw new InvalidDataException("Jeneratör istenen RF seviyesini doğrulamadı: "+LiveCableScpi.N((double)p.PowerDbm)+" dBm.");
             Tune(p.Hz[0],t);Tune(p.Hz[p.Hz.Length-1],t);
         }
         public void Tune(long hz,CancellationToken t){
