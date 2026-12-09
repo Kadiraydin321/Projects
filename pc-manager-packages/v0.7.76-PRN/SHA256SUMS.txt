@@ -1,0 +1,2 @@
+14e8a60e28db36e573182992d12a030fce1c2af1470c35d3557b0fd488944de2  PC-Manager-v0.7.76-PRN-Portable-x64.zip
+47ce5ddc77a22f38de751331344d027e8de0fd3517a1c010dac22324ed6fce4a  PC-Manager-v0.7.76-PRN-Portable-x86.zip

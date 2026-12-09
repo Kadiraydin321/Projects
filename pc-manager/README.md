@@ -287,3 +287,5 @@ Kanal 1 ve port 1–2 için ECal, Thru Response ve mekanik kit akışları vard�
 
 CSA, desteklenen modern profillerde analizörün D: alanında kaydedilir ve geri çağrılır. E5071C/E5072A, eski State & Cal (.sta) biçimini kullanır. PC’ye otomatik dosya aktarımı yapılmaz.
 [Keysight ENA örneği](https://helpfiles.keysight.com/csg/e5071c/programming/remote_control/sample_programs/calibration.htm) · [Guided ve ECal komutları](https://helpfiles.keysight.com/csg/e5080b/Programming/GP-IB_Command_Finder/Sense/CorrGuided.htm) · [CSA kaydetme/çağırma](https://helpfiles.keysight.com/csg/e5080b/Programming/GP-IB_Command_Finder/Memory.htm)
+
+**0.7.76 PRN güncellemesi:** Ölçüm grafiği çizdir → S-parametreleri → PRN çiz… ile PRN doğrudan açılır. Frekans birimini ve en az bir ölçülmüş dB sütununu seç. Faz sütunu olmayan serilerde faz grafiği kapalıdır; S2P dönüşümü ayrı kalır.

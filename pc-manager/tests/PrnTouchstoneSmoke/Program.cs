@@ -53,6 +53,24 @@ internal static class Program {
             Check(h.FrequencyUnit=="Hz"&&h.HasHeader&&h.SkipLines==2&&h.Columns[1]==1&&h.Columns.Skip(2).All(x=>x<0),
                 "documented single active-trace headers identify S11 only");
             Fails<ArgumentException>(()=>PrnTouchstone.Read(prn,h.Columns,h.FrequencyUnit,',',h.SkipLines),"single trace cannot be expanded into fabricated s2p");
+            var direct=PrnTouchstone.ReadPlot(prn,h.Columns,h.FrequencyUnit,',',h.SkipLines);
+            Check(direct.Parameters.SequenceEqual(new[]{TouchstoneReader.Parameter.S11})&&
+                direct.Sweep.Points[0].Hz==300000&&direct.Sweep.Points[0].At(TouchstoneReader.Parameter.S11).Db==-35.28682&&
+                double.IsNaN(direct.Sweep.Points[0].At(TouchstoneReader.Parameter.S21).Db)&&
+                double.IsNaN(direct.Sweep.Points[0].At(TouchstoneReader.Parameter.S11).Phase)&&!direct.HasPhase(TouchstoneReader.Parameter.S11),
+                "direct single trace never fabricates other parameters or phase");
+            File.WriteAllText(prn,"Frequency (MHz);S21 (dB);S21 Phase;S22 (dB)\n1000;-2;90;-23\n1025;-3;88;-24\n");
+            h=PrnTouchstone.Inspect(prn,';');
+            direct=PrnTouchstone.ReadPlot(prn,h.Columns,h.FrequencyUnit,';',h.SkipLines);
+            Check(direct.Parameters.SequenceEqual(new[]{TouchstoneReader.Parameter.S21,TouchstoneReader.Parameter.S22})&&
+                direct.HasPhase(TouchstoneReader.Parameter.S21)&&!direct.HasPhase(TouchstoneReader.Parameter.S22)&&
+                direct.Sweep.Lowest(TouchstoneReader.Parameter.S21).Hz==1025000000,
+                "direct partial sweep preserves exact phase and extrema");
+            File.AppendAllText(prn,"1050;-2;;-23\n");
+            Fails<InvalidDataException>(()=>PrnTouchstone.ReadPlot(prn,h.Columns,h.FrequencyUnit,';',h.SkipLines),
+                "mapped phase with a missing measurement fails instead of inserting zero","fazı");
+            Fails<ArgumentException>(()=>PrnTouchstone.ReadPlot(prn,new[]{0,-1,-1,-1,-1,-1,-1,-1,-1},"MHz",';',1),
+                "plot rejects zero measured channels");
 
             File.WriteAllText(prn,"\"Frequency (kHz)\",\"S11 (dB)\",S21,S12,S22,\n1000000,-12,3,-60,-25,\n");
             h=PrnTouchstone.Inspect(prn,',');

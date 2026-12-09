@@ -72,6 +72,7 @@ namespace PCManager {
             root.Children.Add(body);
             theme.SelectionChanged+=(s,e)=>Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render,new Action(chart.Restyle));
             TouchstoneReader.Sweep source=null,sweep=null;
+            PrnTouchstone.Plot prnSource=null;
             TouchstoneGridRow[] allRows=null,rows=null;
             CancellationTokenSource reading=null;
             Closed+=(s,e)=>reading?.Cancel();
@@ -81,12 +82,15 @@ namespace PCManager {
                 if(source==null)return;
                 var channel=ActiveParameter();
                 string name=channel.ToString();
-                chart.SetMetric(channel,metric.SelectedIndex==1);
+                bool hasPhase=prnSource==null||prnSource.HasPhase(channel);
+                if(!hasPhase&&metric.SelectedIndex!=0)metric.SelectedIndex=0;
+                metric.IsEnabled=hasPhase;grid.Columns[2].Visibility=hasPhase?Visibility.Visible:Visibility.Collapsed;
+                chart.SetMetric(channel,hasPhase&&metric.SelectedIndex==1);
                 grid.Columns[1].Header=name+" (dB)";
                 grid.Columns[3].Visibility=grid.Columns[4].Visibility=TouchstoneReader.Reflection(channel)?Visibility.Visible:Visibility.Collapsed;
                 string Label(TouchstoneReader.Point p)=>TouchstoneNumber(p.At(channel).Db)+" dB @ "+TouchstoneNumber(p.Hz/1e6)+" MHz";
-                string reference=TouchstoneNumber(source.Ohms)+" Ω";
-                if(source.Ports==2&&source.Port2Ohms!=source.Ohms)
+                string reference=prnSource!=null?"PRN · Empedans belirtilmemiş":TouchstoneNumber(source.Ohms)+" Ω";
+                if(prnSource==null&&source.Ports==2&&source.Port2Ohms!=source.Ohms)
                     reference="P1 "+reference+" / P2 "+TouchstoneNumber(source.Port2Ohms)+" Ω";
                 summary.Text=sweep==null?"0 nokta · "+reference:rows.Length.ToString("N0",TouchstoneCulture)+" nokta · "+reference+" · "+
                     rows[0].Frequency+"–"+rows[rows.Length-1].Frequency+" MHz\n"+
@@ -158,11 +162,42 @@ namespace PCManager {
                 }
             }
             range.Changed+=()=>ShowRange(grid.SelectedItem as TouchstoneGridRow);
+            void InstallSweep(TouchstoneReader.Sweep parsed,TouchstoneGridRow[] table,PrnTouchstone.Plot prn=null){
+                source=parsed;allRows=table;prnSource=prn;sweep=null;rows=null;
+                range.Reset();
+                var parameters=prn?.Parameters??(source.Ports==2?new[]{Parameter.S11,Parameter.S21,Parameter.S12,Parameter.S22}:new[]{Parameter.S11});
+                parameterPicker.ItemsSource=parameters;
+                parameterPicker.SelectedIndex=0;parameterPicker.IsEnabled=parameters.Length>1;
+                ShowRange(null);
+            }
+            async Task OpenPrn(string path){
+                var dialog=new PrnConvertDialog(this,true,path);
+                dialog.ShowDialog();
+                var result=dialog.PlotResult;
+                if(closing||result==null)return;
+                reading=new CancellationTokenSource();
+                var token=reading.Token;
+                try{
+                    var table=await graphWork.Run(()=>{
+                        var points=result.Sweep.Points;
+                        var data=new TouchstoneGridRow[points.Count];
+                        for(int i=0;i<data.Length;i++){
+                            if((i&1023)==0)token.ThrowIfCancellationRequested();
+                            data[i]=new TouchstoneGridRow{Point=points[i]};
+                        }
+                        return data;
+                    },token);
+                    if(closing)return;
+                    InstallSweep(result.Sweep,table,result);
+                    range.IsEnabled=true;status.Success(dialog.InputName+" doğrudan çizildi.");
+                }catch(OperationCanceledException){}
+                finally{reading.Dispose();reading=null;}
+            }
             Button open=null;
             open=Add(toolbar,"S-parametre dosyası aç…",async(s,e)=>{
                 if(reading!=null)return;
                 try{
-                    var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Touchstone (*.s1p;*.s2p)|*.s1p;*.s2p",CheckFileExists=true};
+                    var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Ölçüm dosyaları (*.s1p;*.s2p;*.prn)|*.s1p;*.s2p;*.prn|Touchstone (*.s1p;*.s2p)|*.s1p;*.s2p|PRN (*.prn)|*.prn",CheckFileExists=true};
                     if(dialog.ShowDialog(this)==true)await touchstoneImport(dialog.FileName);
                 }catch(System.Runtime.InteropServices.COMException){
                     if(!closing)status.Error("Dosya seçilemedi. Konumunu ve erişim iznini kontrol et.");
@@ -171,6 +206,7 @@ namespace PCManager {
             touchstoneImport=async path=>{
                 if(reading!=null||closing)return;
                 SelectMeasurementPlot(false);
+                if(string.Equals(Path.GetExtension(path),".prn",StringComparison.OrdinalIgnoreCase)){await OpenPrn(path);return;}
                 try{
                     reading=new CancellationTokenSource();
                     var token=reading.Token;
@@ -185,11 +221,7 @@ namespace PCManager {
                         return Tuple.Create(parsed,table);
                     },token);
                     if(closing)return;
-                    source=loaded.Item1;allRows=loaded.Item2;
-                    range.Reset();
-                    parameterPicker.ItemsSource=source.Ports==2?new[]{Parameter.S11,Parameter.S21,Parameter.S12,Parameter.S22}:new[]{Parameter.S11};
-                    parameterPicker.SelectedIndex=0;parameterPicker.IsEnabled=source.Ports==2;
-                    metric.IsEnabled=true;ShowRange(null);
+                    InstallSweep(loaded.Item1,loaded.Item2);
                     if(source.NoiseRows>0)status.Warn(Path.GetFileName(path)+" açıldı. Gürültü bloğu çizime dahil edilmedi.");
                     else status.Success(Path.GetFileName(path)+" açıldı.");
                 }catch(OperationCanceledException){}
@@ -200,6 +232,9 @@ namespace PCManager {
                 finally{reading?.Dispose();reading=null;if(!closing){open.IsEnabled=true;range.IsEnabled=source!=null;}}
             };
             open.Tag="primary";
+            Add(toolbar,"PRN çiz…",async(s,e)=>{
+                if(!closing&&reading==null)await OpenPrn(null);
+            });
             Add(toolbar,"PRN → S2P…",async(s,e)=>{
                 if(closing||reading!=null)return;
                 var converter=new PrnConvertDialog(this);

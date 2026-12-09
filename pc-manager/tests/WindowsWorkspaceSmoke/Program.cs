@@ -766,6 +766,15 @@ internal static class Program {
         var ram=PlotControl<TextBlock>(page,"Bellek anlık kullanım yüzdesi");
         Expect(cpu.IsVisible&&ram.IsVisible&&visuals.OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text=="Yerel depolama"),
             "Dashboard should show current CPU/RAM usage and local storage.");
+        // This harness deliberately never starts the production timer. CPU percentage
+        // needs two counter samples; explicitly take both without background discovery.
+        var refresh=screen.GetType().GetMethod("RefreshDashboard",Instance);
+        for(int i=0;i<3&&!IsUsagePercentage(cpu.Text);i++){
+            Thread.Sleep(100);
+            var measure=(Task)refresh.Invoke(screen,null);
+            WaitFor(screen.Dispatcher,()=>measure.IsCompleted,"explicit Dashboard sample");
+            measure.GetAwaiter().GetResult();
+        }
         WaitFor(screen.Dispatcher,()=>IsUsagePercentage(cpu.Text)&&IsUsagePercentage(ram.Text),"live Dashboard percentages");
         Expect(!visuals.Any(x=>x.GetType().Name=="DashTrend")&&!visuals.OfType<Button>().Any(b=>{
             string name=System.Windows.Automation.AutomationProperties.GetName(b);
@@ -986,6 +995,20 @@ internal static class Program {
                 "Missing measured data must show Veri bozuk and create no S2P.");
             Console.WriteLine("PASS native PRN mapping and output, missing phases 0 and corrupt measured value rejected");
         }finally{dialog.Close();}
+        Expect(Visuals(page).OfType<Button>().Any(b=>Equals(b.Content,"PRN çiz…")),"Direct PRN plotting action is missing.");
+        var viewer=(Window)type.GetConstructor(Instance,null,new[]{typeof(Window),typeof(bool),typeof(string)},null)
+            .Invoke(new object[]{screen,true,null});
+        try{
+            string traced=Path.Combine(folder,"PRN-tek-iz.prn");
+            File.WriteAllText(traced,"Frequency (MHz);S21 (dB)\n1000;-2\n1025;-3\n");
+            var loaded=(Task<bool>)type.GetMethod("LoadAsync",Instance).Invoke(viewer,new object[]{traced});
+            WaitFor(screen.Dispatcher,()=>loaded.IsCompleted,"direct PRN columns");
+            Expect(loaded.GetAwaiter().GetResult(),"Single trace should load.");
+            var plotted=(Task<bool>)type.GetMethod("PlotAsync",Instance).Invoke(viewer,null);
+            WaitFor(screen.Dispatcher,()=>plotted.IsCompleted,"direct PRN prepared plot");
+            Expect(plotted.GetAwaiter().GetResult()&&type.GetProperty("PlotResult",Instance).GetValue(viewer,null)!=null&&
+                type.GetProperty("OutputPath",Instance).GetValue(viewer,null)==null,"Direct plot must not require writing S2P.");
+        }finally{viewer.Close();}
     }
 
     static void VerifyMeasurement(Window screen,Type screenType,TabControl tabs,MethodInfo open,Action<string> capture,string folder) {

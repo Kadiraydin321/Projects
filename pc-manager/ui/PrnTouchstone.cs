@@ -96,8 +96,33 @@ namespace PCManager {
         }
         internal static IReadOnlyList<Row> Read(string path,int[] columns,string frequencyUnit,char delimiter='\t',
             int skipLines=1,CancellationToken ct=default){
+            return ReadMapped(path,columns,frequencyUnit,delimiter,skipLines,false,ct);
+        }
+        internal sealed class Plot {
+            internal readonly TouchstoneReader.Sweep Sweep;
+            internal readonly TouchstoneReader.Parameter[] Parameters;
+            readonly bool[] hasPhase;
+            internal Plot(TouchstoneReader.Sweep sweep,TouchstoneReader.Parameter[] parameters,bool[] phases){
+                Sweep=sweep;Parameters=parameters;hasPhase=phases;
+            }
+            internal bool HasPhase(TouchstoneReader.Parameter parameter)=>hasPhase[(int)parameter];
+        }
+        internal static Plot ReadPlot(string path,int[] columns,string frequencyUnit,char delimiter,int skipLines,CancellationToken ct=default){
+            var rows=ReadMapped(path,columns,frequencyUnit,delimiter,skipLines,true,ct);
+            var points=new List<TouchstoneReader.Point>(rows.Count);
+            var parameters=new List<TouchstoneReader.Parameter>(4);var phases=new bool[4];
+            for(int i=0;i<4;i++)if(columns[i+1]>=0){parameters.Add((TouchstoneReader.Parameter)i);phases[i]=columns[i+5]>=0;}
+            foreach(var row in rows){
+                ct.ThrowIfCancellationRequested();
+                TouchstoneReader.Value Value(int i)=>new TouchstoneReader.Value(row.Db(i),row.Phase(i));
+                points.Add(new TouchstoneReader.Point(row.Mhz*1e6,Value(0),Value(1),Value(2),Value(3)));
+            }
+            // PRN does not report reference impedance. The graph only uses the selected measured traces.
+            return new Plot(new TouchstoneReader.Sweep(double.NaN,double.NaN,2,0,points),parameters.ToArray(),phases);
+        }
+        static IReadOnlyList<Row> ReadMapped(string path,int[] columns,string frequencyUnit,char delimiter,int skipLines,bool plot,CancellationToken ct){
             ValidateFormat(delimiter,skipLines);
-            var mapping=ValidateMapping(columns);
+            var mapping=ValidateMapping(columns,plot);
             double scale=MhzScale(frequencyUnit);
             var result=new List<Row>();
             using(var reader=Open(path)){
@@ -109,15 +134,9 @@ namespace PCManager {
                     var fields=Fields(line,delimiter,lineNumber);
                     var mhz=Cell(fields,mapping[0],lineNumber,"Frekans")*scale;
                     if(!Finite(mhz)||mhz<=0||!Finite(mhz*1e6))throw LineError(lineNumber,"Frekans pozitif ve sonlu olmalı.");
-                    result.Add(new Row(mhz,
-                        Cell(fields,mapping[1],lineNumber,"S11 (dB)"),
-                        Cell(fields,mapping[2],lineNumber,"S21 (dB)"),
-                        Cell(fields,mapping[3],lineNumber,"S12 (dB)"),
-                        Cell(fields,mapping[4],lineNumber,"S22 (dB)"),
-                        PhaseCell(fields,mapping[5],lineNumber,"S11"),
-                        PhaseCell(fields,mapping[6],lineNumber,"S21"),
-                        PhaseCell(fields,mapping[7],lineNumber,"S12"),
-                        PhaseCell(fields,mapping[8],lineNumber,"S22")));
+                    double Magnitude(int i)=>mapping[i+1]<0?double.NaN:Cell(fields,mapping[i+1],lineNumber,Channels[i]+" (dB)");
+                    double Phase(int i)=>plot&&mapping[i+5]<0?double.NaN:PhaseCell(fields,mapping[i+5],lineNumber,Channels[i]);
+                    result.Add(new Row(mhz,Magnitude(0),Magnitude(1),Magnitude(2),Magnitude(3),Phase(0),Phase(1),Phase(2),Phase(3)));
                 }
             }
             if(result.Count==0)throw new InvalidDataException("PRN dosyasında ölçüm satırı bulunamadı.");
@@ -188,16 +207,19 @@ namespace PCManager {
                 throw new ArgumentException("Ayırıcı olarak sekme, virgül, noktalı virgül veya boşluk seç.");
             if(skipLines<0||skipLines>MaxRows)throw new ArgumentOutOfRangeException(nameof(skipLines),"Atlanacak satır sayısı geçersiz.");
         }
-        static int[] ValidateMapping(int[] columns){
+        static int[] ValidateMapping(int[] columns,bool plot){
             if(columns==null||columns.Length!=9)throw new ArgumentException("Frekans ile dört S parametresinin sütununu seç.");
             var copy=(int[])columns.Clone();var used=new HashSet<int>();
             for(int i=0;i<copy.Length;i++){
                 int c=copy[i];
-                if(i>=5&&c==-1)continue;
+                if(c==-1&&(i>=5||plot&&i>=1))continue;
+                if(plot&&i>=5&&copy[i-4]<0)throw new ArgumentException("Faz seçilen parametrenin genlik sütunu da gerekli.");
                 if(c<0||c>=MaxColumns)
                     throw new ArgumentException(i<5?"Frekans ile S11, S21, S12 ve S22 genlik sütunlarının tümü gerekli.":"Faz sütunu geçersiz.");
                 if(!used.Add(c))throw new ArgumentException("Her ölçüm alanı için farklı bir sütun seç.");
             }
+            if(plot&&Array.TrueForAll(new[]{copy[1],copy[2],copy[3],copy[4]},i=>i<0))
+                throw new ArgumentException("Grafik için en az bir ölçülmüş genlik sütunu seç.");
             return copy;
         }
         static string[] Fields(string line,char delimiter,int number){

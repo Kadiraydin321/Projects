@@ -26,13 +26,19 @@ namespace PCManager {
         readonly ComboBox[] columns=new ComboBox[9];
         readonly StackPanel format=new StackPanel(), mappings=new StackPanel();
         readonly CancellationTokenSource lifetime=new CancellationTokenSource();
+        readonly bool plotMode;
         string path;
+        internal PrnTouchstone.Plot PlotResult {get;private set;}
+        internal string InputName=>Path.GetFileName(path);
         internal string OutputPath {get;private set;}
         int headerSkip;
         bool inspected,busy,closed,updating;
-        internal PrnConvertDialog(Window owner){
+        internal PrnConvertDialog(Window owner):this(owner,false,null){}
+        internal PrnConvertDialog(Window owner,bool plotMode,string input){
             if(owner==null)throw new ArgumentNullException(nameof(owner));
-            Owner=owner;Title="PC Manager · PRN → S2P";Icon=owner.Icon;
+            this.plotMode=plotMode;
+            Owner=owner;Title=plotMode?"PC Manager · PRN grafiği":"PC Manager · PRN → S2P";Icon=owner.Icon;
+            if(plotMode)save.Content="Grafiği çiz";
             Width=656;MinWidth=465;MaxHeight=Math.Max(400,SystemParameters.WorkArea.Height-40);
             SizeToContent=SizeToContent.Height;WindowStartupLocation=WindowStartupLocation.CenterOwner;
             ShowInTaskbar=false;Background=owner.Background;Foreground=owner.Foreground;
@@ -50,8 +56,8 @@ namespace PCManager {
             shell.Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
             Content=shell;
-            body.Children.Add(new TextBlock{Text="PRN dosyasını S2P’ye dönüştür",FontSize=22,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap});
-            body.Children.Add(Note("Frekans ve dört ölçülmüş genlik (dB) gerekir. Bir genlik eksikse dosya oluşturulmaz."));
+            body.Children.Add(new TextBlock{Text=plotMode?"PRN dosyasını çiz":"PRN dosyasını S2P’ye dönüştür",FontSize=22,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap});
+            body.Children.Add(Note(plotMode?"Frekans ve en az bir ölçülmüş dB sütunu seç. Tanınan sütunlar işaretlenir; diğerlerini boş bırakabilirsin.":"Frekans ve dört ölçülmüş genlik (dB) gerekir. Bir genlik eksikse dosya oluşturulmaz."));
             var openBar=new WrapPanel();openBar.Children.Add(browse);body.Children.Add(openBar);
             body.Children.Add(sourceName);
             body.Children.Add(format);
@@ -73,20 +79,23 @@ namespace PCManager {
             }
             var phases=new Expander{Header="Faz sütunları (isteğe bağlı)",Margin=new Thickness(0,4,0,5)};
             var phaseBody=new StackPanel{Margin=new Thickness(0,3,0,4)};
-            phaseBody.Children.Add(Note("Faz sütunu yoksa 0° yazılır. Bir faz sütunu seçilirse her satırda derece cinsinden geçerli değer gerekir."));
+            phaseBody.Children.Add(Note(plotMode?"Ölçülen faz sütunu yoksa faz grafiği gösterilmez.":"Faz sütunu yoksa 0° yazılır. Bir faz sütunu seçilirse her satırda derece cinsinden geçerli değer gerekir."));
             var phaseGrid=new UniformGrid{Columns=2};phaseBody.Children.Add(phaseGrid);
             for(int i=5;i<9;i++){
                 columns[i]=new ComboBox();
                 phaseGrid.Children.Add(Labeled(Roles[i]+" (°) sütunu",columns[i],0));
             }
             phases.Content=phaseBody;mappings.Children.Add(phases);
-            mappings.Children.Add(Note("Çıktı: Touchstone 1.x, MHz, dB ve derece; referans empedans 50 Ω."));
+            if(!plotMode)mappings.Children.Add(Note("Çıktı: Touchstone 1.x, MHz, dB ve derece; referans empedans 50 Ω."));
             browse.Click+=async(s,e)=>await ChooseInputAsync();
             scan.Click+=async(s,e)=>await InspectCurrentAsync(false);
-            save.Click+=async(s,e)=>await ChooseOutputAsync();
+            save.Click+=async(s,e)=>{
+                if(plotMode){if(await PlotAsync()&&!closed)Close();}
+                else await ChooseOutputAsync();
+            };
             delimiter.SelectionChanged+=(s,e)=>FormatChanged();skip.TextChanged+=(s,e)=>FormatChanged();
             Closed+=(s,e)=>{closed=true;lifetime.Cancel();lifetime.Dispose();};
-            Loaded+=(s,e)=>browse.Focus();
+            Loaded+=async(s,e)=>{browse.Focus();if(input!=null)await LoadAsync(input);};
             UpdateControls();
         }
         static TextBlock Note(string text){
@@ -157,11 +166,11 @@ namespace PCManager {
                         options=options.Take(options.Length-1).ToArray();
                     }
                     for(int i=0;i<columns.Length;i++){
-                        columns[i].ItemsSource=new[]{i<5?"Seç…":"Yok (0°)"}.Concat(options).ToArray();
+                        columns[i].ItemsSource=new[]{plotMode?(i==0?"Seç…":"Çizme"):i<5?"Seç…":"Yok (0°)"}.Concat(options).ToArray();
                         columns[i].SelectedIndex=match.Columns[i]<options.Length?match.Columns[i]+1:0;
                     }
                     inspected=true;
-                    if(options.Length<5)status.Error("Veri bozuk: Bu tabloda frekans ve dört ölçülmüş genlik sütunu bulunmuyor. Dört S parametresini içeren bir PRN seç.");
+                    if(!plotMode&&options.Length<5)status.Error("Veri bozuk: Bu tabloda frekans ve dört ölçülmüş genlik sütunu bulunmuyor. Dört S parametresini içeren bir PRN seç.");
                     else status.Text="Frekans birimini ve sütun eşleştirmesini kontrol et.";
                     return true;
                 }finally{updating=false;}
@@ -198,6 +207,22 @@ namespace PCManager {
             char sep=Delimiters[delimiter.SelectedIndex];
             status.Text="Ölçüm değerleri kontrol ediliyor…";
             return await Task.Run(()=>PrnTouchstone.Read(input,mapping,fUnit,sep,header,token),token);
+        }
+        internal async Task<bool> PlotAsync(){
+            if(busy||closed||!inspected||!plotMode)return false;
+            if(unit.SelectedIndex<0){status.Error("Frekans birimini seç (Hz, kHz, MHz veya GHz).");return false;}
+            SetBusy(true);
+            try{
+                var token=lifetime.Token;var mapping=columns.Select(c=>c.SelectedIndex-1).ToArray();
+                string file=path,frequencyUnit=(string)unit.SelectedItem;
+                char sep=Delimiters[delimiter.SelectedIndex];int header=headerSkip;
+                status.Text="Ölçüm değerleri okunuyor…";
+                var result=await Task.Run(()=>PrnTouchstone.ReadPlot(file,mapping,frequencyUnit,sep,header,token),token);
+                if(closed)return false;
+                PlotResult=result;return true;
+            }catch(OperationCanceledException){return false;}
+            catch(SystemException ex){if(!closed)ShowFailure(ex);return false;}
+            finally{SetBusy(false);}
         }
         async Task ChooseOutputAsync(){
             if(busy||closed||!inspected)return;
@@ -240,7 +265,7 @@ namespace PCManager {
         void ShowFailure(SystemException ex){
             if(ex is DecoderFallbackException)status.Error("Veri bozuk: PRN metni okunamadı.");
             else if(ex is InvalidDataException||ex is ArgumentException)status.Error("Veri bozuk: "+ex.Message);
-            else status.Error("Dönüştürme tamamlanamadı. Dosya yolunu ve klasör yazma iznini kontrol et.");
+            else status.Error(plotMode?"PRN çizilemedi. Dosyanın yolunu ve okuma iznini kontrol et.":"Dönüştürme tamamlanamadı. Dosya yolunu ve klasör yazma iznini kontrol et.");
         }
     }
 }
