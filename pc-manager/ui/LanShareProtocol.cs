@@ -20,15 +20,20 @@ namespace PCManager {
         internal const int TcpPort=49731, DiscoveryPort=49732;
         internal const long MaxSize=20L*1024*1024*1024;
         const int IoTimeout=25000, ApprovalTimeout=95000;
+        internal const int TransferBuffer=256*1024, SocketBuffer=512*1024, DiskBuffer=64*1024;
         internal static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
         static readonly byte[] Magic=Encoding.ASCII.GetBytes("PCMLAN1");
+        static readonly byte[] AutomaticMagic=Encoding.ASCII.GetBytes("PCMLAN2");
+        internal static readonly byte[] AutomaticQuery=Encoding.ASCII.GetBytes("PCMLAN2?").Concat(new byte[252]).ToArray();
+        internal static readonly byte[] AutomaticReply=Encoding.ASCII.GetBytes("PCMLAN2!");
         internal static readonly byte[] Query=Encoding.ASCII.GetBytes("PCMLAN1?").Concat(new byte[252]).ToArray();
         internal static readonly byte[] Reply=Encoding.ASCII.GetBytes("PCMLAN1!");
         internal sealed class BusyException : Exception {}
         internal sealed class Offer {
             internal readonly string Name,Alias;
             internal readonly long Size;
-            internal Offer(string name,long size,string alias){Name=name;Size=size;Alias=alias;}
+            internal readonly bool Automatic;
+            internal Offer(string name,long size,string alias,bool automatic=false){Name=name;Size=size;Alias=alias;Automatic=automatic;}
         }
         internal sealed class Invitation : IDisposable {
             internal readonly byte[] Fingerprint, Secret;
@@ -121,15 +126,18 @@ namespace PCManager {
         }
         static bool CertificateMatches(X509Certificate cert,byte[] code) {
             if(cert==null)return false;
-            using(var hash=SHA256.Create())return Equal(hash.ComputeHash(cert.GetRawCertData()),code.Take(32).ToArray());
+            using(var hash=SHA256.Create())return Equal(hash.ComputeHash(cert.GetRawCertData()),code.Length==32?code:code.Take(32).ToArray());
         }
         static Stream Secure(TcpClient client) {
             client.NoDelay=true;
+            client.SendBufferSize=SocketBuffer;client.ReceiveBufferSize=SocketBuffer;
             client.ReceiveTimeout=IoTimeout;client.SendTimeout=IoTimeout;
             return client.GetStream();
         }
         internal static void Send(TcpClient client,string path,string alias,byte[] code,Action<long,long> progress,CancellationToken ct) {
-            using(var src=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan))
+            if(code==null||code.Length!=32&&code.Length!=64)throw new ArgumentException("Geçersiz alıcı kimliği.",nameof(code));
+            bool automatic=code.Length==32;
+            using(var src=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,DiskBuffer,FileOptions.SequentialScan))
             using(var tls=new SslStream(Secure(client),false,(sender,cert,chain,errors)=>CertificateMatches(cert,code)))
             using(var handshake=Deadline(client,20000))
             using(var transfer=Deadline(client,7300000)) {
@@ -138,7 +146,7 @@ namespace PCManager {
                 tls.AuthenticateAsClient("pcmanager.local",null,SslProtocols.Tls12,false);
                 handshake.Change(Timeout.Infinite,Timeout.Infinite);
                 tls.ReadTimeout=ApprovalTimeout;
-                Write(tls,Magic);tls.Write(code,32,32);
+                Write(tls,automatic?AutomaticMagic:Magic);if(!automatic)tls.Write(code,32,32);
                 WriteText(tls,SafeAlias(alias));WriteText(tls,name);
                 Write(tls,BitConverter.GetBytes(src.Length));tls.Flush();
                 int decision=tls.ReadByte();
@@ -155,13 +163,15 @@ namespace PCManager {
             using(var header=Deadline(client,20000))
             using(var transfer=Deadline(client,7300000)) {
                 tls.AuthenticateAsServer(invite.Certificate,false,SslProtocols.Tls12,false);
-                if(!Equal(Read(tls,Magic.Length),Magic)||!Equal(Read(tls,invite.Secret.Length),invite.Secret))
-                    throw new AuthenticationException("Davet kodu geçersiz.");
+                byte[] version=Read(tls,Magic.Length);
+                bool automatic=Equal(version,AutomaticMagic);
+                if(!automatic&&(!Equal(version,Magic)||!Equal(Read(tls,invite.Secret.Length),invite.Secret)))
+                    throw new AuthenticationException("Aktarım protokolü veya davet kodu geçersiz.");
                 string alias=SafeAlias(ReadText(tls));string name=CheckedName(ReadText(tls));
                 long size=BitConverter.ToInt64(Read(tls,8),0);CheckSize(size);
                 header.Change(Timeout.Infinite,Timeout.Infinite);
                 string dir;
-                try{dir=approve(new Offer(name,size,alias));}
+                try{dir=approve(new Offer(name,size,alias,automatic));}
                 catch(BusyException){tls.WriteByte(2);tls.Flush();return null;}
                 if(dir==null){tls.WriteByte(0);tls.Flush();return null;}
                 ct.ThrowIfCancellationRequested();
@@ -169,7 +179,7 @@ namespace PCManager {
                 var target=ReserveTarget(dir,name);
                 bool ownsTemp=false;
                 try {
-                    using(var dest=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536,FileOptions.SequentialScan)) {
+                    using(var dest=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None,DiskBuffer,FileOptions.SequentialScan)) {
                         ownsTemp=true;
                         tls.WriteByte(1);tls.Flush();
                         byte[] digest=Copy(tls,dest,size,progress,ct);
@@ -217,14 +227,20 @@ namespace PCManager {
             if(size<0||size>MaxSize)throw new IOException("Bir dosya en fazla 20 GB olabilir.");
         }
         static byte[] Copy(Stream source,Stream target,long size,Action<long,long> progress,CancellationToken ct) {
-            byte[] b=new byte[65536];long done=0;
+            byte[] b=new byte[TransferBuffer];long done=0;
             var watch=System.Diagnostics.Stopwatch.StartNew();long last=-200;
             using(var hash=SHA256.Create()) {
             while(done<size) {
                 ct.ThrowIfCancellationRequested();
                 if(watch.Elapsed>TimeSpan.FromHours(2))throw new IOException("Aktarım süresi sınırına ulaşıldı.");
-                int n=source.Read(b,0,(int)Math.Min(b.Length,size-done));
-                if(n==0)throw new EndOfStreamException("Aktarım tamamlanmadan bağlantı kesildi.");
+                int block=(int)Math.Min(b.Length,size-done),n=0;
+                // SslStream can return one TLS record per read; batch disk writes and hashing.
+                while(n<block){
+                    ct.ThrowIfCancellationRequested();
+                    int read=source.Read(b,n,block-n);
+                    if(read==0)throw new EndOfStreamException("Aktarım tamamlanmadan bağlantı kesildi.");
+                    n+=read;
+                }
                 target.Write(b,0,n);done+=n;
                 hash.TransformBlock(b,0,n,b,0);
                 if(watch.ElapsedMilliseconds-last>=150){progress?.Invoke(done,size);last=watch.ElapsedMilliseconds;}

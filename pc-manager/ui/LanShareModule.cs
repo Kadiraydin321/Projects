@@ -16,6 +16,8 @@ namespace PCManager {
         LanShareService lanReceiver;
         LocalSendReceiver lanMobileReceiver;
         LocalSendDiscovery.Peer lanMobilePeer;
+        byte[] lanFingerprint;
+        long lanTargetRevision;
         CancellationTokenSource lanSending;
         Window lanQuestion;
         TaskCompletionSource<string> lanPendingDecision;
@@ -25,6 +27,7 @@ namespace PCManager {
         readonly PasswordBox lanInvitation=new PasswordBox{MaxLength=179};
         readonly PasswordBox lanPhonePin=new PasswordBox{MaxLength=16};
         StackPanel lanInviteForm,lanPhoneForm;
+        readonly TextBlock lanAutomaticHint=Note("Davet kodu gerekmez. Alıcı isteği kabul edince aktarım başlar.");
         Button lanEnableMobile;
         int lanApprovalBusy;
         string lanSelectedFile="";
@@ -93,9 +96,13 @@ namespace PCManager {
             LanCenter(lanLocalAddresses);receive.Children.Add(lanLocalAddresses);lanLocalAddresses.Visibility=Visibility.Collapsed;
             var start=Buttons();start.HorizontalAlignment=HorizontalAlignment.Center;receive.Children.Add(start);
             lanToggle=Add(start,"Alımı aç",async(s,e)=>await ToggleLanReceiver());lanToggle.Tag="lan-primary";
-            lanCopy=Add(start,"Davet kodunu kopyala",(s,e)=>CopyLanInvitation());lanCopy.IsEnabled=false;
             LanCenter(lanListenState);receive.Children.Add(lanListenState);
-            LanCenter(lanInviteFeedback);receive.Children.Add(lanInviteFeedback);lanInviteFeedback.Visibility=Visibility.Collapsed;
+            var legacy=new Expander{Header="Eski sürümle aktarım",HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,6,0,0)};
+            var legacyBody=new StackPanel();
+            var legacyActions=Buttons();legacyActions.HorizontalAlignment=HorizontalAlignment.Center;legacyBody.Children.Add(legacyActions);
+            lanCopy=Add(legacyActions,"Davet kodunu kopyala",(s,e)=>CopyLanInvitation());lanCopy.IsEnabled=false;
+            LanCenter(lanInviteFeedback);legacyBody.Children.Add(lanInviteFeedback);lanInviteFeedback.Visibility=Visibility.Collapsed;
+            legacy.Content=legacyBody;receive.Children.Add(legacy);
             view.Children.Add(LanCard(receive,true));
 
             var folder=new StackPanel();folder.Children.Add(LanTitle("Kayıt klasörü"));
@@ -105,7 +112,7 @@ namespace PCManager {
             var folderActions=new WrapPanel();DockPanel.SetDock(folderActions,Dock.Right);folderRow.Children.Add(folderActions);
             Add(folderActions,"Değiştir…",(s,e)=>ChooseLanFolder());
             folderRow.Children.Add(lanFolderPath);folder.Children.Add(folderRow);folder.Children.Add(lanFolderNotice);
-            folder.Children.Add(Note("Telefonda LocalSend → Gönder ekranında bu bilgisayarı seç. LocalSend için davet kodu gerekmez. Gelen istekte Kabul et’e bas."));
+            folder.Children.Add(Note("Müdür veya telefondaki LocalSend’de bu bilgisayarı seç. Yalnızca beklediğin dosyada Kabul et’e bas."));
             folder.Children.Add(lanReceiveState);folder.Children.Add(lanReceiveBar);
             view.Children.Add(LanCard(folder));
 
@@ -166,13 +173,26 @@ namespace PCManager {
             var manualPanel=new StackPanel();
             Field(manualPanel,"Al ekranında yazan IP adresi",lanAddress);
             var manualActions=Buttons();manualPanel.Children.Add(manualActions);
-            Add(manualActions,"Bu IP’yi kullan",(s,e)=>{
+            Add(manualActions,"Bu IP’yi kullan",async(s,e)=>{
+                if(lanSending!=null)return;
                 lanManualNotice.Text="";
                 string value=lanAddress.Text.Trim();
                 if(!IPAddress.TryParse(value,out var ip)||ip.ToString()!=value||!LanShareProtocol.PrivateIp(ip)){
                     lanManualNotice.FieldError(lanAddress,"Al ekranında yazan yerel IPv4 adresini gir. Örnek: 192.168.1.25.");return;
                 }
-                ChooseLanTarget("IP ile alıcı",value);
+                if(lanSelectedFile.Length==0){ChooseLanTarget("IP ile alıcı",value);return;}
+                var button=(Button)s;
+                long request=++lanTargetRevision;
+                button.IsEnabled=false;lanManualNotice.Text="Alıcı aranıyor…";
+                try{
+                    var peer=await Task.Run(()=>LanShareService.Discover(ip).FirstOrDefault());
+                    if(closing||request!=lanTargetRevision||value!=lanAddress.Text.Trim())return;
+                    if(peer==null)lanManualNotice.Warn("Alıcı bulunamadı. Alımın açık ve iki bilgisayarın aynı ağda olduğunu kontrol et.");
+                    else lanManualNotice.Text="";
+                    ChooseLanTarget(peer?.Name??"IP ile alıcı",value,null,peer?.Fingerprint);
+                }catch(Exception ex){
+                    if(!closing&&request==lanTargetRevision)lanManualNotice.Error("Alıcı aranamadı: "+ex.GetBaseException().Message);
+                }finally{button.IsEnabled=true;}
             });
             manualPanel.Children.Add(lanManualNotice);lanManualNotice.ClearOnEdit(lanAddress);
             manual.Content=manualPanel;nearby.Children.Add(manual);
@@ -180,7 +200,10 @@ namespace PCManager {
 
             var confirm=new StackPanel();confirm.Children.Add(LanTitle("Gönderimi onayla"));
             confirm.Children.Add(lanPeerChoice);
-            lanInviteForm=new StackPanel();Field(lanInviteForm,"Alıcının davet kodu",lanInvitation);confirm.Children.Add(lanInviteForm);
+            confirm.Children.Add(lanAutomaticHint);
+            lanInviteForm=new StackPanel();
+            lanInviteForm.Children.Add(Note("Alıcı bulunamadıysa ağ ayarını kontrol et. Eski Müdür sürümlerinde davet kodunu kopyalayıp buraya yapıştırmak gerekir."));
+            Field(lanInviteForm,"Eski sürüm davet kodu",lanInvitation);confirm.Children.Add(lanInviteForm);
             lanPhoneForm=new StackPanel();
             lanPhoneForm.Children.Add(Note("LocalSend’de davet kodu gerekmez. Yalnızca beklediğin cihazı seç."));
             Field(lanPhoneForm,"Telefon alım PIN’i (varsa)",lanPhonePin);
@@ -211,10 +234,10 @@ namespace PCManager {
         }
         string lanTargetAddress;
         void ResetLanTarget(){
-            lanTargetAddress=null;lanTargetName=null;lanMobilePeer=null;lanInvitation.Clear();lanPhonePin.Clear();lanCodeStatus.Text="";
+            ++lanTargetRevision;lanTargetAddress=null;lanTargetName=null;lanMobilePeer=null;lanFingerprint=null;lanInvitation.Clear();lanPhonePin.Clear();lanCodeStatus.Text="";
             if(lanConfirm!=null)lanConfirm.Visibility=Visibility.Collapsed;
         }
-        void ChooseLanTarget(string display,string address,LocalSendDiscovery.Peer mobile=null){
+        void ChooseLanTarget(string display,string address,LocalSendDiscovery.Peer mobile=null,byte[] fingerprint=null){
             if(lanSending!=null)return;
             if(lanSelectedFile.Length==0){
                 lanFileTip.Warn("Önce bir dosya seç.");
@@ -223,20 +246,21 @@ namespace PCManager {
             if(!IPAddress.TryParse(address,out var ip)||ip.ToString()!=address||!LanShareProtocol.PrivateIp(ip)){
                 lanDiscoveryState.Warn("Alıcının yerel IPv4 adresini kontrol et.");return;
             }
-            ResetLanTarget();lanTargetName=display;lanTargetAddress=address;lanMobilePeer=mobile;
-            lanInviteForm.Visibility=mobile==null?Visibility.Visible:Visibility.Collapsed;
+            ResetLanTarget();lanTargetName=display;lanTargetAddress=address;lanMobilePeer=mobile;lanFingerprint=fingerprint;
+            lanAutomaticHint.Visibility=fingerprint!=null?Visibility.Visible:Visibility.Collapsed;
+            lanInviteForm.Visibility=mobile==null&&fingerprint==null?Visibility.Visible:Visibility.Collapsed;
             lanPhoneForm.Visibility=mobile==null?Visibility.Collapsed:Visibility.Visible;
             lanPeerChoice.Text=display+"  ·  "+address+"\n"+Path.GetFileName(lanSelectedFile);
             lanSendState.Text="";
             lanConfirm.Visibility=Visibility.Visible;lanConfirm.BringIntoView();
-            if(mobile==null)lanInvitation.Focus();
+            if(mobile==null&&fingerprint==null)lanInvitation.Focus();
         }
         void RenderLanPeers(LanShareService.Peer[] peers,LocalSendDiscovery.Peer[] phones) {
             lanDeviceCards.Children.Clear();
             foreach(var peer in phones)AddLanPeerCard(peer.Alias,peer.Address,"LocalSend",peer);
-            foreach(var peer in peers)AddLanPeerCard(peer.Name,peer.Address,"Müdür",null);
+            foreach(var peer in peers)AddLanPeerCard(peer.Name,peer.Address,"Müdür",null,peer.Fingerprint);
         }
-        void AddLanPeerCard(string alias,string address,string type,LocalSendDiscovery.Peer phone){
+        void AddLanPeerCard(string alias,string address,string type,LocalSendDiscovery.Peer phone,byte[] fingerprint=null){
             var details=new StackPanel{Margin=new Thickness(4,1,4,1)};
             details.Children.Add(LanGlyph(phone==null?"\uE977":"\uE8EA",19));
             details.Children.Add(new TextBlock{Text=alias,TextTrimming=TextTrimming.CharacterEllipsis,
@@ -245,7 +269,7 @@ namespace PCManager {
             var button=new Button{Content=details,Width=177,Margin=new Thickness(0,0,7,7),
                 ToolTip=alias+" · "+type+" · "+address,Padding=new Thickness(8,7,8,7)};
             System.Windows.Automation.AutomationProperties.SetName(button,"Alıcı: "+alias+", "+type+", "+address);
-            button.Click+=(s,e)=>ChooseLanTarget(alias,address,phone);
+            button.Click+=(s,e)=>ChooseLanTarget(alias,address,phone,fingerprint);
             lanDeviceCards.Children.Add(button);
         }
         void ChooseLanFolder() {
@@ -362,7 +386,9 @@ namespace PCManager {
                 var card=Section();
                 card.Children.Add(LanTitle("Gelen dosya isteği"));
                 card.Children.Add(Note("Gönderen: "+offer.Alias+" ("+ip+")\nDosya: "+offer.Name+"\nBoyut: "+LanSize(offer.Size)+"\nKayıt klasörü: "+dir));
-                card.Children.Add(Note("Cihaz adı gönderenin beyanıdır. Dosyayı beklemiyorsan reddet."));
+                card.Children.Add(Note(offer.Automatic?
+                    "Bu istek aynı ağdan geldi. Cihaz adı kimlik kanıtı değildir; dosyayı beklemiyorsan reddet.":
+                    "Cihaz adı gönderenin beyanıdır. Dosyayı beklemiyorsan reddet."));
                 var options=Buttons();card.Children.Add(options);
                 Add(options,"Kabul et",(s,e)=>{
                     if(decision.TrySetResult(dir))lanReceiveState.Text="Dosya alımı başladı…";
@@ -405,13 +431,13 @@ namespace PCManager {
             if(lanSending!=null)return;
             if(string.IsNullOrEmpty(lanTargetAddress))return;
             var mobile=lanMobilePeer;
-            if(mobile==null&&string.IsNullOrWhiteSpace(lanInvitation.Password)){lanCodeStatus.FieldError(lanInvitation,"Alıcının davet kodunu yapıştır.");return;}
+            if(mobile==null&&lanFingerprint==null&&string.IsNullOrWhiteSpace(lanInvitation.Password)){lanCodeStatus.FieldError(lanInvitation,"Alıcının davet kodunu yapıştır.");return;}
             if(string.IsNullOrWhiteSpace(lanSelectedFile)){lanFileTip.Warn("Önce göndereceğin dosyayı seç.");lanFilePicker.BringIntoView();return;}
             byte[] code=null;
             string pin=lanPhonePin.Password;
             var localReceiver=lanMobileReceiver;
             if(mobile!=null&&localReceiver==null){lanCodeStatus.Warn("LocalSend’i yeniden aç ve cihazları yenile.");return;}
-            try {if(mobile==null)code=LanShareProtocol.ParseCode(lanInvitation.Password);}
+            try {if(mobile==null)code=lanFingerprint!=null?(byte[])lanFingerprint.Clone():LanShareProtocol.ParseCode(lanInvitation.Password);}
             catch(IOException e){lanCodeStatus.FieldError(lanInvitation,e.Message);return;}
             var path=lanSelectedFile;var target=lanTargetAddress;var alias=lanAlias.Text;
             var cts=lanSending=new CancellationTokenSource();
@@ -441,6 +467,7 @@ namespace PCManager {
                 else lanSendState.Error(
                     cause is System.Security.Authentication.AuthenticationException?(mobile!=null?
                         "LocalSend cihazı doğrulanamadı. Listeyi yenile ve doğru cihazı seç.":
+                        lanFingerprint!=null?"Alıcının ağ kimliği değişti. Listeyi yenile ve alıcıyı yeniden seç.":
                         "Alıcının kimliği doğrulanamadı. IP’yi ve güncel davet kodunu kontrol et.") :
                     cause is System.Net.Sockets.SocketException?"Alıcıya ulaşılamadı. IP'yi, alımın açık olduğunu ve Windows Özel ağ izinlerini kontrol et.":
                     "Gönderilemedi: "+cause.Message);

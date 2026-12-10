@@ -7,5 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../ui/LanShareProtocol.cs" Link="LanShareProtocol.cs" />
+    <Compile Include="../../ui/LanShareService.cs" Link="LanShareService.cs" />
+    <Compile Include="../../ui/LanShareOfferLimit.cs" Link="LanShareOfferLimit.cs" />
   </ItemGroup>
 </Project>

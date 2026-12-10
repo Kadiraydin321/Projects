@@ -159,7 +159,8 @@ namespace PCManager {
                             if(req.Method=="POST"){Prepare(req,peer,fingerprint,deadline);return;}
                             break;
                         case "/api/localsend/v2/upload":
-                            if(req.Method=="POST"){deadline.Change(3600000,Timeout.Infinite);Upload(req,peer,fingerprint);return;}
+                            if(req.Method=="POST"){connection.ReceiveBufferSize=LanShareProtocol.SocketBuffer;
+                                deadline.Change(7300000,Timeout.Infinite);Upload(req,peer,fingerprint);return;}
                             break;
                         case "/api/localsend/v2/cancel":
                             if(req.Method=="POST"){Cancel(req,peer,fingerprint);return;}
@@ -239,7 +240,7 @@ namespace PCManager {
             try{
                 string path=Path.Combine(session.Directory,".pcmanager-"+Guid.NewGuid().ToString("N")+".part");
                 var clock=System.Diagnostics.Stopwatch.StartNew();long last=-300;
-                using(var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536,FileOptions.SequentialScan))
+                using(var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None,LanShareProtocol.TransferBuffer,FileOptions.SequentialScan))
                 using(var hash=SHA256.Create()){
                     temp=path;
                     req.Body(file.Size,file.Size,(bytes,offset,count)=>{

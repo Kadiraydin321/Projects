@@ -94,14 +94,14 @@ namespace PCManager {
         }
         static string HashFile(FileStream file,CancellationToken ct){
             using(var hash=SHA256.Create()){
-                byte[] b=new byte[65536];int n;
+                byte[] b=new byte[LanShareProtocol.TransferBuffer];int n;
                 while((n=file.Read(b,0,b.Length))>0){ct.ThrowIfCancellationRequested();hash.TransformBlock(b,0,n,b,0);}
                 hash.TransformFinalBlock(b,0,0);return Hex(hash.Hash).ToLowerInvariant();
             }
         }
         static void Copy(FileStream file,Stream target,Action<long,long> progress,CancellationToken ct){
             var clock=System.Diagnostics.Stopwatch.StartNew();
-            byte[] b=new byte[65536];int n;long count=0,last=-150;
+            byte[] b=new byte[LanShareProtocol.TransferBuffer];int n;long count=0,last=-150;
             while((n=file.Read(b,0,b.Length))>0){
                 ct.ThrowIfCancellationRequested();target.Write(b,0,n);count+=n;
                 if(clock.ElapsedMilliseconds-last>=150){progress?.Invoke(count,file.Length);last=clock.ElapsedMilliseconds;}
@@ -126,7 +126,9 @@ namespace PCManager {
                 try{
                     if(!client.ConnectAsync(target,port).Wait(Math.Min(timeout,6000),ct))
                         throw new IOException("LocalSend alıcısı bağlantı isteğine yanıt vermedi.");
-                    client.NoDelay=true;client.ReceiveTimeout=Math.Min(timeout,readJson?110000:25000);
+                    client.NoDelay=true;
+                    if(length>65536){client.SendBufferSize=LanShareProtocol.SocketBuffer;client.ReceiveBufferSize=LanShareProtocol.SocketBuffer;}
+                    client.ReceiveTimeout=Math.Min(timeout,readJson?110000:25000);
                     client.SendTimeout=Math.Min(timeout,25000);
                     using(var tls=new SslStream(client.GetStream(),false,(s,c,chain,errors)=>
                         string.Equals(Fingerprint(c),pin,StringComparison.OrdinalIgnoreCase),

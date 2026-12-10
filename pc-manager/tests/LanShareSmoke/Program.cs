@@ -91,6 +91,47 @@ static class Program {
                 result=await Exchange(identity,o=>throw new LanShareProtocol.BusyException(),sender);
                 Check(result.SenderFailure is IOException&&result.SenderFailure.Message.Contains("meşgul")&&result.ReceiverFailure==null
                     &&result.Saved==null,"busy recipient returns explicit nonacceptance");
+                var ip=IPAddress.Parse("10.10.87.21");
+                var hello=LanShareProtocol.AutomaticReply.Concat(identity.Fingerprint).Concat(Encoding.UTF8.GetBytes("Eş B")).ToArray();
+                var discovered=LanShareService.ReadDiscoveryReply(hello,ip);
+                Check(discovered.Name=="Eş B"&&discovered.Address==ip.ToString()&&
+                    LanShareProtocol.Equal(discovered.Fingerprint,identity.Fingerprint)&&
+                    LanShareService.ReadDiscoveryReply(hello.Take(40).ToArray(),ip)==null,
+                    "automatic discovery advertises only certificate fingerprint and label; malformed reply rejected");
+                var oldPeer=LanShareService.ReadDiscoveryReply(LanShareProtocol.Reply.Concat(new[]{(byte)'B'}).ToArray(),ip);
+                Check(oldPeer.Fingerprint==null,"legacy discovery cannot silently become a code-free transfer");
+                Action<TcpClient> direct=c=>LanShareProtocol.Send(c,source,"Kodsuz",discovered.Fingerprint,null,CancellationToken.None);
+                var before=Directory.GetFiles(dest).Length;
+                result=await Exchange(identity,o=>{
+                    Check(o.Automatic&&o.Alias=="Kodsuz"&&Directory.GetFiles(dest).Length==before,
+                          "automatic request requires recipient consent before writing");
+                    return null;
+                },direct);
+                Check(result.Offers==1&&result.Saved==null&&Directory.GetFiles(dest).Length==before,
+                    "automatic rejection leaves destination untouched");
+                result=await Exchange(identity,o=>dest,direct);
+                Check(result.SenderFailure==null&&result.ReceiverFailure==null&&
+                    bytes.SequenceEqual(File.ReadAllBytes(result.Saved)),"code-free accepted transfer preserves exact bytes");
+                var badAuto=(byte[])identity.Fingerprint.Clone();badAuto[0]^=1;
+                result=await Exchange(identity,o=>dest,c=>LanShareProtocol.Send(c,source,"Wrong",badAuto,null,CancellationToken.None));
+                Check(result.SenderFailure is AuthenticationException&&result.Offers==0,"unexpected TLS identity blocks automatic transfer");
+                var limit=new LanShareOfferLimit();
+                Check(limit.Allow(ip,0)&&limit.Allow(ip,0)&&limit.Allow(ip,0)&&!limit.Allow(ip,0),
+                    "repeated unsolicited offers are throttled");
+                limit.MarkApproved(ip);
+                Check(limit.Allow(ip,0)&&!limit.Allow(ip,0)&&limit.Allow(ip,1),"approved transfers release budget and rate interval expires");
+                const int mib=1024*1024;
+                var large=Path.Combine(root,"large.bin");
+                var block=new byte[mib];new Random(177).NextBytes(block);
+                using(var fs=File.Create(large))for(int i=0;i<128;i++){block[i]=(byte)i;fs.Write(block,0,block.Length);}
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                long finalProgress=0;
+                result=await Exchange(identity,o=>o.Size==128L*mib?dest:null,
+                    c=>LanShareProtocol.Send(c,large,"Large",discovered.Fingerprint,(done,total)=>finalProgress=done,CancellationToken.None));
+                clock.Stop();
+                string Digest(string path){using(var fs=File.OpenRead(path))using(var hash=SHA256.Create())return Convert.ToBase64String(hash.ComputeHash(fs));}
+                Check(result.SenderFailure==null&&result.ReceiverFailure==null&&finalProgress==128L*mib&&Digest(large)==Digest(result.Saved),
+                    "128 MiB TLS stream arrived intact, loopback "+(128/clock.Elapsed.TotalSeconds).ToString("N1")+" MiB/s");
                 var wrongPin=(byte[])code.Clone();wrongPin[0]^=1;
                 result=await Exchange(identity,o=>dest,c=>LanShareProtocol.Send(c,source,"Test",wrongPin,null,CancellationToken.None));
                 Check(result.SenderFailure is AuthenticationException&&result.Saved==null&&result.Offers==0,"wrong certificate pin rejected without offer");

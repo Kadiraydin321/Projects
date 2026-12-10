@@ -21,6 +21,7 @@ namespace PCManager {
         readonly string alias;
         readonly HashSet<TcpClient> connections=new HashSet<TcpClient>();
         int receiving;
+        readonly LanShareOfferLimit offerLimit=new LanShareOfferLimit();
         int disposed;
         internal string Code=>invite.Code;
         internal string Addresses=>string.Join(" · ",networks.Select(n=>n.Address.ToString()).Distinct());
@@ -62,7 +63,13 @@ namespace PCManager {
                     try {
                         var saved=LanShareProtocol.Receive(peer,invite,offer=>{
                             if(Interlocked.CompareExchange(ref receiving,1,0)!=0)throw new LanShareProtocol.BusyException();
-                            offered=true;return approve(offer,endpoint.Address,lifetime.Token);
+                            if(offer.Automatic&&!offerLimit.Allow(endpoint.Address)){
+                                Volatile.Write(ref receiving,0);throw new LanShareProtocol.BusyException();
+                            }
+                            offered=true;
+                            string dir=approve(offer,endpoint.Address,lifetime.Token);
+                            if(dir!=null&&offer.Automatic)offerLimit.MarkApproved(endpoint.Address);
+                            return dir;
                         },progress,lifetime.Token);
                         if(saved!=null)notify("Alındı: "+saved);
                         else if(offered)notify("Gelen dosya kabul edilmedi.");
@@ -79,22 +86,26 @@ namespace PCManager {
             }
         }
         void AnswerDiscovery() {
-            byte[] reply=LanShareProtocol.Reply.Concat(LanShareProtocol.Utf8.GetBytes(alias)).ToArray();
+            byte[] label=LanShareProtocol.Utf8.GetBytes(alias);
+            byte[] reply=LanShareProtocol.Reply.Concat(label).ToArray();
+            byte[] automaticReply=LanShareProtocol.AutomaticReply.Concat(invite.Fingerprint).Concat(label).ToArray();
             var clock=System.Diagnostics.Stopwatch.StartNew();
             long window=-1;int grants=0;
-            var replied=new HashSet<IPAddress>();
+            var replied=new HashSet<Tuple<IPAddress,bool>>();
             while(!lifetime.IsCancellationRequested){
                 try {
                     var source=new IPEndPoint(IPAddress.Any,0);
                     byte[] packet=discovery.Receive(ref source);
-                    if(source.Port<1024||!LanShareProtocol.Equal(packet,LanShareProtocol.Query)
+                    bool automatic=LanShareProtocol.Equal(packet,LanShareProtocol.AutomaticQuery);
+                    if(source.Port<1024||(!automatic&&!LanShareProtocol.Equal(packet,LanShareProtocol.Query))
                         ||!networks.Any(n=>n.Matches(source.Address)))continue;
                     long now=clock.ElapsedMilliseconds/1000;
                     if(now!=window){window=now;grants=0;replied.Clear();}
-                    if(grants>=12||!replied.Add(source.Address))continue;
+                    if(grants>=12||!replied.Add(Tuple.Create(source.Address,automatic)))continue;
                     grants++;
                     if(!LanShareProtocol.LocalNetworks().Any(n=>n.Matches(source.Address)))continue;
-                    discovery.Send(reply,reply.Length,source);
+                    var message=automatic?automaticReply:reply;
+                    discovery.Send(message,message.Length,source);
                 }catch(Exception){if(!lifetime.IsCancellationRequested)Thread.Sleep(100);}
             }
         }
@@ -107,18 +118,22 @@ namespace PCManager {
         internal sealed class Peer {
             public string Name {get;}
             public string Address {get;}
-            internal Peer(string name,IPAddress address){Name=name;Address=address.ToString();}
+            internal readonly byte[] Fingerprint;
+            internal Peer(string name,IPAddress address,byte[] fingerprint=null){Name=name;Address=address.ToString();Fingerprint=fingerprint;}
         }
-        internal static Peer[] Discover() {
+        internal static Peer[] Discover(IPAddress target=null) {
             var peers=new Dictionary<string,Peer>();
             var own=LanShareProtocol.LocalNetworks();
-            foreach(var group in own.GroupBy(n=>n.Address)){
+            foreach(var group in own.Where(n=>target==null||n.Matches(target)).GroupBy(n=>n.Address)){
                 using(var udp=new UdpClient(new IPEndPoint(group.Key,0))) {
                     udp.EnableBroadcast=true;udp.Client.ReceiveTimeout=180;
-                    foreach(var n in group) {
-                        if(n.Address.Equals(n.Broadcast))continue;
-                        try{udp.Send(LanShareProtocol.Query,LanShareProtocol.Query.Length,new IPEndPoint(n.Broadcast,LanShareProtocol.DiscoveryPort));}
-                        catch(SocketException){}
+                    foreach(var address in (target==null?group.Select(n=>n.Broadcast).Distinct():new[]{target})) {
+                        if(group.Key.Equals(address))continue;
+                        var endpoint=new IPEndPoint(address,LanShareProtocol.DiscoveryPort);
+                        try{
+                            udp.Send(LanShareProtocol.AutomaticQuery,LanShareProtocol.AutomaticQuery.Length,endpoint);
+                            udp.Send(LanShareProtocol.Query,LanShareProtocol.Query.Length,endpoint);
+                        }catch(SocketException){}
                     }
                     var watch=System.Diagnostics.Stopwatch.StartNew();
                     while(watch.ElapsedMilliseconds<420&&peers.Count<128){
@@ -126,15 +141,29 @@ namespace PCManager {
                             var ep=new IPEndPoint(IPAddress.Any,0);
                             byte[] reply=udp.Receive(ref ep);
                             if(ep.Port!=LanShareProtocol.DiscoveryPort||!group.Any(n=>n.Matches(ep.Address))
-                                ||own.Any(n=>n.Address.Equals(ep.Address))||reply.Length<=LanShareProtocol.Reply.Length
-                                ||reply.Length>260||!LanShareProtocol.Equal(reply.Take(LanShareProtocol.Reply.Length).ToArray(),LanShareProtocol.Reply))continue;
-                            string alias=LanShareProtocol.Utf8.GetString(reply,LanShareProtocol.Reply.Length,reply.Length-LanShareProtocol.Reply.Length);
-                            peers[ep.Address.ToString()]=new Peer(LanShareProtocol.SafeAlias(alias),ep.Address);
+                                ||own.Any(n=>n.Address.Equals(ep.Address))||(target!=null&&!target.Equals(ep.Address)))continue;
+                            var peer=ReadDiscoveryReply(reply,ep.Address);
+                            if(peer==null)continue;
+                            if(!peers.TryGetValue(peer.Address,out var previous)||previous.Fingerprint==null)
+                                peers[peer.Address]=peer;
+                            if(target!=null&&peer.Fingerprint!=null)return new[]{peer};
                         }catch(SocketException){break;}catch(System.Text.DecoderFallbackException){}
                     }
                 }
             }
             return peers.Values.OrderBy(x=>x.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(x=>x.Address).ToArray();
+        }
+        internal static Peer ReadDiscoveryReply(byte[] reply,IPAddress address){
+            int prefix=LanShareProtocol.Reply.Length;
+            if(reply.Length<=prefix||reply.Length>260)return null;
+            byte[] header=reply.Take(prefix).ToArray();
+            bool automatic=LanShareProtocol.Equal(header,LanShareProtocol.AutomaticReply);
+            int start=prefix+(automatic?32:0);
+            if(reply.Length<=start||(!automatic&&!LanShareProtocol.Equal(header,LanShareProtocol.Reply)))return null;
+            try{
+                string alias=LanShareProtocol.Utf8.GetString(reply,start,reply.Length-start);
+                return new Peer(LanShareProtocol.SafeAlias(alias),address,automatic?reply.Skip(prefix).Take(32).ToArray():null);
+            }catch(System.Text.DecoderFallbackException){return null;}
         }
         internal static void Send(string address,string path,string alias,byte[] code,Action<long,long> progress,CancellationToken ct) {
             if(!IPAddress.TryParse(address,out var ip)||ip.ToString()!=address)

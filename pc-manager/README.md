@@ -225,7 +225,9 @@ MAC adresleri cihaz doğrulamasında kalır. Windows Güvenlik Duvarı’nın st
 
 İki cihaz aynı güvenilir yerel IPv4 ağında olmalı. Ethernet ve Wi-Fi kullanılabilir; misafir ağı bunları birbirinden ayırabilir. Telefonun LocalSend şifrelemesi açık kalsın. LocalSend, [v2 protokolü](https://github.com/localsend/protocol) üzerinden TCP/UDP 53317 kullanır. Uygulama güvenlik duvarını değiştirmez; Windows izin isterse yalnız güvenilen özel ağda izin ver. Telefon listede yoksa aynı ağa bağlı olduklarını kontrol et ve **Yenile**’ye bas. Misafir Wi‑Fi veya kurum ağı cihazlar arası bağlantıyı engelleyebilir. PC’de ayrıca LocalSend açıksa aynı port için çakışabilir.
 
-**Müdür → Müdür:** Önceki yöntem de duruyor. **Müdür** etiketli kartı seç ve alıcının davet kodunu kullan. Bu yöntemin portları TCP 49731, UDP 49732. Gelen dosyalar otomatik açılmaz veya var olan dosyanın üzerine yazılmaz. Yalnızca beklediğin dosya isteklerini kabul et; ağda görünen cihaz adı tek başına güvenilir kimlik kanıtı değildir.
+**Müdür → Müdür:** İki bilgisayarda bu derleme açıkken alıcı **Alımı aç** der. Gönderen dosyayı ve **Müdür** etiketli alıcıyı seçip **Gönder**’e basar. Alıcı **Kabul et** veya **Reddet** der; yeni sürümler arasında davet kodu gerekmez. **IP adresiyle gönder** de aynı ağda alıcıyı arar. Eski sürümle aktarımda önceki davet kodu kullanılabilir.
+
+Kodsuz mod, yerel keşifteki sertifika parmak izini TLS bağlantısında doğrular; davet sırrı ağda yayımlanmaz. İlk ağ keşfi tek başına kimlik doğrulaması değildir; bunu güvenilen yerel ağda kullanın, alıcı ve dosya beklenmiyorsa isteği reddedin. Kullanılan portlar TCP 49731 ve UDP 49732. Dosya en fazla 20 GiB olabilir. Dosyalar parça parça aktarılır, SHA-256 bütünlüğü kontrol edilir ve ancak (alıcı onayından ve kontrolden sonra) tamamlanmış dosya görünür. Var olan dosyanın üzerine yazılmaz ve gelen dosya otomatik açılmaz.
 
 ## Arayüz
 
