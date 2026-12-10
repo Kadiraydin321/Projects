@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>7.3</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <Target Name="RequireMatchingVendorWrapper" BeforeTargets="CoreCompile">
+    <Error Condition="'$(HtraWrapper)' == '' Or !Exists('$(HtraWrapper)')"
+      Text="Provide HtraWrapper pointing to HtraApi.cs from the same supported SDK bundle as htra_api.dll." />
+  </Target>
+  <ItemGroup Condition="'$(HtraWrapper)' != '' And Exists('$(HtraWrapper)')">
+    <Compile Include="$(HtraWrapper)" Link="Vendor/HtraApi.cs" />
+  </ItemGroup>
+</Project>
