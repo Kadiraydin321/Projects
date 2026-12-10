@@ -74,24 +74,15 @@ namespace PCManager {
             var filterScroll=new ScrollViewer{Content=filterBody,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
             var drawer=Panel(filterScroll,new Thickness(12,8,12,6),true);
-            drawer.Visibility=Visibility.Collapsed;
-            // An overlay adds no desired size to the chart row. Opening filters must
-            // not resize or redraw a dense graph behind the card.
-            var filterLayer=new Canvas{ClipToBounds=true,Visibility=Visibility.Collapsed};
+            var filterLayer=new MeasurementFilterOverlay{Child=drawer,Visibility=Visibility.Collapsed,ClipToBounds=true};
+            System.Windows.Automation.AutomationProperties.SetName(filterScroll,"DTK filtre paneli");
             Grid.SetRow(filterLayer,1);System.Windows.Controls.Panel.SetZIndex(filterLayer,2);root.Children.Add(filterLayer);
-            Canvas.SetTop(drawer,4);Canvas.SetRight(drawer,4);filterLayer.Children.Add(drawer);
-            void FitFilters(){
-                drawer.Width=Math.Max(1,Math.Min(680,filterLayer.ActualWidth-8));
-                drawer.MaxHeight=Math.Max(1,filterLayer.ActualHeight-8);
-            }
-            filterLayer.SizeChanged+=(s,e)=>FitFilters();
             void ShowFilters(bool open){
-                if(open)FitFilters();
-                filterLayer.Visibility=drawer.Visibility=open?Visibility.Visible:Visibility.Collapsed;
+                filterLayer.Visibility=open?Visibility.Visible:Visibility.Collapsed;
                 filterToggle.Tag=open?"primary":null;
                 System.Windows.Automation.AutomationProperties.SetItemStatus(filterToggle,open?"Açık":"Kapalı");
             }
-            filterToggle.Click+=(s,e)=>ShowFilters(drawer.Visibility!=Visibility.Visible);
+            filterToggle.Click+=(s,e)=>ShowFilters(filterLayer.Visibility!=Visibility.Visible);
             var rangeCaption=Caption("FREKANS ARALIĞI · MHz");
             var rangeBar=new WrapPanel{Margin=new Thickness(0,2,0,3)};
             var rangeStartLabel=new TextBlock{Text="Başlangıç (MHz)",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,6,4)};
@@ -548,7 +539,9 @@ namespace PCManager {
                     frequencyPicker.Reset(imported.Item2,null);
                     var label=Path.GetFileName(path)+" · "+result.Sheet;
                     fileLabel.Text=label;fileLabel.ToolTip=path;
-                    ShowFilters(false);ShowSettings(false);
+                    // A new workbook resets filter values, but not whether the
+                    // user chose to leave the filter panel open.
+                    filterScroll.ScrollToTop();ShowSettings(false);
                     WorkbookNotice(result);
                     loadingControls=false;Refresh();
                 }catch(OperationCanceledException){
@@ -611,6 +604,29 @@ namespace PCManager {
             };
 
             Refresh();return root;
+        }
+    }
+
+    // Measure the drawer against the current chart slot, not the previous
+    // ActualWidth/ActualHeight of a collapsed Canvas. This layer contributes
+    // no desired size, so showing it does not resize the chart.
+    sealed class MeasurementFilterOverlay : Decorator {
+        const double Inset=4, MaximumWidth=680;
+        static Size Usable(Size space)=>new Size(
+            Math.Max(0,Math.Min(MaximumWidth,space.Width-2*Inset)),Math.Max(0,space.Height-2*Inset));
+        protected override Size MeasureOverride(Size available){
+            Child?.Measure(Usable(available));
+            return new Size(0,0);
+        }
+        protected override Size ArrangeOverride(Size finalSize){
+            if(Child==null)return finalSize;
+            var size=Usable(finalSize);
+            // Arrange may receive a tighter size than measure, e.g. during a
+            // window resize. Re-measure the scroll host to keep all controls reachable.
+            Child.Measure(size);
+            Child.Arrange(new Rect(Math.Max(0,finalSize.Width-size.Width-Inset),Math.Min(Inset,finalSize.Height),
+                size.Width,Math.Min(size.Height,Child.DesiredSize.Height)));
+            return finalSize;
         }
     }
 

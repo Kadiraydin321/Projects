@@ -1206,6 +1206,28 @@ internal static class Program {
         rejected.GetAwaiter().GetResult();
         Expect(ReferenceEquals(priorWidth,Data(charts[1]))&&expected.SequenceEqual(fields.Select(f=>f.Text)),
             "A rejected workbook cleared the previous measurement.");
+        var filterPanel=PlotControl<ScrollViewer>(page,"DTK filtre paneli");
+        string second=Path.Combine(folder,"Sentetik-ikinci-olcum.xlsx");
+        CreateWorkbook(second,6,twoAreas:true,antennaColumn:true);
+        Task secondLoad=import(second);
+        WaitFor(screen.Dispatcher,()=>secondLoad.IsCompleted,"second Excel import");
+        secondLoad.GetAwaiter().GetResult();
+        WaitFor(screen.Dispatcher,()=>Series(chart).Count==2,"second Excel PA chart");
+        var secondFrame=Data(chart);
+        var beforeOpenHeight=chart.ActualHeight;
+        Expect(!filterPanel.IsVisible,"The filter should still be closed after the second import.");
+        filterToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+        Expect(filterPanel.IsVisible&&filterPanel.ActualWidth>100&&filterPanel.ActualHeight>45&&
+            rangeBox.ActualWidth>40&&ReferenceEquals(secondFrame,Data(chart))&&
+            Math.Abs(chart.ActualHeight-beforeOpenHeight)<1,"The second workbook must reopen a usable overlay without redrawing.");
+        Task thirdLoad=import(path);
+        WaitFor(screen.Dispatcher,()=>thirdLoad.IsCompleted,"third Excel import");
+        thirdLoad.GetAwaiter().GetResult();
+        Pump(screen.Dispatcher);
+        Expect(filterPanel.IsVisible&&filterPanel.ActualWidth>100&&filterPanel.ActualHeight>45,
+            "Switching back to an Excel without Q must not collapse an open filter panel.");
+        filterToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));Pump(screen.Dispatcher);
+        Expect(!filterPanel.IsVisible,"Filters must still close after repeated imports.");
         Console.WriteLine("PASS measurement import, exact PA and applied values, full sweep, Pulse Width and PRI, preserved chart on rejected file");
     }
 
@@ -1759,7 +1781,7 @@ internal static class Program {
     static void ZipText(ZipArchive zip,string name,string value){
         using(var writer=new StreamWriter(zip.CreateEntry(name).Open(),new UTF8Encoding(false)))writer.Write(value);
     }
-    static void CreateWorkbook(string path,int repeats=2,bool twoAreas=false,bool placeholderPa2=false){
+    static void CreateWorkbook(string path,int repeats=2,bool twoAreas=false,bool placeholderPa2=false,bool antennaColumn=false){
         using(var fs=File.Create(path))
         using(var zip=new ZipArchive(fs,ZipArchiveMode.Create)){
             ZipText(zip,"[Content_Types].xml","<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'><Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/><Override PartName='/xl/workbook.xml' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml'/><Override PartName='/xl/worksheets/sheet1.xml' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml'/></Types>");
@@ -1773,6 +1795,7 @@ internal static class Program {
             string[] headings={"Frekans (MHz)","Genlik (dBm)","Pulse Width (us)","PRI (us)","Frekans","Pulse Width (us)","PRI (us)","PA 1","PA 2","Dinamik alan"};
             var xml=new StringBuilder("<worksheet xmlns='"+sheetNs+"'><sheetData><row r='1'>");
             for(int i=0;i<columns.Length;i++)xml.Append(Cell(columns[i],1,headings[i],true));
+            if(antennaColumn)xml.Append(Cell("Q",1,"Anten",true));
             xml.Append("</row>");
             int row=1;
             for(int frequency=1000;frequency<=4000;frequency+=25)for(int repeat=0;repeat<repeats;repeat++){
@@ -1784,6 +1807,7 @@ internal static class Program {
                     Number(2.25+repeat*.11+Math.Sin(bin*.11)*.021),Number(201.25+repeat*.45+Math.Sin(bin*.14)*.2),
                     Number(-20-repeat*.1+Math.Sin(bin*.17)*1.1+offset),placeholderPa2?"-100":Number(-21-repeat*.2+Math.Sin(bin*.13)*.8+offset),areaB?"Sentetik Alan B":"Sentetik Alan A"};
                 for(int i=0;i<columns.Length;i++)xml.Append(Cell(columns[i],row,values[i],i==9));
+                if(antennaColumn)xml.Append(Cell("Q",row,Number(1+repeat%6),false));
                 xml.Append("</row>");
             }
             ZipText(zip,"xl/worksheets/sheet1.xml",xml.Append("</sheetData></worksheet>").ToString());
