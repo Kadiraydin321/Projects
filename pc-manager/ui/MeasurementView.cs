@@ -176,7 +176,7 @@ namespace PCManager {
             Grid.SetColumn(pri,2);pulse.Children.Add(width);pulse.Children.Add(pri);plots.Children.Add(pulse);
             var charts=new[]{pa,width,pri};
             long revision=0;
-            zoomBar.Children.Add(PlotFullscreen.Entry(this,"Ölçüm grafiği",new[]{plots},
+            zoomBar.Children.Add(PlotFullscreen.Entry(this,"DTK grafiği çiz",new[]{plots},
                 new[]{zoomIn,zoomOut,zoomReset,export},changed:()=>revision++));
             var zoomHistory=new PlotZoomHistory<(double? Left,double? Right,(double? Low,double? High)[] Vertical)>();
             (double? Left,double? Right,(double? Low,double? High)[] Vertical) zoom=(null,null,new (double?,double?)[charts.Length]);

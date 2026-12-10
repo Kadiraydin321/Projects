@@ -88,7 +88,7 @@ namespace PCManager {
             RegisterModule(new WorkspaceModule("usb","USB Portları","Bağlı aygıtı adına, portuna veya VID:PID değerine göre bul.",BuildUsb,LoadUsb,LoadUsb));
             RegisterModule(new WorkspaceModule("com","COM Portları","Bağlı seri portları ve NPort IP eşleşmelerini gör.",BuildCom,LoadCom,LoadCom,true));
             RegisterModule(new WorkspaceModule("scpi","Keysight simülatörü","Modeli seç, yerelde başlat ve VISA adresini kopyala.",BuildScpi,LoadScpi,LoadScpi));
-            RegisterModule(new WorkspaceModule("measurement","Excel ölçüm grafiği","Excel’den PA, Pulse Width ve PRI ölçümlerini incele.",BuildMeasurement));
+            RegisterModule(new WorkspaceModule("measurement","DTK grafiği çiz","Excel’den PA, Pulse Width ve PRI ölçümlerini incele.",BuildMeasurement));
             RegisterModule(new WorkspaceModule("vna-cal","VNA kalibrasyonu","Keysight analizörünü bağla, RF şablonuyla kalibrasyon al ve cihazda sakla.",BuildVnaCalibration,()=>vnaAuto?.Invoke()??Task.CompletedTask));
             RegisterModule(new WorkspaceModule("rf-calculator","RF hesaplayıcı","Güç, VSWR, darbe, dalga boyu ve kablo hesaplarını çevrimdışı yap.",BuildRfCalculator));
             RegisterModule(new WorkspaceModule("touchstone","Ölçüm grafiği çizdir","XML ile .s1p/.s2p dosyalarını aç; kayıp grafiğini veya S-parametrelerini incele.",BuildMeasurementPlots));
