@@ -86,6 +86,8 @@ namespace PCManager {
             internal bool HasAntennas;
             internal readonly string[] AppliedUnits=new string[4];
             public readonly List<Group> Groups=new List<Group>();
+            internal List<Group> StandardGroups;
+            internal List<Group> PlotGroups(bool byAntenna)=>byAntenna?Groups:StandardGroups??Groups;
         }
 
         const long MiB=1024*1024, MaxMetadata=8*MiB;
@@ -318,15 +320,39 @@ namespace PCManager {
                     }
                 }
             }
+            if(result.HasAntennas){
+                var standard=new SortedDictionary<int,Group>();
+                foreach(var g in result.Groups){
+                    budget.Token.ThrowIfCancellationRequested();
+                    if(!standard.TryGetValue(g.AreaOrder,out var merged)){
+                        merged=new Group{Name=g.Area,Area=g.Area,AreaOrder=g.AreaOrder};
+                        standard.Add(g.AreaOrder,merged);
+                    }
+                    // Share immutable readings; only the group/list and per-mode
+                    // indices are different. Fold settings from every source row.
+                    merged.Points.AddRange(g.Points);
+                    foreach(var pair in g.Applied){
+                        if(!merged.Applied.TryGetValue(pair.Key,out var settings))
+                            merged.Applied.Add(pair.Key,settings=new TestSettings());
+                        settings.Merge(pair.Value);
+                    }
+                }
+                result.StandardGroups=standard.Values.Where(g=>g.Points.Any(p=>p.HasMeasurement)).ToList();
+                foreach(var g in result.StandardGroups)IndexGroup(g);
+            }
             result.Groups.RemoveAll(g=>!g.Points.Any(p=>p.HasMeasurement));
             if(result.HasAntennas)result.Groups.Sort((a,b)=>a.AreaOrder!=b.AreaOrder?a.AreaOrder.CompareTo(b.AreaOrder):
                 (a.Antenna==0?7:a.Antenna).CompareTo(b.Antenna==0?7:b.Antenna));
             foreach(var g in result.Groups){
                 if(result.HasAntennas)g.Name=g.Area+" · "+g.AntennaLabel;
+                IndexGroup(g);
+            }
+            return result;
+            void IndexGroup(Group g){
+                budget.Token.ThrowIfCancellationRequested();
                 g.Points.Sort((a,b)=>a.Frequency==b.Frequency?a.Row.CompareTo(b.Row):a.Frequency.CompareTo(b.Frequency));
                 g.IndexPaChannels(budget.Token);
             }
-            return result;
         }
         internal static TestSettings AppliedAt(IEnumerable<Group> selected,double frequency){
             var combined=new TestSettings();

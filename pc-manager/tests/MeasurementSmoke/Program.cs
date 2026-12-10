@@ -272,6 +272,11 @@ static class Program {
             }
             var data=MeasurementWorkbook.Read(path);
             Check(data.HasAntennas&&data.UnassignedAntennaRows==3&&data.Groups.Count==8,"valid Q activates AP grouping; invalid/missing values counted separately");
+            var normal=data.PlotGroups(false);
+            Check(normal.Count==2&&normal[0].Name=="Alan A"&&normal[0].Points.Select(p=>p.Row).SequenceEqual(new[]{2,3,4,5,7,8,9,10,11,12,13,14}),
+                "AP-off restores original row order and includes unknown AP without rereading");
+            Check(ReferenceEquals(data.PlotGroups(true),data.Groups)&&ReferenceEquals(normal[0].Points[1],data.Groups[0].Points[0]),
+                "both modes share source points while maintaining independent repeat sequences");
             var a=data.Groups.Where(g=>g.Area=="Alan A").ToArray();
             Check(a.Select(g=>g.Antenna).SequenceEqual(new[]{1,2,3,4,5,6,0}),"ordered AP labels, then unassigned");
             Check(a[0].Name=="Alan A · AP 1"&&a[0].Points.Select(p=>p.Row).SequenceEqual(new[]{3,7}),"groups follow Q even when interleaved");

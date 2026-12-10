@@ -66,7 +66,10 @@ namespace PCManager {
             var filterToggle=new Button{Content="Filtreler",Margin=new Thickness(5,0,0,4),
                 MinHeight=32,Padding=new Thickness(10,3,10,3),ToolTip="PA serileri, dinamik alanlar ve frekans aralığı"};
             System.Windows.Automation.AutomationProperties.SetName(filterToggle,"Ölçüm filtreleri");
-            actions.Children.Add(filterToggle);
+            var byAntenna=new CheckBox{Content="AP’ye göre ayır",Visibility=Visibility.Collapsed,
+                VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,6,4),
+                ToolTip="Q sütununa göre AP 1–6’yı ayır. Kapatınca normal grafiğe dön."};
+            actions.Children.Add(byAntenna);actions.Children.Add(filterToggle);
             var filterBody=new StackPanel();
             var filterScroll=new ScrollViewer{Content=filterBody,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
@@ -375,8 +378,8 @@ namespace PCManager {
                 channels.Visibility=pulseMode||deltaMode||singleLine?Visibility.Collapsed:Visibility.Visible;
                 actions.Visibility=footer.Visibility=workbook!=null?Visibility.Visible:Visibility.Collapsed;
                 if(workbook==null){ShowFilters(false);ShowSettings(false);}
-                groupHeader.Text=workbook?.HasAntennas==true?"DİNAMİK ALAN VE ANTEN":"DİNAMİK ALANLAR";
-                allAreas.Content=workbook?.HasAntennas==true?"Tüm grupları seç":"Tüm alanları seç";
+                groupHeader.Text=byAntenna.IsChecked==true?"DİNAMİK ALAN VE ANTEN":"DİNAMİK ALANLAR";
+                allAreas.Content=byAntenna.IsChecked==true?"Tüm grupları seç":"Tüm alanları seç";
                 filterToggle.ToolTip=chosen.Count+"/"+items.Count+" grup seçili · PA çizgileri ve MHz aralığı";
                 allAreas.IsEnabled=chosen.Count<items.Count;
                 System.Windows.Automation.AutomationProperties.SetItemStatus(paView,!pulseMode&&!deltaMode?"Seçili":"");
@@ -385,7 +388,7 @@ namespace PCManager {
                 string rangeText=!hasRange?"":start.HasValue&&end.HasValue?
                     start.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR"))+"–"+end.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR"))+" MHz":
                     (start.HasValue?"≥ "+start.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR")):"≤ "+end.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR")))+" MHz";
-                string count=chosen.Count==0?"":chosen.Count+(workbook?.HasAntennas==true?" ölçüm grubu · ":" dinamik alan · ")+chosen.Sum(x=>{
+                string count=chosen.Count==0?"":chosen.Count+(byAntenna.IsChecked==true?" ölçüm grubu · ":" dinamik alan · ")+chosen.Sum(x=>{
                     PlotData.PointRange(x.x.Item2.Points,f,start,end,out int firstRow,out int afterLastRow);
                     return afterLastRow-firstRow;
                 })+" kayıt";
@@ -539,27 +542,14 @@ namespace PCManager {
                     rangeStart.Clear();rangeEnd.Clear();rangeNotice.Text="";UpdateRangeButton();
                     preparing?.Cancel();traceCache.Clear();lastSweep=null;lastSweepRequests=null;pa.ForgetSweep();
                     foreach(var chart in new[]{pa,width,pri})chart.Set("","",new PlotData.Frame(),null,"Grafik hazırlanıyor…");
-                    areas.Children.Clear();items.Clear();areaKeys.Clear();
-                    foreach(var g in result.Groups){
-                        var content=new StackPanel{Orientation=Orientation.Horizontal};
-                        content.Children.Add(new TextBlock{Text=g.Name,TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=180});
-                        var one=new TextBlock{FontSize=10,FontWeight=FontWeights.SemiBold,Margin=new Thickness(7,2,0,0)};
-                        var two=new TextBlock{Text="PA 2",FontSize=10,FontWeight=FontWeights.SemiBold,Margin=new Thickness(5,2,0,0)};
-                        content.Children.Add(one);content.Children.Add(two);areaKeys.Add(Tuple.Create(one,two));
-                        var option=new CheckBox{Content=content,IsChecked=g.AreaOrder==result.Groups[0].AreaOrder,Margin=new Thickness(0,0,14,5),ToolTip=g.Name};
-                        System.Windows.Automation.AutomationProperties.SetName(option,g.Name);
-                        option.Checked+=(sender,eventArgs)=>Refresh();option.Unchecked+=(sender,eventArgs)=>Refresh();
-                        items.Add(Tuple.Create(option,g));
-                    }
-                    areaPage=0;RenderAreaPage();
+                    byAntenna.IsChecked=false;
+                    byAntenna.Visibility=result.HasAntennas?Visibility.Visible:Visibility.Collapsed;
+                    RebuildGroups(result,null);
                     frequencyPicker.Reset(imported.Item2,null);
                     var label=Path.GetFileName(path)+" · "+result.Sheet;
                     fileLabel.Text=label;fileLabel.ToolTip=path;
                     ShowFilters(false);ShowSettings(false);
-                    string warn=result.Skipped>0?result.Skipped+" satırda frekans, dinamik alan veya ölçüm değeri eksik ya da geçersiz.":"";
-                    if(result.HasAntennas&&result.UnassignedAntennaRows>0)
-                        warn+=(warn.Length==0?"":" ")+result.UnassignedAntennaRows+" ölçümde Q boş veya 1–6 dışında. Bu ölçümler «Anten belirsiz» grubunda.";
-                    if(warn.Length>0)notice.Warn(warn);else notice.Text="";
+                    WorkbookNotice(result);
                     loadingControls=false;Refresh();
                 }catch(OperationCanceledException){
                     if(!closing)notice.Text="Excel okuma iptal edildi.";
@@ -567,7 +557,7 @@ namespace PCManager {
                     if(closing)return;
                     if(committing){
                         loadingControls=true;
-                        current=null;showPulse=showDelta=absoluteDelta=false;areas.Children.Clear();items.Clear();areaKeys.Clear();fileLabel.Text="Henüz dosya açılmadı";fileLabel.ToolTip=null;
+                        current=null;byAntenna.Visibility=Visibility.Collapsed;byAntenna.IsChecked=false;showPulse=showDelta=absoluteDelta=false;areas.Children.Clear();items.Clear();areaKeys.Clear();fileLabel.Text="Henüz dosya açılmadı";fileLabel.ToolTip=null;
                         workbookFrequencies=Array.Empty<int>();activeStart=activeEnd=null;
                         rangeStart.Clear();rangeEnd.Clear();rangeNotice.Text="";UpdateRangeButton();
                         frequencyPicker.Reset(workbookFrequencies,null);
@@ -580,6 +570,38 @@ namespace PCManager {
                     UpdateExportButton();
                 }
             };
+            void RebuildGroups(MeasurementWorkbook.Result result,HashSet<int> selection){
+                areas.Children.Clear();items.Clear();areaKeys.Clear();
+                var groups=result.PlotGroups(byAntenna.IsChecked==true);
+                foreach(var g in groups){
+                    var content=new StackPanel{Orientation=Orientation.Horizontal};
+                    content.Children.Add(new TextBlock{Text=g.Name,TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=180});
+                    var one=new TextBlock{FontSize=10,FontWeight=FontWeights.SemiBold,Margin=new Thickness(7,2,0,0)};
+                    var two=new TextBlock{Text="PA 2",FontSize=10,FontWeight=FontWeights.SemiBold,Margin=new Thickness(5,2,0,0)};
+                    content.Children.Add(one);content.Children.Add(two);areaKeys.Add(Tuple.Create(one,two));
+                    var option=new CheckBox{Content=content,IsChecked=selection==null?g.AreaOrder==groups[0].AreaOrder:selection.Contains(g.AreaOrder),Margin=new Thickness(0,0,14,5),ToolTip=g.Name};
+                    System.Windows.Automation.AutomationProperties.SetName(option,g.Name);
+                    option.Checked+=(sender,eventArgs)=>Refresh();option.Unchecked+=(sender,eventArgs)=>Refresh();
+                    items.Add(Tuple.Create(option,g));
+                }
+                areaPage=0;RenderAreaPage();
+            }
+            void WorkbookNotice(MeasurementWorkbook.Result result){
+                string warn=result.Skipped>0?result.Skipped+" satırda frekans, dinamik alan veya ölçüm değeri eksik ya da geçersiz.":"";
+                if(byAntenna.IsChecked==true&&result.HasAntennas&&result.UnassignedAntennaRows>0)
+                    warn+=(warn.Length==0?"":" ")+result.UnassignedAntennaRows+" ölçümde Q boş veya 1–6 dışında. Bu ölçümler «Anten belirsiz» grubunda.";
+                if(warn.Length>0)notice.Warn(warn);else notice.Text="";
+            }
+            void ChangeAntennaMode(){
+                if(loadingControls||current==null||!current.HasAntennas)return;
+                var selection=new HashSet<int>(items.Where(item=>item.Item1.IsChecked==true).Select(item=>item.Item2.AreaOrder));
+                loadingControls=true;
+                try{RebuildGroups(current,selection);WorkbookNotice(current);}
+                finally{loadingControls=false;}
+                Refresh();
+            }
+            byAntenna.Checked+=(s,e)=>ChangeAntennaMode();
+            byAntenna.Unchecked+=(s,e)=>ChangeAntennaMode();
             allAreas.Click+=(s,e)=>{
                 // Apply one filter update, regardless of how many groups the file contains.
                 loadingControls=true;
