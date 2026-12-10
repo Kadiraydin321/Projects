@@ -40,6 +40,10 @@ namespace PCManager {
         }
         internal sealed class Group {
             public string Name {get;set;}
+            internal string Area;
+            internal int Antenna, AreaOrder;
+            internal string AntennaLabel=>Antenna==0?"Anten belirsiz":"AP "+Antenna;
+            internal string AreaName=>Area??Name;
             public readonly List<Point> Points=new List<Point>();
             internal readonly Dictionary<double,TestSettings> Applied=new Dictionary<double,TestSettings>();
             int[] pa1Rows,pa2Rows;
@@ -78,6 +82,8 @@ namespace PCManager {
         internal sealed class Result {
             public string Sheet,PulseWidthLabel,PRILabel;
             public int Skipped;
+            internal int UnassignedAntennaRows;
+            internal bool HasAntennas;
             internal readonly string[] AppliedUnits=new string[4];
             public readonly List<Group> Groups=new List<Group>();
         }
@@ -244,15 +250,15 @@ namespace PCManager {
             switch(address[0]){
                 case 'F':return 0;case 'J':return 1;case 'K':return 2;case 'V':return 3;
                 case 'G':return 4;case 'I':return 5;case 'B':return 6;case 'C':return 7;
-                case 'D':return 8;case 'E':return 9;default:return -1;
+                case 'D':return 8;case 'E':return 9;case 'Q':return 10;default:return -1;
             }
         }
         static Result ReadSheet(ZipArchiveEntry entry,string[] strings,string sheet,ReadBudget budget,char[] buffer){
             var result=new Result{Sheet=sheet};
-            var groups=new Dictionary<string,Group>(StringComparer.OrdinalIgnoreCase);
+            var groups=new Dictionary<string,Group[]>(StringComparer.OrdinalIgnoreCase);
             int count=0;
             bool hasHeaders=false;
-            var data=new string[10];
+            var data=new string[11];
             var applied=new double[4];
             using(var reader=Open(entry,budget,MaxPart)){
                 while(reader.Read()){
@@ -282,9 +288,24 @@ namespace PCManager {
                         for(int i=0;i<applied.Length;i++){applied[i]=Measurement(data[6+i]);hasApplied|=!double.IsNaN(applied[i]);}
                         if(!plotted)result.Skipped++;
                         if(++count>MaxPoints)throw new InvalidDataException("Çalışma sayfası "+MaxPoints.ToString("N0",Turkish)+" ölçüm satırı sınırını aşıyor.");
-                        if(!groups.TryGetValue(data[3],out var group)){
+                        int ap=Number(data[10],out var antenna)&&antenna>=1&&antenna<=6&&antenna==Math.Truncate(antenna)?(int)antenna:0;
+                        if(!groups.TryGetValue(data[3],out var antennaGroups)){
                             if(groups.Count>=MaxAreas)throw new InvalidDataException("Çalışma sayfası dinamik alan sınırını aşıyor.");
-                            group=new Group{Name=data[3]};groups.Add(group.Name,group);result.Groups.Add(group);
+                            antennaGroups=new Group[7];
+                            antennaGroups[0]=new Group{Name=data[3],Area=data[3],AreaOrder=groups.Count};
+                            groups.Add(data[3],antennaGroups);
+                            result.Groups.Add(antennaGroups[0]);
+                        }
+                        var group=antennaGroups[ap];
+                        if(group==null){
+                            var area=antennaGroups[0];
+                            group=new Group{Name=area.Name,Area=area.Area,AreaOrder=area.AreaOrder,Antenna=ap};
+                            antennaGroups[ap]=group;
+                            result.Groups.Add(group);
+                        }
+                        if(plotted){
+                            if(ap>0)result.HasAntennas=true;
+                            else result.UnassignedAntennaRows++;
                         }
                         var nominal=Nominal(f);
                         if(hasApplied){
@@ -298,7 +319,10 @@ namespace PCManager {
                 }
             }
             result.Groups.RemoveAll(g=>!g.Points.Any(p=>p.HasMeasurement));
+            if(result.HasAntennas)result.Groups.Sort((a,b)=>a.AreaOrder!=b.AreaOrder?a.AreaOrder.CompareTo(b.AreaOrder):
+                (a.Antenna==0?7:a.Antenna).CompareTo(b.Antenna==0?7:b.Antenna));
             foreach(var g in result.Groups){
+                if(result.HasAntennas)g.Name=g.Area+" · "+g.AntennaLabel;
                 g.Points.Sort((a,b)=>a.Frequency==b.Frequency?a.Row.CompareTo(b.Row):a.Frequency.CompareTo(b.Frequency));
                 g.IndexPaChannels(budget.Token);
             }

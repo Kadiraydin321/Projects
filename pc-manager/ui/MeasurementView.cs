@@ -216,7 +216,7 @@ namespace PCManager {
                 int first=areaPage*areaPageSize,last=Math.Min(first+areaPageSize,items.Count);
                 for(int i=first;i<last;i++)areas.Children.Add(items[i].Item1);
                 areaPages.Visibility=items.Count>areaPageSize?Visibility.Visible:Visibility.Collapsed;
-                areaPageLabel.Text=(first+1)+"–"+last+" / "+items.Count+" alan";
+                areaPageLabel.Text=(first+1)+"–"+last+" / "+items.Count+" grup";
                 previousAreaPage.IsEnabled=areaPage>0;nextAreaPage.IsEnabled=last<items.Count;
                 areaBox.ScrollToTop();
             }
@@ -228,7 +228,7 @@ namespace PCManager {
                     var key=areaKeys[i];
                     key.Item1.Text=pulseMode?"●":deltaMode?"Fark":"PA 1";
                     key.Item1.Foreground=MeasurementChart.SeriesBrush(Palette,i);
-                    key.Item2.Foreground=MeasurementChart.SeriesBrush(Palette,i,true);
+                    key.Item2.Foreground=MeasurementChart.SeriesBrush(Palette,i,items[i].Item2.Antenna==0);
                     key.Item2.Visibility=pulseMode||deltaMode||!PlotData.HasUsablePa2(items[i].Item2,frequencyPicker.Selected,activeStart,activeEnd)?Visibility.Collapsed:Visibility.Visible;
                 }
             }
@@ -357,7 +357,7 @@ namespace PCManager {
                     }
                 }
                 var hint=workbook==null?"Grafiği görmek için bir Excel dosyası aç.":chosen.Count==0?
-                    "En az bir dinamik alan seç.":hasRange?"Bu aralıkta çizilebilir ölçüm yok.":deltaMode?"Bu seçimde PA 1 ve PA 2 birlikte ölçülmemiş.":"Seçili ölçümlerde çizilebilir değer yok.";
+                    "En az bir ölçüm grubu seç.":hasRange?"Bu aralıkta çizilebilir ölçüm yok.":deltaMode?"Bu seçimde PA 1 ve PA 2 birlikte ölçülmemiş.":"Seçili ölçümlerde çizilebilir değer yok.";
                 StyleAreaKeys(pulseMode,deltaMode);
                 pa.Visibility=pulseMode?Visibility.Collapsed:Visibility.Visible;
                 pulse.Visibility=pulseMode?Visibility.Visible:Visibility.Collapsed;
@@ -375,7 +375,9 @@ namespace PCManager {
                 channels.Visibility=pulseMode||deltaMode||singleLine?Visibility.Collapsed:Visibility.Visible;
                 actions.Visibility=footer.Visibility=workbook!=null?Visibility.Visible:Visibility.Collapsed;
                 if(workbook==null){ShowFilters(false);ShowSettings(false);}
-                filterToggle.ToolTip=chosen.Count+"/"+items.Count+" dinamik alan seçili · PA çizgileri ve MHz aralığı";
+                groupHeader.Text=workbook?.HasAntennas==true?"DİNAMİK ALAN VE ANTEN":"DİNAMİK ALANLAR";
+                allAreas.Content=workbook?.HasAntennas==true?"Tüm grupları seç":"Tüm alanları seç";
+                filterToggle.ToolTip=chosen.Count+"/"+items.Count+" grup seçili · PA çizgileri ve MHz aralığı";
                 allAreas.IsEnabled=chosen.Count<items.Count;
                 System.Windows.Automation.AutomationProperties.SetItemStatus(paView,!pulseMode&&!deltaMode?"Seçili":"");
                 System.Windows.Automation.AutomationProperties.SetItemStatus(deltaView,deltaMode?"Seçili":"");
@@ -383,7 +385,7 @@ namespace PCManager {
                 string rangeText=!hasRange?"":start.HasValue&&end.HasValue?
                     start.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR"))+"–"+end.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR"))+" MHz":
                     (start.HasValue?"≥ "+start.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR")):"≤ "+end.Value.ToString("G12",CultureInfo.GetCultureInfo("tr-TR")))+" MHz";
-                string count=chosen.Count==0?"":chosen.Count+" dinamik alan · "+chosen.Sum(x=>{
+                string count=chosen.Count==0?"":chosen.Count+(workbook?.HasAntennas==true?" ölçüm grubu · ":" dinamik alan · ")+chosen.Sum(x=>{
                     PlotData.PointRange(x.x.Item2.Points,f,start,end,out int firstRow,out int afterLastRow);
                     return afterLastRow-firstRow;
                 })+" kayıt";
@@ -544,7 +546,7 @@ namespace PCManager {
                         var one=new TextBlock{FontSize=10,FontWeight=FontWeights.SemiBold,Margin=new Thickness(7,2,0,0)};
                         var two=new TextBlock{Text="PA 2",FontSize=10,FontWeight=FontWeights.SemiBold,Margin=new Thickness(5,2,0,0)};
                         content.Children.Add(one);content.Children.Add(two);areaKeys.Add(Tuple.Create(one,two));
-                        var option=new CheckBox{Content=content,IsChecked=items.Count==0,Margin=new Thickness(0,0,14,5),ToolTip=g.Name};
+                        var option=new CheckBox{Content=content,IsChecked=g.AreaOrder==result.Groups[0].AreaOrder,Margin=new Thickness(0,0,14,5),ToolTip=g.Name};
                         System.Windows.Automation.AutomationProperties.SetName(option,g.Name);
                         option.Checked+=(sender,eventArgs)=>Refresh();option.Unchecked+=(sender,eventArgs)=>Refresh();
                         items.Add(Tuple.Create(option,g));
@@ -554,8 +556,10 @@ namespace PCManager {
                     var label=Path.GetFileName(path)+" · "+result.Sheet;
                     fileLabel.Text=label;fileLabel.ToolTip=path;
                     ShowFilters(false);ShowSettings(false);
-                    if(result.Skipped>0)notice.Warn(result.Skipped+" satırda frekans, dinamik alan veya ölçüm değeri eksik ya da geçersiz.");
-                    else notice.Text="";
+                    string warn=result.Skipped>0?result.Skipped+" satırda frekans, dinamik alan veya ölçüm değeri eksik ya da geçersiz.":"";
+                    if(result.HasAntennas&&result.UnassignedAntennaRows>0)
+                        warn+=(warn.Length==0?"":" ")+result.UnassignedAntennaRows+" ölçümde Q boş veya 1–6 dışında. Bu ölçümler «Anten belirsiz» grubunda.";
+                    if(warn.Length>0)notice.Warn(warn);else notice.Text="";
                     loadingControls=false;Refresh();
                 }catch(OperationCanceledException){
                     if(!closing)notice.Text="Excel okuma iptal edildi.";
@@ -738,7 +742,7 @@ namespace PCManager {
             if(frameDrawing==null||!frameDrawing.IsFrozen||frameSize!=RenderSize||
                 frameDpi!=VisualTreeHelper.GetDpi(this).PixelsPerDip||RenderSize.Width<140||RenderSize.Height<135)return false;
             var keys=series.Select(s=>new MeasurementPng.Key(s.Request.Group.Name,s.Request.Name,
-                SeriesBrush(palette(),s.Request.Color,s.Request.Dashed).Color)).ToArray();
+                SeriesBrush(palette(),s.Request.Color,s.Request.Dashed&&s.Request.Group.Antenna==0).Color)).ToArray();
             plot=new MeasurementPng.Plot(frameDrawing,frameSize,keys);
             return true;
         }
@@ -870,7 +874,7 @@ namespace PCManager {
                 dc.DrawText(Format(text,brush,size),new Point(x,y));
             double X(double value)=>plot.Left+(value-from)/(to-from)*plot.Width;
             double Y(double value)=>plot.Bottom-yAxis.Fraction(value)*plot.Height;
-            Brush TraceBrush(ThemePalette p,PlotData.Series item)=>SeriesBrush(p,item.Request.Color,item.Request.Dashed);
+            Brush TraceBrush(ThemePalette p,PlotData.Series item)=>SeriesBrush(p,item.Request.Color,item.Request.Dashed&&item.Request.Group.Antenna==0);
             void DrawFrame(DrawingContext dc){
                 var p=theme;var ink=BrushOf(p.Ink);var muted=BrushOf(p.Muted);
                 dc.DrawRoundedRectangle(BrushOf(p.Input),new Pen(BrushOf(p.Edge),1),new Rect(RenderSize),9,9);
@@ -891,6 +895,24 @@ namespace PCManager {
                 bool narrow=ActualWidth<390;
                 bool difference=data.DifferenceMin.HasValue&&data.DifferenceMax.HasValue;
                 int top=difference?(narrow?89:75):legend&&narrow?73:59;
+                var antennaKeys=series.Where(item=>item.Request.Group.Antenna>0)
+                    .GroupBy(item=>item.Request.Group).Take(7).Select(g=>g.First()).ToArray();
+                if(antennaKeys.Length>0&&ActualWidth>=210){
+                    bool severalAreas=antennaKeys.Select(a=>a.Request.Group.AreaName).Distinct().Skip(1).Any();
+                    int slot=severalAreas?128:62;
+                    int available=Math.Max(1,(int)(ActualWidth-32)/slot);
+                    int shown=Math.Min(antennaKeys.Length,available);
+                    for(int i=0;i<shown;i++){
+                        var key=antennaKeys[i];var group=key.Request.Group;
+                        int keyX=16+i*slot; string label=group.AntennaLabel+(severalAreas?" · "+group.AreaName:"");
+                        var antennaText=Format(label,ink,11);
+                        antennaText.MaxTextWidth=slot-17;antennaText.MaxLineCount=1;
+                        antennaText.Trimming=TextTrimming.CharacterEllipsis;
+                        dc.DrawLine(new Pen(TraceBrush(p,key),2),new Point(keyX,top+4),new Point(keyX+10,top+4));
+                        dc.DrawText(antennaText,new Point(keyX+14,top-3));
+                    }
+                    top+=15;
+                }
                 var graphHeight=Math.Max(1,ActualHeight-top-45);
                 yAxis=viewLow.HasValue?IntegerYAxis.Exact(viewLow.Value,viewHigh.Value,graphHeight):IntegerYAxis.Fit(data.Low,data.High,graphHeight);
                 double width=yAxis.Count==0?0:Math.Max(Format(yAxis.Label(0,Tr),muted,11).Width,Format(yAxis.Label(yAxis.Count-1,Tr),muted,11).Width);

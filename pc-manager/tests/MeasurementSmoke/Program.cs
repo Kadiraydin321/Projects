@@ -244,7 +244,51 @@ static class Program {
         }finally{File.Delete(path);}
         Console.WriteLine("PASS single/dual PA detection: missing K, -100 and -1000 cutoff, filters, mixed areas, genuine lows.");
     }
+    static void VerifyAntennaGroups(){
+        var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".xlsx");
+        try{
+            using(var z=ZipFile.Open(path,ZipArchiveMode.Create)){
+                Put(z,"xl/workbook.xml","<workbook xmlns:r='urn:r'><sheet name='Antenler' r:id='r1'/></workbook>");
+                Put(z,"xl/_rels/workbook.xml.rels","<Relationships><Relationship Id='r1' Type='urn:x/worksheet' Target='worksheets/a.xml'/></Relationships>");
+                Put(z,"xl/sharedStrings.xml","<sst><si><t>Alan A</t></si><si><t>Alan B</t></si></sst>");
+                var rows=new StringBuilder("<worksheet><sheetData><row r='1'><c r='F1' t='str'><v>MHz</v></c><c r='J1' t='str'><v>PA1</v></c><c r='Q1' t='str'><v>Anten</v></c><c r='V1' t='str'><v>Alan</v></c></row>");
+                void Add(int r,string mhz,string ap,string level,string area="0",string b="-25"){
+                    rows.Append(Row(r,mhz,level,b,area,applied:"<c r='Q"+r+"'><v>"+ap+"</v></c>"));
+                }
+                Add(2,"999.98","2","-20");
+                Add(3,"999.98","1","-10");
+                Add(4,"999.98","2","-21");
+                Add(5,"999.98","6","-50");
+                Add(6,"999.98","1","-55","1");
+                Add(7,"1024.98","1","-11");
+                Add(8,"1024.98","2","-22");
+                Add(9,"1024.98","7","-70");
+                Add(10,"1024.98","","-75");
+                Add(11,"1024.98","2.5","-80");
+                Add(12,"1024.98","3","-30");
+                Add(13,"1024.98","4","-40");
+                Add(14,"1024.98","5","-45");
+                Put(z,"xl/worksheets/a.xml",rows.Append("</sheetData></worksheet>").ToString());
+            }
+            var data=MeasurementWorkbook.Read(path);
+            Check(data.HasAntennas&&data.UnassignedAntennaRows==3&&data.Groups.Count==8,"valid Q activates AP grouping; invalid/missing values counted separately");
+            var a=data.Groups.Where(g=>g.Area=="Alan A").ToArray();
+            Check(a.Select(g=>g.Antenna).SequenceEqual(new[]{1,2,3,4,5,6,0}),"ordered AP labels, then unassigned");
+            Check(a[0].Name=="Alan A · AP 1"&&a[0].Points.Select(p=>p.Row).SequenceEqual(new[]{3,7}),"groups follow Q even when interleaved");
+            Check(a[1].Points.Select(p=>p.Row).SequenceEqual(new[]{2,4,8})&&a[1].Points[0].Frequency==1000,
+                "repeats kept with their antenna and original row order");
+            Check(a[6].Points.Select(p=>p.Row).SequenceEqual(new[]{9,10,11})&&data.Groups[7].Name=="Alan B · AP 1",
+                "unknown antenna data retained without mixing equal antenna IDs from different areas");
+            var kind=MeasurementPlotData.Channel.PA1;
+            var plot=MeasurementPlotData.Prepare(a.Take(2).Select((g,i)=>new MeasurementPlotData.Request(g,i,kind)).ToArray(),true,null,default);
+            Check(plot.Series.Count==2&&plot.Series[0].Sweep.Tracks.Single().Single().EndValue==-11&&
+                plot.Series[1].Sweep.Tracks.Single().Single().EndValue==-22&&plot.Series[1].Sweep.Blocks[1000].Raw.Count==2,
+                "overlay builds tracks independently for each antenna");
+            Console.WriteLine("PASS antenna grouping, unequal/interleaved repeats and independent sweep tracks.");
+        }finally{File.Delete(path);}
+    }
     static void Main(){
+        VerifyAntennaGroups();
         CheckConnectedPreview();
         VerifySweepCache();
         VerifyPaDifference();
@@ -265,7 +309,7 @@ static class Program {
                 rows.Append("</sheetData></worksheet>");Put(z,"xl/worksheets/b.xml",rows.ToString());
             }
             var result=MeasurementWorkbook.Read(path);
-            Check(result.Sheet=="Ölçümler"&&result.Groups.Count==2&&result.Skipped==1,"sheet selection and skipped count");
+            Check(result.Sheet=="Ölçümler"&&!result.HasAntennas&&result.Groups.Count==2&&result.Skipped==1,"sheet selection and skipped count");
             var a=result.Groups[0];var b=result.Groups[1];
             Check(a.Name=="Alan A"&&a.Points.Count==247&&b.Points.Count==2,"variable lengths and independent dynamic fields");
             Check(a.Points.Select(p=>p.Frequency).Distinct().Take(3).SequenceEqual(new double[]{1000,1025,1050}),"25 MHz rounded and sorted");

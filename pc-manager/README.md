@@ -53,7 +53,7 @@ Pasif test hattını hazırla, analizörün RF giriş limitini ve varsa DC engel
 
 Ölçüm ekranındaki **PA farkı** aynı satırdaki PA 1 − PA 2 değerini dB olarak çizer. Pozitif ve negatif farklar 0 dB referansıyla gösterilir. Dinamik alan ve frekans filtreleri, yakınlaştırma ve PNG kaydı kullanılabilir; eksik çiftler tahmin edilmez.
 
-Her dinamik alanın PA 1 ve PA 2 çizgileri ayrı renk kullanır. Renkler Filtreler altında gösterilir; çok alanlı PNG dosyasına alanların renk anahtarı eklenir.
+Q sütununda 1–6 varsa ölçümler her dinamik alan içinde AP 1–AP 6 olarak ayrılır. Tekrar sayıları eşit olmak zorunda değildir. Filtreler’den alan ve anten grubu seçilebilir. Bu dosyalarda boş ve geçersiz antenler «Anten belirsiz» grubunda kalır; Q’suz dosyalar aynı şekilde açılır. Antenli çizimde her grup bir renk kullanır; PA 1 düz, PA 2 kesiklidir. Anten bilgisi olmayan dosyalarda her dinamik alanın PA 1 ve PA 2 çizgileri ayrı renk kullanır. Renkler Filtreler altında gösterilir; çok alanlı PNG dosyasına alanların renk anahtarı eklenir.
 
 PNG kaydı, hazır grafik çizimini kullanır; resmi oluşturma, kodlama ve dosyaya yazma arka planda gerçekleşir. PNG’yi iptal et seçeneği mevcut dosyayı korur.
 
