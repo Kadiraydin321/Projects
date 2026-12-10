@@ -176,6 +176,25 @@ static class Program {
             "inclusive range and visible zero even if all differences are positive");
         Check(f.DifferenceMin?.Value==3&&f.DifferenceMax?.Value==3&&f.DifferenceMin?.Frequency==1025,
             "extrema respect frequency bounds and selected area");
+        var positive=new MeasurementPlotData.Request(a,0,MeasurementPlotData.Channel.AbsoluteDifference);
+        var cache=new MeasurementPlotData.SweepCache();
+        var signed=MeasurementPlotData.Prepare(new[]{req},true,null,default,null,null,cache);
+        f=MeasurementPlotData.Prepare(new[]{positive},true,null,default,null,null,cache);
+        var absoluteSweep=f.Series.Single().Sweep;
+        Check(f.HasDifference&&f.HasAbsoluteDifference&&f.Low==0&&!f.HasEstimates&&
+            f.DifferenceMin?.Value==0&&f.DifferenceMin?.Frequency==1025&&
+            f.DifferenceMax?.Value==3&&f.DifferenceMax?.Frequency==1025,"absolute mode: range and extrema come from transformed samples");
+        Check(absoluteSweep.Blocks[1000].Raw.SequenceEqual(new[]{1.0,2.0})&&
+            absoluteSweep.Blocks[1025].Raw.SequenceEqual(new[]{0.0,1.0,3.0})&&
+            signed.Series.Single().Sweep.Blocks[1000].Raw.SequenceEqual(new[]{1.0,-2.0})&&cache.Count==2,
+            "absolute mode folds negative values only and separate cache keys preserve signed values");
+        Check(absoluteSweep.Tracks.Select(t=>t[0].Repeat).OrderBy(x=>x).SequenceEqual(new[]{1,3}),
+            "absolute mode keeps the original repeat alignment and missing-pair gap");
+        f=MeasurementPlotData.Prepare(new[]{positive},true,1000,default,1000,1000,cache);
+        Check(f.From==1&&f.To==3&&f.DifferenceMin?.Value==1&&f.DifferenceMax?.Value==2&&
+            double.IsNaN(positive.Read(a.Points[1])),"absolute mode also works on one frequency without filling missing values");
+        Check(!MeasurementPlotData.Prepare(new[]{positive},true,1000,default,1025,1025,cache).Series.Any(),
+            "absolute mode respects an excluding frequency filter");
         Add(a,1050,-20,double.NaN);
         f=MeasurementPlotData.Prepare(new[]{req},true,1050,default);
         Check(f.Series.Count==0&&!f.DifferenceMin.HasValue&&!f.DifferenceMax.HasValue,"unpaired selections do not produce a plot");
@@ -387,7 +406,7 @@ static class Program {
             Check(FrequencyLookup.Suggest(picks,101,7).Length==0&&!FrequencyLookup.Contains(picks,1010)&&FrequencyLookup.Contains(picks,1000),"do not guess missing frequencies");
             var many=Enumerable.Range(0,100000).Select(i=>i*25).ToArray();
             Check(FrequencyLookup.Suggest(many,1,7).Length==7&&FrequencyLookup.Suggest(many,24999,7).Length>0,"large frequency table remains searchable");
-            Console.WriteLine("Excel measurements: 45 checks passed.");
+            Console.WriteLine("Excel measurements: signed and absolute difference checks passed along with the workbook regressions.");
             LargeSweep();
 
         }finally{if(File.Exists(path))File.Delete(path);}

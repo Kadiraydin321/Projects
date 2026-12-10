@@ -7,17 +7,22 @@ using System.Threading;
 namespace PCManager {
     // Background preparation only. This file has no dependency on the window or WPF.
     internal static class MeasurementPlotData {
-        internal enum Channel { PA1, PA2, PulseWidth, PRI, Difference }
+        internal enum Channel { PA1, PA2, PulseWidth, PRI, Difference, AbsoluteDifference }
+        static bool IsDifference(Channel kind)=>kind==Channel.Difference||kind==Channel.AbsoluteDifference;
         internal sealed class Request {
             internal readonly MeasurementWorkbook.Group Group;
             internal readonly int Color;
             internal readonly Channel Kind;
             internal Request(MeasurementWorkbook.Group group,int color,Channel kind){Group=group;Color=color;Kind=kind;}
-            internal string Name=>Kind==Channel.PA1?"PA 1":Kind==Channel.PA2?"PA 2":Kind==Channel.Difference?"PA 1 − PA 2":"";
+            internal string Name=>Kind==Channel.PA1?"PA 1":Kind==Channel.PA2?"PA 2":Kind==Channel.Difference?"PA 1 − PA 2":Kind==Channel.AbsoluteDifference?"|PA 1 − PA 2|":"";
             internal bool Dashed=>Kind==Channel.PA2;
             internal double Read(MeasurementWorkbook.Point p){
                 switch(Kind){case Channel.PA1:return p.PA1;case Channel.PA2:return MeasurementWorkbook.UsablePa2(p.PA2)?p.PA2:double.NaN;
-                    case Channel.Difference:return MeasurementWorkbook.UsablePa2(p.PA2)?p.PA1-p.PA2:double.NaN;
+                    case Channel.Difference:
+                    case Channel.AbsoluteDifference:
+                        if(!MeasurementWorkbook.UsablePa2(p.PA2))return double.NaN;
+                        var difference=p.PA1-p.PA2;
+                        return Kind==Channel.AbsoluteDifference?Math.Abs(difference):difference;
                     case Channel.PulseWidth:return p.PulseWidth;default:return p.PRI;}
             }
         }
@@ -61,7 +66,7 @@ namespace PCManager {
                 var req=new Request(group,0,channel);
                 Func<MeasurementWorkbook.Point,bool> rejected=channel==Channel.PA2?
                     (Func<MeasurementWorkbook.Point,bool>)(p=>MeasurementWorkbook.MissingPa2Code(p.PA2)):null;
-                var trace=MeasurementWorkbook.FrequencyTrace.Build(group,req.Read,token,channel!=Channel.Difference,rejected);
+                var trace=MeasurementWorkbook.FrequencyTrace.Build(group,req.Read,token,!IsDifference(channel),rejected);
                 Expected=trace.Expected;Blocks=trace.Blocks;
                 var bins=new Dictionary<int,List<MeasurementWorkbook.FrequencyTrace.Step>>();
                 foreach(var edge in trace.Steps(token)){
@@ -179,7 +184,7 @@ namespace PCManager {
         internal sealed class Frame {
             internal readonly List<Series> Series=new List<Series>();
             internal double From,To,Low,High,Step;
-            internal bool HasPA1,HasPA2,HasDifference,HasEstimates,RangeActive;
+            internal bool HasPA1,HasPA2,HasDifference,HasAbsoluteDifference,HasEstimates,RangeActive;
             internal Extreme? DifferenceMin,DifferenceMax;
             internal void IncludeDifference(double value,double frequency){
                 if(!DifferenceMin.HasValue||value<DifferenceMin.Value.Value||
@@ -355,7 +360,7 @@ namespace PCManager {
                 ct.ThrowIfCancellationRequested();
                 var points=req.Group.Points;
                 PointRange(points,frequency,start,end,out int first,out int afterLast);
-                if((req.Kind==Channel.PA2||req.Kind==Channel.Difference)&&
+                if((req.Kind==Channel.PA2||IsDifference(req.Kind))&&
                     !req.Group.HasUsablePa2(first,afterLast,ct))continue;
                 bool any=false,repeated=false;
                 for(int i=first;i<afterLast;i++){
@@ -364,7 +369,7 @@ namespace PCManager {
                     if(!frequency.HasValue&&i>first&&points[i-1].Frequency==point.Frequency)repeated=true;
                     double v=req.Read(point);
                     if(double.IsNaN(v))continue;
-                    if(req.Kind==Channel.Difference)frame.IncludeDifference(v,point.Frequency);
+                    if(IsDifference(req.Kind))frame.IncludeDifference(v,point.Frequency);
                     any=true;min=Math.Min(min,v);max=Math.Max(max,v);
                     double at=frequency.HasValue?i-first+1:point.Frequency;
                     fmin=Math.Min(fmin,at);fmax=Math.Max(fmax,at);
@@ -389,7 +394,8 @@ namespace PCManager {
                     fmin=1;fmax=Math.Max(fmax,afterLast-first);
                 }
                 frame.HasPA1|=req.Kind==Channel.PA1;frame.HasPA2|=req.Kind==Channel.PA2;
-                frame.HasDifference|=req.Kind==Channel.Difference;
+                frame.HasDifference|=IsDifference(req.Kind);
+                frame.HasAbsoluteDifference|=req.Kind==Channel.AbsoluteDifference;
                 frame.Series.Add(new Series(req,first,afterLast,sweep,repeated));
                 frame.DrawCost+=(long)(afterLast-first)+(sweep==null?0L:(long)sweep.EdgeCount+sweep.Estimates.Length);
             }
@@ -399,6 +405,7 @@ namespace PCManager {
                 if(frame.From==frame.To){double pad=frequency.HasValue?0.5:25;frame.From-=pad;frame.To+=pad;}
                 if(frame.HasDifference){min=Math.Min(0,min);max=Math.Max(0,max);}
                 MeasurementWorkbook.AxisY(min,max,amplitude&&!frame.HasDifference,out frame.Low,out frame.High,out frame.Step);
+                if(frame.HasAbsoluteDifference&&min>=0)frame.Low=0;
             }
             return frame;
         }

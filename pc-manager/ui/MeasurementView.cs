@@ -59,7 +59,9 @@ namespace PCManager {
             var paView=new Button{Content="PA karşılaştırması",IsEnabled=false,Margin=new Thickness(0,0,5,4)};
             var pulseView=new Button{Content="Darbe ölçümleri",IsEnabled=false,Margin=new Thickness(0,0,12,4)};
             var deltaView=new Button{Content="PA farkı",ToolTip="Aynı satırdaki PA 1 − PA 2 farkını göster",IsEnabled=false,Margin=new Thickness(0,0,8,4)};
-            actions.Children.Add(paView);actions.Children.Add(deltaView);actions.Children.Add(pulseView);
+            var deltaSign=new Button{Content="Mutlak farkı göster",Visibility=Visibility.Collapsed,
+                ToolTip="Negatif farkları pozitif göster (−3 dB → 3 dB)",Margin=new Thickness(0,0,8,4)};
+            actions.Children.Add(paView);actions.Children.Add(deltaView);actions.Children.Add(deltaSign);actions.Children.Add(pulseView);
             var frequencyPicker=new MeasurementFrequencyPicker(actions,controls);
             var filterToggle=new Button{Content="Filtreler",Margin=new Thickness(5,0,0,4),
                 MinHeight=32,Padding=new Thickness(10,3,10,3),ToolTip="PA serileri, dinamik alanlar ve frekans aralığı"};
@@ -234,7 +236,8 @@ namespace PCManager {
             int[] workbookFrequencies=Array.Empty<int>();
             PlotData.Frame lastSweep=null;
             List<PlotData.Request> lastSweepRequests=null;
-            bool showPulse=false,showDelta=false,loadingControls=false;
+            bool showPulse=false,showDelta=false,absoluteDelta=false,loadingControls=false;
+            string DeltaTitle()=>absoluteDelta?"|PA 1 − PA 2|":"PA 1 − PA 2";
             CancellationTokenSource preparing=null,importing=null,savingPng=null;
             var lifetime=new CancellationTokenSource();
             var traceCache=new PlotData.SweepCache();
@@ -313,7 +316,8 @@ namespace PCManager {
             graphStatus.SetResourceReference(TextBlock.BackgroundProperty,"PingSoft");
             Grid.SetRow(graphStatus,1);root.Children.Add(graphStatus);
             Closed+=(o,e)=>{preparing?.Cancel();importing?.Cancel();lifetime.Cancel();traceCache.Clear();};
-            async void Refresh(){
+            void Refresh()=>RefreshPlot(false);
+            async void RefreshPlot(bool keepHorizontalZoom){
                 if(loadingControls||closing)return;
                 preparing?.Cancel();
                 revision++;
@@ -335,7 +339,7 @@ namespace PCManager {
                 });
                 if(!pa2Available)showDelta=false;
                 var pulseMode=showPulse;var deltaMode=showDelta;
-                var paTitle=deltaMode?"PA 1 − PA 2":singleLine?"PA 1 · Tek hat":"PA karşılaştırması";
+                var paTitle=deltaMode?DeltaTitle():singleLine?"PA 1 · Tek hat":"PA karşılaştırması";
                 var paAxis=deltaMode?"Genlik farkı (dB)":"Genlik";
                 settingCard.Update(workbook,chosen.Select(x=>x.x.Item2).ToList(),f);
                 var first=new List<PlotData.Request>();
@@ -346,7 +350,7 @@ namespace PCManager {
                         first.Add(new PlotData.Request(g,n,Channel.PulseWidth));
                         second.Add(new PlotData.Request(g,n,Channel.PRI));
                     }else if(deltaMode){
-                        if(pa2Groups.Contains(g))first.Add(new PlotData.Request(g,n,Channel.Difference));
+                        if(pa2Groups.Contains(g))first.Add(new PlotData.Request(g,n,absoluteDelta?Channel.AbsoluteDifference:Channel.Difference));
                     }else{
                         if(singleLine||pa1.IsChecked==true)first.Add(new PlotData.Request(g,n,Channel.PA1));
                         if(pa2.IsChecked==true&&pa2Groups.Contains(g))first.Add(new PlotData.Request(g,n,Channel.PA2));
@@ -361,6 +365,10 @@ namespace PCManager {
                 paView.Content=singleLine?"PA 1":"PA karşılaştırması";
                 deltaView.IsEnabled=workbook!=null&&pa2Available;
                 deltaView.Visibility=pa2Available?Visibility.Visible:Visibility.Collapsed;
+                deltaSign.Visibility=deltaMode&&pa2Available?Visibility.Visible:Visibility.Collapsed;
+                deltaSign.Content=absoluteDelta?"İşaretli farkı göster":"Mutlak farkı göster";
+                deltaSign.ToolTip=absoluteDelta?"Eksi ve artı farkları olduğu gibi göster":"Negatif farkları pozitif göster (−3 dB → 3 dB)";
+                System.Windows.Automation.AutomationProperties.SetItemStatus(deltaSign,absoluteDelta?"Mutlak fark açık":"İşaretli fark açık");
                 paView.Tag=!pulseMode&&!deltaMode&&workbook!=null?"primary":null;
                 deltaView.Tag=deltaMode&&workbook!=null?"primary":null;
                 pulseView.Tag=pulseMode&&workbook!=null?"primary":null;
@@ -407,7 +415,11 @@ namespace PCManager {
                         pri.Set("PRI",workbook?.PRILabel??"PRI",extra??new PlotData.Frame(),f,hint);
                     }else pa.Set(paTitle,paAxis,main,f,first.Count==0&&chosen.Count>0?"PA 1 veya PA 2’yi seç.":hint);
                     exportReady=main.Series.Count>0||(extra!=null&&extra.Series.Count>0);
-                    ResetZoom();
+                    if(keepHorizontalZoom){
+                        zoomHistory.Clear();
+                        zoom=(zoom.Left,zoom.Right,new (double?,double?)[charts.Length]);
+                        ApplyZoom();
+                    }else ResetZoom();
                     UpdateExportButton();
                     graphStatus.Text="";
                 }catch(OperationCanceledException){
@@ -473,12 +485,13 @@ namespace PCManager {
                 if(showPulse==pulseMode&&showDelta==deltaMode)return;
                 showPulse=pulseMode;showDelta=deltaMode;
                 if(pulseMode){lastSweep=null;lastSweepRequests=null;}
-                else pa.Set(deltaMode?"PA 1 − PA 2":"PA karşılaştırması",deltaMode?"Genlik farkı (dB)":"Genlik",
+                else pa.Set(deltaMode?DeltaTitle():"PA karşılaştırması",deltaMode?"Genlik farkı (dB)":"Genlik",
                     new PlotData.Frame(),frequencyPicker.Selected,"Grafik hazırlanıyor…");
                 Refresh();
             }
             paView.Click+=(s,e)=>SwitchGraph(false,false);
             deltaView.Click+=(s,e)=>{if(deltaView.IsEnabled)SwitchGraph(false,true);};
+            deltaSign.Click+=(s,e)=>{if(showDelta&&!showPulse){absoluteDelta=!absoluteDelta;RefreshPlot(true);}};
             pulseView.Click+=(s,e)=>SwitchGraph(true,false);
             theme.SelectionChanged+=(s,e)=>{
                 StyleAreaKeys(showPulse,showDelta);
@@ -519,7 +532,7 @@ namespace PCManager {
                     var result=imported.Item1;
                     if(closing)return;
                     committing=true;loadingControls=true;
-                    current=result; showPulse=showDelta=false;
+                    current=result; showPulse=showDelta=absoluteDelta=false;
                     workbookFrequencies=imported.Item2;activeStart=activeEnd=null;
                     rangeStart.Clear();rangeEnd.Clear();rangeNotice.Text="";UpdateRangeButton();
                     preparing?.Cancel();traceCache.Clear();lastSweep=null;lastSweepRequests=null;pa.ForgetSweep();
@@ -550,7 +563,7 @@ namespace PCManager {
                     if(closing)return;
                     if(committing){
                         loadingControls=true;
-                        current=null;showPulse=showDelta=false;areas.Children.Clear();items.Clear();areaKeys.Clear();fileLabel.Text="Henüz dosya açılmadı";fileLabel.ToolTip=null;
+                        current=null;showPulse=showDelta=absoluteDelta=false;areas.Children.Clear();items.Clear();areaKeys.Clear();fileLabel.Text="Henüz dosya açılmadı";fileLabel.ToolTip=null;
                         workbookFrequencies=Array.Empty<int>();activeStart=activeEnd=null;
                         rangeStart.Clear();rangeEnd.Clear();rangeNotice.Text="";UpdateRangeButton();
                         frequencyPicker.Reset(workbookFrequencies,null);

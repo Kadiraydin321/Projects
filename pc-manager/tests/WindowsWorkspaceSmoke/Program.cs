@@ -1160,6 +1160,23 @@ internal static class Program {
         Expect(chart.Parent==container&&Window.GetWindow(chart)==screen&&(bool)zoomed.GetValue(chart,null)&&
             ReferenceEquals(frame,Data(chart)),"Returning from PA full screen keeps the active data and zoom.");
         Console.WriteLine("PASS PA full-screen sizing, zoom, PNG and Escape.");
+        var signToggle=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"Mutlak farkı göster"));
+        signToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>!ReferenceEquals(frame,Data(chart))&&Series(chart).Count==1&&
+            (bool)RequiredField(Data(chart).GetType(),"HasAbsoluteDifference").GetValue(Data(chart)),"absolute PA difference sweep");
+        var absoluteFrame=Data(chart);
+        var absoluteMin=RequiredField(absoluteFrame.GetType(),"DifferenceMin").GetValue(absoluteFrame);
+        Expect((double)RequiredField(absoluteMin.GetType(),"Value").GetValue(absoluteMin)>=0&&
+            (bool)zoomed.GetValue(chart,null)&&Equals(signToggle.Content,"İşaretli farkı göster"),
+            "Absolute difference must preserve the horizontal zoom and fold negative values.");
+        chart.GetType().GetMethod("SnapshotDrawing",Instance).Invoke(chart,null);
+        VerifyMeasurementPng(export,Path.Combine(folder,"Sentetik-Mutlak-PA-Farki.png"),screen.Dispatcher);
+        signToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        WaitFor(screen.Dispatcher,()=>!ReferenceEquals(absoluteFrame,Data(chart))&&Series(chart).Count==1&&
+            !(bool)RequiredField(Data(chart).GetType(),"HasAbsoluteDifference").GetValue(Data(chart)),"restored signed PA difference sweep");
+        Expect(Equals(signToggle.Content,"Mutlak farkı göster")&&
+            (bool)zoomed.GetValue(chart,null),"One click restores the signed view on the same data.");
+
 
         var compare=Visuals(page).OfType<Button>().Single(b=>Equals(b.Content,"PA karşılaştırması"));
         compare.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
